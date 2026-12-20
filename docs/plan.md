@@ -114,15 +114,37 @@ What upstream does (Epic only, `epic.content.ts`, `utils/claimPacing.ts`):
 What FGCD will not do: solving services, automatic solvers, or disguising the webview as
 something else. They defeat the check the store put there and put the user's account at risk.
 
-FGCD's plan, decided Dec 20 2026 as something to try. None of it is measured yet:
+FGCD's plan, decided Dec 20 2026 as something to try. None of it is measured yet, and the numbers
+(two retries, 48 hours, once a day) are starting guesses to tune from the attempt log.
 
-- Keep one profile for good, so the store sees the same returning device every time.
-- Keep upstream's one-at-a-time pacing.
-- Retry quietly before telling the user. Epic's weekly games stay free for days and the check is
-  risk-based, so a later try may pass without a captcha. The user gets a notification only when
-  retries fail or the giveaway is close to ending, at a moment when they are at the computer if
-  possible.
-- Log every claim attempt and whether a captcha showed, so the rate is a number, not a guess.
+Kept throughout:
+
+- One profile for good, so the store sees the same returning device every time.
+- Upstream's one-at-a-time pacing.
+- A log of every claim attempt and whether a captcha showed, so the rate is a number, not a guess.
+- A captcha is solved in FGCD's own window. It belongs to the checkout page in FGCD's webview, so
+  solving one in another browser does nothing.
+- FGCD never raises a window by itself. One appears only when the user clicks.
+
+The flow for one game:
+
+1. Try quietly in a hidden window. No captcha: the game is claimed and the user hears nothing.
+2. A captcha: close the attempt and set the tray to "pending", with a "Claim now" menu item. No
+   notification.
+3. Retry quietly the next day, twice at most. Two captchas in a row make a third likely, and each
+   failed try may raise the rate.
+4. If those fail, or less than 48 hours of the giveaway remain: one notification, at most once a
+   day, timed for when the user is at the computer (after unlock or wake). The tray state stays,
+   since a notification can be missed or blocked.
+5. The user clicks. A fresh attempt opens in a visible window, they solve the captcha and the
+   claim finishes by itself. Fresh, because a challenge left waiting for hours may have expired.
+6. If the giveaway ends first: tell the user once and log the miss.
+
+What the measured rate changes:
+
+- Captchas are rare: steps 3 to 6 almost never run.
+- Captchas show on nearly every attempt: quiet retries are pointless. The flow becomes one
+  notification a week and one click, or FGCD moves to the fallback engine.
 
 ## First step
 
