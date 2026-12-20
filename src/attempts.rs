@@ -52,6 +52,7 @@ pub enum Event {
     WindowOpened { url: String },
     WindowClosed,
     UserAgent { value: String },
+    Popup { origin: String },
     Page(PageState),
     CheckoutStarted { path: String },
     CaptchaShown,

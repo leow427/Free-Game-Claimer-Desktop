@@ -10,6 +10,7 @@ use attempts::{Event, Tracker};
 use tauri::menu::MenuBuilder;
 use tauri::tray::TrayIconBuilder;
 use tauri::utils::config::BackgroundThrottlingPolicy;
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const STORE_URL: &str = "https://store.epicgames.com/en-US/free-games";
@@ -145,10 +146,18 @@ fn open_store(app: &AppHandle) {
     }
     let url = STORE_URL.parse().expect("the store URL is valid");
     // The default, persistent data store: whether it keeps Epic's session is what this app tests.
+    let popup_monitor = app.state::<Arc<Mutex<Monitor>>>().inner().clone();
     let built = WebviewWindowBuilder::new(app, STORE_WINDOW, WebviewUrl::External(url))
         .title("Free Game Claimer Desktop: Epic Games Store")
         .inner_size(1200.0, 850.0)
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
+        // "Sign in with Google" and Epic's other sign-in buttons open a popup, which a webview drops unless
+        // allowed. Only the origin is logged: a sign-in address carries tokens.
+        .on_new_window(move |url, _| {
+            let origin = url.origin().ascii_serialization();
+            popup_monitor.lock().unwrap().record(&Event::Popup { origin });
+            NewWindowResponse::Allow
+        })
         .build();
     match built {
         Ok(window) => {
