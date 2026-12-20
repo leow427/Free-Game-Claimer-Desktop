@@ -1,5 +1,11 @@
 //! The attempt log: the store window's state as the probe reads it, claim attempts tracked from a
-//! sequence of those states, one JSON object per log line, and the summary `fgcd log` prints.
+//! sequence of those states, upstream's reports from claim runs, one JSON object per log line, and the
+//! summary `fgcd log` prints.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -42,7 +48,21 @@ pub fn parse_probe(raw: &str) -> Option<Probe> {
 pub enum Outcome {
     Claimed,
     Abandoned,
+    /// An automated attempt upstream's script ended without a claim; `report` says why.
+    NotClaimed,
     Unknown,
+}
+
+/// Who drove the checkout: the owner by hand in the tray app's window, or upstream's script in `fgcd claim`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    Manual,
+    Auto,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -54,17 +74,81 @@ pub enum Event {
     UserAgent { value: String },
     Popup { origin: String },
     Page(PageState),
-    CheckoutStarted { path: String },
+    /// `path`: the checkout's path for a manual attempt, the product ("p/<slug>") for an automated one.
+    CheckoutStarted {
+        mode: Mode,
+        #[serde(skip_serializing_if = "is_false")]
+        dry_run: bool,
+        path: String,
+    },
     CaptchaShown,
     CaptchaCleared,
     AttemptEnded {
+        mode: Mode,
+        #[serde(skip_serializing_if = "is_false")]
+        dry_run: bool,
         checkout_at: String,
         captcha: bool,
         captcha_passed: bool,
         outcome: Outcome,
         claimed_by: Option<String>,
+        /// Automated attempts: why it ended, from upstream's last report.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        report: Option<String>,
     },
     AppQuit,
+    ClaimRunStarted { dry_run: bool, product: Option<String> },
+    /// Products the listing gave, and those left out: already recorded claimed, or no product page address.
+    Listed { to_claim: Vec<String>, recorded_claimed: Vec<String>, not_product_pages: u32 },
+    ListingFailed { reason: String },
+    /// fgcd's page script answered on the page opened for `product` (none: the listing page).
+    PageScript { product: Option<String> },
+    ClaimSent { product: String },
+    /// A message upstream's script sent: its action and, for `reportHealth`, the problem and detail key. Never its
+    /// free-text note.
+    Report {
+        product: Option<String>,
+        action: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        problem: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail_key: Option<String>,
+    },
+    /// Something from the page that was not acted on.
+    Rejected { reason: String },
+    WindowShown { action: String },
+    GameEnded { product: String, result: String },
+    ClaimRunEnded { summary: String },
+}
+
+/// The attempt log file, user-only. Every line also goes to stdout.
+pub struct Log(File);
+
+impl Log {
+    pub fn open(path: &Path) -> std::io::Result<Log> {
+        fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
+        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        // Also tightens a log created by an earlier run.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+        Ok(Log(file))
+    }
+
+    pub fn record(&mut self, event: &Event) {
+        let line = log_line(event, now_ms());
+        println!("{line}");
+        // One write per line: the tray app and a claim run it started append to the same file.
+        if let Err(error) = self.0.write_all(format!("{line}\n").as_bytes()) {
+            eprintln!("fgcd: could not write the attempt log: {error}");
+        }
+    }
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
 }
 
 pub fn log_line(event: &Event, now_ms: u64) -> String {
@@ -112,7 +196,7 @@ impl Tracker {
                 captcha_passed: false,
                 checkout_gone_at: None,
             });
-            events.push(Event::CheckoutStarted { path: path.clone() });
+            events.push(Event::CheckoutStarted { mode: Mode::Manual, dry_run: false, path: path.clone() });
         }
 
         if let Some(attempt) = &mut self.attempt {
@@ -169,11 +253,14 @@ impl Tracker {
     fn end(&mut self, outcome: Outcome, claimed_by: Option<String>) -> Event {
         let attempt = self.attempt.take().expect("an attempt is open");
         Event::AttemptEnded {
+            mode: Mode::Manual,
+            dry_run: false,
             checkout_at: attempt.checkout_at,
             captcha: attempt.captcha,
             captcha_passed: attempt.captcha_passed,
             outcome,
             claimed_by,
+            report: None,
         }
     }
 }
@@ -185,17 +272,33 @@ pub struct Summary {
     pub captcha_passed: u32,
     pub claimed: u32,
     pub abandoned: u32,
+    pub not_claimed: u32,
     pub unknown: u32,
     /// Checkouts whose end was never logged: the app stopped without quitting.
     pub unfinished: u32,
+    started: u32,
 }
 
-pub fn summarize(log: &str) -> Summary {
-    let mut summary = Summary::default();
-    let mut started: u32 = 0;
+/// Kept apart, since the captcha rate of automated claims is the number that decides the captcha plan, and a dry
+/// run never orders.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Summaries {
+    pub manual: Summary,
+    pub auto: Summary,
+    pub dry_run: Summary,
+}
+
+pub fn summarize(log: &str) -> Summaries {
+    let mut summaries = Summaries::default();
     for entry in log.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+        // Lines from before claim runs existed have no mode: the owner clicked.
+        let summary = match (entry["mode"].as_str(), entry["dry_run"] == true) {
+            (Some("auto"), true) => &mut summaries.dry_run,
+            (Some("auto"), false) => &mut summaries.auto,
+            _ => &mut summaries.manual,
+        };
         match entry["event"].as_str() {
-            Some("checkout_started") => started += 1,
+            Some("checkout_started") => summary.started += 1,
             Some("attempt_ended") => {
                 summary.attempts += 1;
                 summary.captcha += u32::from(entry["captcha"] == true);
@@ -203,24 +306,36 @@ pub fn summarize(log: &str) -> Summary {
                 match entry["outcome"].as_str() {
                     Some("claimed") => summary.claimed += 1,
                     Some("abandoned") => summary.abandoned += 1,
+                    Some("not_claimed") => summary.not_claimed += 1,
                     _ => summary.unknown += 1,
                 }
             }
             _ => {}
         }
     }
-    summary.unfinished = started.saturating_sub(summary.attempts);
-    summary
+    for summary in [&mut summaries.manual, &mut summaries.auto, &mut summaries.dry_run] {
+        summary.unfinished = summary.started.saturating_sub(summary.attempts);
+    }
+    summaries
 }
 
 impl std::fmt::Display for Summary {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        writeln!(f, "attempts: {}", self.attempts)?;
-        writeln!(f, "met a captcha: {} (passed: {})", self.captcha, self.captcha_passed)?;
-        writeln!(f, "claimed: {}", self.claimed)?;
-        writeln!(f, "abandoned: {}", self.abandoned)?;
-        writeln!(f, "unknown: {}", self.unknown)?;
-        write!(f, "checkouts with no logged end: {}", self.unfinished)
+        writeln!(f, "  attempts: {}", self.attempts)?;
+        writeln!(f, "  met a captcha: {} (passed: {})", self.captcha, self.captcha_passed)?;
+        writeln!(f, "  claimed: {}", self.claimed)?;
+        writeln!(f, "  abandoned: {}", self.abandoned)?;
+        writeln!(f, "  not claimed: {}", self.not_claimed)?;
+        writeln!(f, "  unknown: {}", self.unknown)?;
+        write!(f, "  checkouts with no logged end: {}", self.unfinished)
+    }
+}
+
+impl std::fmt::Display for Summaries {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        writeln!(f, "manual (the owner clicked):\n{}", self.manual)?;
+        writeln!(f, "auto (fgcd claim):\n{}", self.auto)?;
+        write!(f, "auto dry runs (fgcd claim --dry-run, stop before ordering):\n{}", self.dry_run)
     }
 }
 
@@ -290,16 +405,19 @@ mod tests {
         let page = product_page();
         tracker.observe(page.clone(), 0);
         let started = tracker.observe(in_checkout(&page), 1000);
-        assert!(started.contains(&Event::CheckoutStarted { path: "/purchase".into() }));
+        assert!(started.contains(&Event::CheckoutStarted { mode: Mode::Manual, dry_run: false, path: "/purchase".into() }));
         let events = tracker.observe(PageState { owned: 1, ..page }, 2000);
         assert_eq!(
             ended(&events),
             Some(&Event::AttemptEnded {
+                mode: Mode::Manual,
+                dry_run: false,
                 checkout_at: format_utc(1000),
                 captcha: false,
                 captcha_passed: false,
                 outcome: Outcome::Claimed,
                 claimed_by: Some("In Library".into()),
+                report: None,
             })
         );
     }
@@ -363,8 +481,11 @@ mod tests {
 
     #[test]
     fn log_line_is_flat_json_with_time() {
-        let line = log_line(&Event::CheckoutStarted { path: "/purchase".into() }, 0);
-        assert_eq!(line, r#"{"at":"1970-01-01T00:00:00.000Z","event":"checkout_started","path":"/purchase"}"#);
+        let line = log_line(&Event::CheckoutStarted { mode: Mode::Manual, dry_run: false, path: "/purchase".into() }, 0);
+        assert_eq!(
+            line,
+            r#"{"at":"1970-01-01T00:00:00.000Z","event":"checkout_started","mode":"manual","path":"/purchase"}"#
+        );
         let page: Value = serde_json::from_str(&log_line(&Event::Page(product_page()), 0)).unwrap();
         assert_eq!(page["event"], "page");
         assert_eq!(page["signed_in"], true);
@@ -381,30 +502,84 @@ mod tests {
         assert!(parse_probe("null").is_none());
     }
 
+    fn ended_line(mode: Mode, dry_run: bool, captcha: bool, captcha_passed: bool, outcome: Outcome) -> String {
+        let event = Event::AttemptEnded {
+            mode,
+            dry_run,
+            checkout_at: String::new(),
+            captcha,
+            captcha_passed,
+            outcome,
+            claimed_by: None,
+            report: None,
+        };
+        log_line(&event, 0)
+    }
+
+    fn started_line(mode: Mode, dry_run: bool) -> String {
+        log_line(&Event::CheckoutStarted { mode, dry_run, path: "/purchase".into() }, 0)
+    }
+
     #[test]
     fn summary_counts_ended_attempts() {
-        let end = |captcha, captcha_passed, outcome| {
-            log_line(
-                &Event::AttemptEnded { checkout_at: String::new(), captcha, captcha_passed, outcome, claimed_by: None },
-                0,
-            )
-        };
-        let start = log_line(&Event::CheckoutStarted { path: "/purchase".into() }, 0);
+        let manual = |captcha, captcha_passed, outcome| ended_line(Mode::Manual, false, captcha, captcha_passed, outcome);
+        let start = started_line(Mode::Manual, false);
         let log = [
             start.clone(),
-            end(false, false, Outcome::Claimed),
+            manual(false, false, Outcome::Claimed),
             start.clone(),
-            end(true, true, Outcome::Claimed),
+            manual(true, true, Outcome::Claimed),
             start.clone(),
-            end(true, false, Outcome::Abandoned),
+            manual(true, false, Outcome::Abandoned),
             start,
             "not json".into(),
         ]
         .join("\n");
+        let summaries = summarize(&log);
         assert_eq!(
-            summarize(&log),
-            Summary { attempts: 3, captcha: 2, captcha_passed: 1, claimed: 2, abandoned: 1, unknown: 0, unfinished: 1 }
+            summaries.manual,
+            Summary {
+                attempts: 3,
+                captcha: 2,
+                captcha_passed: 1,
+                claimed: 2,
+                abandoned: 1,
+                not_claimed: 0,
+                unknown: 0,
+                unfinished: 1,
+                started: 4,
+            }
         );
+        assert_eq!(summaries.auto, Summary::default());
+    }
+
+    #[test]
+    fn summary_keeps_manual_auto_and_dry_runs_apart() {
+        let old_manual_start = r#"{"at":"2026-12-20T18:05:09.123Z","event":"checkout_started","path":"/purchase"}"#;
+        let old_manual_end = r#"{"at":"2026-12-20T18:06:09.123Z","event":"attempt_ended","checkout_at":"","captcha":false,"captcha_passed":false,"outcome":"claimed","claimed_by":"In Library"}"#;
+        let log = [
+            old_manual_start.to_string(),
+            old_manual_end.to_string(),
+            started_line(Mode::Auto, false),
+            ended_line(Mode::Auto, false, true, false, Outcome::NotClaimed),
+            started_line(Mode::Auto, false),
+            ended_line(Mode::Auto, false, false, false, Outcome::Claimed),
+            started_line(Mode::Auto, true),
+            ended_line(Mode::Auto, true, true, true, Outcome::NotClaimed),
+            started_line(Mode::Auto, false),
+        ]
+        .join("\n");
+        let summaries = summarize(&log);
+        assert_eq!((summaries.manual.attempts, summaries.manual.claimed), (1, 1));
+        assert_eq!(
+            (summaries.auto.attempts, summaries.auto.captcha, summaries.auto.claimed, summaries.auto.not_claimed),
+            (2, 1, 1, 1)
+        );
+        assert_eq!(summaries.auto.unfinished, 1);
+        assert_eq!((summaries.dry_run.attempts, summaries.dry_run.captcha_passed), (1, 1));
+        let printed = summaries.to_string();
+        assert!(printed.starts_with("manual (the owner clicked):\n  attempts: 1\n"));
+        assert!(printed.contains("auto (fgcd claim):\n  attempts: 2\n  met a captcha: 1 (passed: 0)\n"));
     }
 
     #[test]

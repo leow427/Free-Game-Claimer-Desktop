@@ -1,0 +1,12 @@
+{
+  "name": "fgcd-page-scripts",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

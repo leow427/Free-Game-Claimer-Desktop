@@ -4,8 +4,8 @@ Free Game Claimer Desktop (FGCD) is a background app with a tray icon that claim
 Epic Games and Steam, on macOS, Windows and Linux. It needs no browser extension and no browser
 left open, so it works for Safari users too.
 
-**Status: nothing works yet.** The repository holds the project skeleton and the plan in
-[docs/plan.md](docs/plan.md).
+**Status: early.** `fgcd claim` runs the extension's own Epic script to claim the current free games (so far tested signed out only); no
+schedule, no Steam yet. The plan is in [docs/plan.md](docs/plan.md).
 
 ## Based on Free Game Claimer
 
@@ -18,14 +18,19 @@ checked against.
 
 ## Build
 
+Needs Rust and Node.js. The extension's Epic script is bundled by npm; `cargo build` fails until the bundle
+is there.
+
 ```bash
 git clone --recurse-submodules <this repo>
-cargo run            # the tray app
-cargo run -- log     # claim attempts and captchas so far
+npm ci && npm run bundle          # builds dist/ from upstream/; again after changing page/ or upstream
+cargo run                         # the tray app
+cargo run -- claim [--dry-run]    # claim the current free Epic games, then exit
+cargo run -- log                  # claim attempts and captchas so far
 ```
 
-On the `spike/webview-epic` branch this is a test build; [docs/first-test.md](docs/first-test.md)
-says how to use it.
+[docs/claiming.md](docs/claiming.md) says how to do a dry run and a real run;
+[docs/first-test.md](docs/first-test.md) covers the manual test that came first.
 
 ## License
 
