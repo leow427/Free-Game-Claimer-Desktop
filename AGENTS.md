@@ -13,7 +13,7 @@ unchanged inside FGCD's webview. Rust is the program around it.
 |---|---|---|---|
 | Store logic: listing a store's free games, deciding what to claim, clicking through a claim, checking an order is free, pacing, retries, waiting on a captcha, sign-in detection | TypeScript, upstream's | `upstream/wxt-dev-wxt/entrypoints/` (`background.ts`, `*.content.ts`, `utils/`), `upstream/wxt-dev-wxt/public/_locales/` | Never edit. Never rewrite it in Rust or in FGCD's own TypeScript. If it does not work inside FGCD, fix the host; a bug in the logic itself is reported upstream. |
 | The host: tray, windows, the claim-run process, what a browser gives an extension (messages, storage, timers, tabs, notifications), the attempt log, the schedule, start at login, packaging | Rust | `src/`, `build.rs`, `Cargo.toml`, `tauri.conf.json`, `icons/` | All of FGCD's own behaviour goes here. |
-| Glue: stand-ins for the extension framework's imports, and the bundling of upstream's scripts | TypeScript, FGCD's | arrives with the `feat/epic-auto-claim` branch | Adapts only. It holds no store logic and stays as small as it can. |
+| Glue: stand-ins for the extension framework's imports, the bridge between a store page and Rust, and the bundling of upstream's scripts | TypeScript, FGCD's | `page/`, `scripts/bundle.mjs`, `package.json` | Adapts only. It holds no store logic and stays as small as it can. `dist/` is its build output and is not committed. |
 | Settings window | Plain TypeScript, no framework | not started | Upstream's React popup (`popup/`, `components/`, `hooks/`) is not used. |
 
 If a task seems to need store logic written in Rust, stop and ask: that is a change of plan, not
@@ -45,12 +45,14 @@ an implementation detail.
 ## Commands
 
 ```bash
+npm ci && npm run bundle   # builds dist/ from upstream/ and page/; cargo needs it
 cargo build
 cargo test
 cargo clippy --all-targets
 ```
 
-All three must be clean before a commit.
+All of them must be clean before a commit. `docs/claiming.md` says how to do a dry run and a real
+claim run. `FGCD_DATA_DIR` points a test copy's log and storage somewhere else.
 
 ## Style
 

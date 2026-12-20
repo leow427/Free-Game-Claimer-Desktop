@@ -190,3 +190,22 @@ app only watched.
   carry over to an installed build.
 - **The reading script runs in the page's own JavaScript world**, so Epic's scripts could see it
   or change what it reads. Whether Tauri can run it in a separate world is not looked into.
+
+## Automated claims: where it stands
+
+`fgcd claim [--dry-run] [URL]` runs upstream's `epic.content.ts` unchanged in the store window
+(merged Dec 20 2026; `docs/claiming.md` has the commands). Every click is upstream's.
+
+- **Tested signed out only.** Upstream's parser listed the day's free game, the script got the
+  claim message and its "signed out" report came back to Rust, which ended the run. "Get", the
+  checkout, the order click and captcha handling are untested until the owner runs it signed in.
+- **Epic's holiday sale gives a game a day** (seen Dec 20: one free until Dec 21 16:00 UTC, the
+  next from then), so automated attempts can be counted daily for as long as it lasts.
+- **A dry run is not inert.** It uses upstream's capture mode: it clicks "Get" and opens a real
+  checkout, then stops before the order click.
+- **The page script shares the page's JavaScript world.** Rust acts only on a fixed list of
+  messages and lets a page write two storage keys. A separate script world is possible on macOS
+  and Linux through the native webview; Windows' WebView2 has none.
+- **Still to settle:** the tray app keeps WebKit helper processes alive once it has opened the
+  sign-in window, and a claim run is a second process on the same data store. The sign-in window
+  should become a process of its own too, so that only one process uses the store at a time.
