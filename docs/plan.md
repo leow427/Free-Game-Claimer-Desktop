@@ -62,8 +62,9 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
   fallback, if Epic's bot checks reject it, is an installed browser with a profile of its own.
 - **Split:** Rust for the service, schedule, storage, notifications and tray. Upstream's
   TypeScript, unchanged where possible, for everything that runs inside a store page. The settings
-  UI is TypeScript and has to stay light.
+  UI is plain TypeScript with no framework.
 - **Stores:** Epic and Steam first.
+- **Source:** <https://github.com/leow427/Free-Game-Claimer-Desktop>, private for now.
 - **Platforms:** macOS first (the author's daily machine), then Windows and Linux.
 - **Priority:** reliability over features. Captcha handling and the other hurdles above come
   before a second store or a nicer UI.
@@ -93,11 +94,34 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
 
 1. **Can the webview claim at all?** Unknown until tested: whether Epic serves an embedded
    webview, whether "Sign in with Google" and passkeys work in one, and how often a captcha shows.
-2. **The settings UI:** plain TypeScript with no framework, or upstream's React popup? The first
-   is lighter; the second keeps upstream's screens and their updates.
-3. **Where the source lives:** a GitHub repository, public or private until the first release.
-4. **The app identifier** (for example `io.github.<user>.fgcd`). It decides where sessions are
+2. **The app identifier** (for example `io.github.leow427.fgcd`). It decides where sessions are
    stored, so it cannot change after the first release without signing everyone out.
+3. **When to tell the user about a captcha:** at once, as upstream does, or only after quiet
+   retries have failed and the giveaway is close to ending (see below).
+
+## Captcha
+
+What upstream does (Epic only, `epic.content.ts`, `utils/claimPacing.ts`):
+
+- It never solves one. Under a captcha it clicks nothing, puts a banner on the page, marks the
+  tab's title, brings the tab forward and shows "Needs captcha" with "Try again" in the popup.
+- It waits up to 10 minutes. Solved in that time, the claim carries on by itself. Otherwise the
+  tab closes and the game is tried again a day later, or sooner when the giveaway is about to end.
+- To meet fewer of them it opens one Epic checkout at a time with a random pause of 30 to 90
+  seconds between. Its own note: several checkouts at once met a captcha on nearly every claim,
+  and whether the pause helps "is an experiment".
+
+What FGCD will not do: solving services, automatic solvers, or disguising the webview as
+something else. They defeat the check the store put there and put the user's account at risk.
+
+What FGCD can do without the user, to be measured before it is promised:
+
+- Keep one profile for good, so the store sees the same returning device every time.
+- Keep upstream's one-at-a-time pacing.
+- Retry quietly first. Epic's weekly games stay free for days and the check is risk-based, so a
+  later try may pass without one. Tell the user only when retries fail or the giveaway is close
+  to ending, and prefer a moment when they are at the computer.
+- Log every claim attempt and whether a captcha showed, so the rate is a number, not a guess.
 
 ## First step
 
