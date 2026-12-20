@@ -151,3 +151,24 @@ What the measured rate changes:
 A throwaway test of hurdles 1 and 2 on Epic alone, on macOS: sign in by hand, quit, reboot, check
 the session is still there, then claim one free game and record whether a captcha appears. If the
 webview fails this, the fallback engine gets the same test before anything else is built.
+
+## First test: results so far
+
+The test app is on the `spike/webview-epic` branch; `docs/first-test.md` there has the steps.
+Measured Dec 20 2026 on macOS 27 with Tauri 2.13.1, signed out. Sign-in, the session lasting, a
+claim and the captcha rate are not tested yet: the owner does those by hand.
+
+- **Epic serves the plain webview.** The free-games page loaded with its game cards, with no 403
+  and no Cloudflare check. The webview's user agent was left as it is; it has no `Safari/` part.
+- **Memory.** `fgcd` alone, before any window: 14 MB. With Epic's page open: about 527 MB across
+  the app and WebKit's helper processes (347 MB of it the page itself). After the window closes
+  the page's processes go, but WebKit's GPU and networking helpers stay until Quit (about 25 MB,
+  plus `fgcd` at 29 MB in a debug build).
+- **What that changes:** "no webview between runs" is not met by closing the window. A claim run
+  may have to be a process of its own that exits when it is done.
+- **Where sessions are stored.** An unbundled `cargo run` binary keeps them under the process
+  name (`~/Library/WebKit/fgcd`, `~/Library/HTTPStorages/fgcd.binarycookies`). A bundled app
+  should use the identifier instead (not checked), so a sign-in made with `cargo run` will not
+  carry over to an installed build.
+- **The reading script runs in the page's own JavaScript world**, so Epic's scripts could see it
+  or change what it reads. Whether Tauri can run it in a separate world is not looked into.
