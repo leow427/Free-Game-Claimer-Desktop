@@ -20,8 +20,12 @@ checked against.
 
 ```bash
 git clone --recurse-submodules <this repo>
-cargo run
+cargo run            # the tray app
+cargo run -- log     # claim attempts and captchas so far
 ```
+
+On the `spike/webview-epic` branch this is a test build; [docs/first-test.md](docs/first-test.md)
+says how to use it.
 
 ## License
 
