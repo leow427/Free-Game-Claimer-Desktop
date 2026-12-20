@@ -155,11 +155,21 @@ webview fails this, the fallback engine gets the same test before anything else 
 ## First test: results so far
 
 The test app is on the `spike/webview-epic` branch; `docs/first-test.md` there has the steps.
-Measured Dec 20 2026 on macOS 27 with Tauri 2.13.1, signed out. Sign-in, the session lasting, a
-claim and the captcha rate are not tested yet: the owner does those by hand.
+Measured Dec 20 2026 on macOS 27 with Tauri 2.13.1. The owner signed in and claimed by hand; the
+app only watched.
+
+- **Sign-in works with email, password and a two-step code.** No captcha showed.
+- **"Sign in with Google" did nothing.** It opens a popup, which the webview dropped. The test app
+  now allows popups; Google has not been tried again, and its policy is to refuse sign-in from
+  embedded webviews. If it does, an account that only uses Google needs an Epic password set.
+- **The session lasts** through closing and reopening the window, and through killing the app and
+  starting it again. A reboot is not tested yet.
+- **A claim went through: 1 attempt, 0 captchas, 1 claimed** (Graveyard Keeper). Epic offered the
+  free "Add to library" order and the game then read "In Library". One manual claim says the
+  webview is accepted; it is no captcha rate, least of all for claims a script makes.
 
 - **Epic serves the plain webview.** The free-games page loaded with its game cards, with no 403
-  and no Cloudflare check. The webview's user agent was left as it is; it has no `Safari/` part.
+  and no Cloudflare check, signed out and signed in. The webview's user agent was left as it is; it has no `Safari/` part.
 - **Memory.** `fgcd` alone, before any window: 14 MB. With Epic's page open: about 527 MB across
   the app and WebKit's helper processes (347 MB of it the page itself). After the window closes
   the page's processes go, but WebKit's GPU and networking helpers stay until Quit (about 25 MB,
