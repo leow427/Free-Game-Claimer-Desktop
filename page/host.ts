@@ -1,4 +1,4 @@
-// The background page's calls to Rust (src/host.rs), over the app's own URL scheme. Rust answers only this page.
+// The background page's calls to Rust (src/claim.rs), over the app's own URL scheme. Rust answers only this page.
 const nativeFetch = globalThis.fetch.bind(globalThis);
 let callsWaiting = 0;
 

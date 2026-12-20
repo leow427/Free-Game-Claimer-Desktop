@@ -96,6 +96,8 @@ enum HostEvent {
     /// The background page called Rust.
     Call(Value, UriSchemeResponder),
     Page(u64, PageEvent),
+    /// A page's reply to exchange number `.1`.
+    Exchanged(u64, u64, String),
     /// What `execute` returned for call `n`.
     Executed(u64, String),
     WindowGone(String),
@@ -212,6 +214,10 @@ struct Tab {
     fetches_for: Option<String>,
     /// An `exchange` is out since then, with these items.
     asked_at: Option<Instant>,
+    /// The number of the last exchange, so a reply that comes after its timeout is not taken for the next one's.
+    asked: u64,
+    /// The last exchange ended then; the next waits `POLL_INTERVAL`.
+    exchanged_at: Option<Instant>,
     sent: Vec<Value>,
     queue: Vec<Value>,
     acks: Vec<(String, u64)>,
@@ -375,6 +381,7 @@ impl Host {
         match event {
             HostEvent::Call(call, responder) => self.handle_call(&call, responder),
             HostEvent::Page(id, event) => self.handle_page_event(id, event),
+            HostEvent::Exchanged(id, number, raw) => self.handle_reply(id, number, &raw),
             HostEvent::Executed(n, raw) => self.handle_executed(n, &raw),
             HostEvent::WindowGone(label) => {
                 if label == BACKGROUND_WINDOW {
@@ -645,6 +652,8 @@ impl Host {
             is_shown,
             fetches_for,
             asked_at: None,
+            asked: 0,
+            exchanged_at: None,
             sent: Vec::new(),
             queue: Vec::new(),
             acks: Vec::new(),
@@ -852,6 +861,10 @@ impl Host {
             return respond(responder, Err(error));
         }
         if let Some(source) = call["source"].as_str() {
+            // As a browser without host permission: never on a page that has left the stores.
+            if store_host(self.tabs[&id].url.as_str()).is_none() {
+                return respond(responder, Err("Cannot access contents of the page".into()));
+            }
             let n = self.open_call(id, responder);
             let events = self.events.clone();
             self.handle.execute(&self.tabs[&id].window, n, source, &call["args"], move |raw| {
@@ -890,10 +903,15 @@ impl Host {
                     continue;
                 }
                 // Never answered: the page was between two loads.
+                tab.asked_at = None;
+                tab.exchanged_at = Some(Instant::now());
                 let sent = std::mem::take(&mut tab.sent);
                 self.handle_exchange(id, sent, None);
             }
             let tab = self.tabs.get_mut(&id).expect("nothing here closes a tab");
+            if tab.exchanged_at.is_some_and(|at| at.elapsed() < POLL_INTERVAL) {
+                continue;
+            }
             // A request waits for the page of its host; one that landed elsewhere must not get it.
             let is_ready = match &tab.fetches_for {
                 Some(host) => tab.is_loaded && store_host(tab.url.as_str()).as_ref() == Some(host),
@@ -903,9 +921,13 @@ impl Host {
                 tab.sent = std::mem::take(&mut tab.queue);
             }
             tab.asked_at = Some(Instant::now());
+            tab.asked += 1;
+            let number = tab.asked;
             let events = self.events.clone();
             self.handle.exchange(&tab.window, &tab.acks, &tab.sent, move |event| {
-                let _ = events.send(HostEvent::Page(id, event));
+                if let PageEvent::Exchanged(raw) = event {
+                    let _ = events.send(HostEvent::Exchanged(id, number, raw));
+                }
             });
         }
     }
@@ -919,14 +941,27 @@ impl Host {
                 tab.url = url;
                 tab.is_loaded = false;
             }
-            PageEvent::Loaded => tab.is_loaded = true,
-            PageEvent::Exchanged(raw) => {
-                tab.asked_at = None;
-                let sent = std::mem::take(&mut tab.sent);
-                let max_bytes = if tab.fetches_for.is_some() { pages::MAX_FETCH_BYTES } else { pages::MAX_STORE_BYTES };
-                self.handle_exchange(id, sent, pages::parse_exchange(&raw, max_bytes));
+            PageEvent::Loaded => {
+                tab.is_loaded = true;
+                // A request tab that landed on another site is of no use: the next request opens a fresh one.
+                if tab.fetches_for.as_ref().is_some_and(|host| store_host(tab.url.as_str()).as_ref() != Some(host)) {
+                    self.close_tab(id);
+                }
             }
+            // Comes only from `exchange`, as `HostEvent::Exchanged`.
+            PageEvent::Exchanged(_) => {}
         }
+    }
+
+    fn handle_reply(&mut self, id: u64, number: u64, raw: &str) {
+        let Some(tab) = self.tabs.get_mut(&id).filter(|tab| tab.asked_at.is_some() && tab.asked == number) else {
+            return;
+        };
+        tab.asked_at = None;
+        tab.exchanged_at = Some(Instant::now());
+        let sent = std::mem::take(&mut tab.sent);
+        let max_bytes = if tab.fetches_for.is_some() { pages::MAX_FETCH_BYTES } else { pages::MAX_STORE_BYTES };
+        self.handle_exchange(id, sent, pages::parse_exchange(raw, max_bytes));
     }
 
     fn handle_exchange(&mut self, id: u64, sent: Vec<Value>, exchange: Option<pages::Exchange>) {

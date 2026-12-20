@@ -207,7 +207,7 @@ CORS exception. A webview has no `declarativeNetRequest`; `browser.declarativeNe
 how upstream sees a browser without it, and it then claims Prime Gaming from its claims page.
 
 A run ends when upstream reports idle (no run in progress, no open message or call for 6 s) and no store page is
-open, or after 2 hours. `webview.lock` keeps every claim run and sign-in window to one process per data store;
+open, 5 minutes after that idle point with store pages still open (15 if one is shown), or after 2 hours. `webview.lock` keeps every claim run and sign-in window to one process per data store;
 the tray app holds `tray.lock`, opens no webview and starts both as processes of their own. Upstream's alarms are
 saved in `storage.json`; the tray starts `claim --scheduled` when one is due, also after sleep or when the clock
 went back, at least 15 minutes apart. The captcha plan above is in `src/flow.rs`. A bundled app keeps its WebKit

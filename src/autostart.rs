@@ -4,20 +4,21 @@
 use std::io;
 use std::path::Path;
 
-pub fn is_on() -> bool {
-    platform::is_on()
+/// `id`: the app's bundle identifier, so a test build never touches the installed app's entry.
+pub fn is_on(id: &str) -> bool {
+    platform::is_on(id)
 }
 
-pub fn set(on: bool) -> io::Result<()> {
+pub fn set(on: bool, id: &str) -> io::Result<()> {
     if !on {
-        return platform::remove();
+        return platform::remove(id);
     }
     let exe = std::env::current_exe()?;
     // macOS runs a quarantined app from a random path that is gone after a restart.
     if exe.components().any(|part| part.as_os_str() == "AppTranslocation") {
         return Err(io::Error::other("move the app to the Applications folder first"));
     }
-    platform::add(&exe)
+    platform::add(&exe, id)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -26,30 +27,30 @@ mod platform {
     use std::fs;
     use std::path::PathBuf;
 
-    pub fn is_on() -> bool {
-        path().is_some_and(|path| path.exists())
+    pub fn is_on(id: &str) -> bool {
+        path(id).is_some_and(|path| path.exists())
     }
 
-    pub fn add(exe: &Path) -> io::Result<()> {
-        let path = path().ok_or(io::Error::other("no home directory"))?;
+    pub fn add(exe: &Path, id: &str) -> io::Result<()> {
+        let path = path(id).ok_or(io::Error::other("no home directory"))?;
         fs::create_dir_all(path.parent().expect("the entry is in a directory"))?;
-        fs::write(path, entry(exe))
+        fs::write(path, entry(exe, id))
     }
 
-    pub fn remove() -> io::Result<()> {
-        match path().map(fs::remove_file) {
+    pub fn remove(id: &str) -> io::Result<()> {
+        match path(id).map(fs::remove_file) {
             Some(Err(error)) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         }
     }
 
     #[cfg(target_os = "macos")]
-    fn path() -> Option<PathBuf> {
-        Some(dirs::home_dir()?.join("Library/LaunchAgents/io.github.leow427.fgcd.plist"))
+    fn path(id: &str) -> Option<PathBuf> {
+        Some(dirs::home_dir()?.join(format!("Library/LaunchAgents/{id}.plist")))
     }
 
     #[cfg(target_os = "macos")]
-    pub fn entry(exe: &Path) -> String {
+    pub fn entry(exe: &Path, id: &str) -> String {
         let exe = exe.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -57,7 +58,7 @@ mod platform {
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>io.github.leow427.fgcd</string>
+    <string>{id}</string>
     <key>ProgramArguments</key>
     <array>
         <string>{exe}</string>
@@ -73,12 +74,12 @@ mod platform {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn path() -> Option<PathBuf> {
-        Some(dirs::config_dir()?.join("autostart/io.github.leow427.fgcd.desktop"))
+    fn path(id: &str) -> Option<PathBuf> {
+        Some(dirs::config_dir()?.join(format!("autostart/{id}.desktop")))
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn entry(exe: &Path) -> String {
+    pub fn entry(exe: &Path, _id: &str) -> String {
         // The desktop entry format's quoting: escaped for the string, then for the quoted argument.
         let mut quoted = String::new();
         for character in exe.to_string_lossy().chars() {
@@ -107,16 +108,16 @@ mod platform {
         if output.status.success() { Ok(()) } else { Err(io::Error::other(String::from_utf8_lossy(&output.stderr).into_owned())) }
     }
 
-    pub fn is_on() -> bool {
-        reg(&["query", RUN_KEY, "/v", "FGCD"]).is_ok()
+    pub fn is_on(id: &str) -> bool {
+        reg(&["query", RUN_KEY, "/v", id]).is_ok()
     }
 
-    pub fn add(exe: &Path) -> io::Result<()> {
-        reg(&["add", RUN_KEY, "/v", "FGCD", "/d", &format!("\"{}\"", exe.display()), "/f"])
+    pub fn add(exe: &Path, id: &str) -> io::Result<()> {
+        reg(&["add", RUN_KEY, "/v", id, "/d", &format!("\"{}\"", exe.display()), "/f"])
     }
 
-    pub fn remove() -> io::Result<()> {
-        if is_on() { reg(&["delete", RUN_KEY, "/v", "FGCD", "/f"]) } else { Ok(()) }
+    pub fn remove(id: &str) -> io::Result<()> {
+        if is_on(id) { reg(&["delete", RUN_KEY, "/v", id, "/f"]) } else { Ok(()) }
     }
 }
 
@@ -129,7 +130,7 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("fgcd-autostart-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("agent.plist");
-        std::fs::write(&path, platform::entry(Path::new("/Applications/A & B <c>.app/Contents/MacOS/fgcd"))).unwrap();
+        std::fs::write(&path, platform::entry(Path::new("/Applications/A & B <c>.app/Contents/MacOS/fgcd"), "x.test")).unwrap();
         let read = std::process::Command::new("/usr/bin/plutil")
             .args(["-extract", "ProgramArguments.0", "raw", "-o", "-"])
             .arg(&path)
@@ -143,10 +144,10 @@ mod tests {
     #[test]
     #[ignore]
     fn on_then_off_leaves_nothing() {
-        assert!(!is_on());
-        set(true).unwrap();
-        assert!(is_on());
-        set(false).unwrap();
-        assert!(!is_on());
+        assert!(!is_on("x.test"));
+        set(true, "x.test").unwrap();
+        assert!(is_on("x.test"));
+        set(false, "x.test").unwrap();
+        assert!(!is_on("x.test"));
     }
 }

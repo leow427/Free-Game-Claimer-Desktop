@@ -7,7 +7,8 @@ every click in those pages. FGCD runs both unchanged and plays the browser: a hi
 clicks anything in a store page.
 
 Each run is one process (`fgcd claim`). It ends by itself once upstream has nothing left to do and
-no store page is open, prints one line saying what happened and exits. A run that does not end is
+no store page is open, or 5 minutes after upstream goes idle with store pages still open (15 when
+one is shown); it then closes them, prints one line saying what happened and exits. A run that does not end is
 stopped after 2 hours. Exit codes: 0 when the host worked (a game left unclaimed is still 0), 1
 when the host failed, 2 for a usage error, 3 when another run or a sign-in window has the data
 store. Only one process uses the store's sessions at a time; the tray app opens no webview.
@@ -32,8 +33,9 @@ fgcd claim https://store.epicgames.com/en-US/p/<slug>   # that Epic game only
 fgcd claim --dry-run                          # Epic only, stops before each order
 ```
 
-- **Claim now** and **an Epic address** show a claim page that needs you (a captcha, Epic's
-  checks) without raising it over what you are doing. The script waits up to 10 minutes; solve
+- **Claim now** and **an Epic address** show every Epic claim page from the start, since a
+  hidden checkout is slowed and may need you (a captcha, Epic's checks), without raising it over
+  what you are doing. The script waits up to 10 minutes; solve
   it in that window and the claim finishes by itself. An address is accepted only for a game in
   Epic's current free list.
 - **Scheduled** runs show nothing. They run only when upstream's alarms are due (every 6 hours,
@@ -68,3 +70,6 @@ another identifier and another binary name:
 ```bash
 npx tauri build --bundles app --config '{"identifier":"io.github.leow427.fgcd-dev","productName":"FGCD Dev","mainBinaryName":"fgcd-test"}'
 ```
+
+Start at login is kept under the identifier as well, so toggling it in a test bundle leaves the
+installed app's entry alone.

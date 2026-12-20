@@ -138,7 +138,7 @@ impl Tray {
         }
         let running = self.child.as_ref().map(|(_, what)| what.as_str());
         let waiting: Vec<&str> = pending.games.values().map(|game| game.title.as_str()).collect();
-        let view = view(&storage, running, &waiting, self.settings.automatic, autostart::is_on());
+        let view = view(&storage, running, &waiting, self.settings.automatic, autostart::is_on(&self.app.config().identifier));
         if self.shown.as_ref() != Some(&view) {
             let title = if view.needs_user { "FGCD !" } else { "FGCD" };
             let _ = self.tray.set_title(Some(title));
@@ -160,7 +160,7 @@ impl Tray {
                 self.save_settings();
             }
             "login" => {
-                if let Err(error) = autostart::set(!autostart::is_on()) {
+                if let Err(error) = autostart::set(!autostart::is_on(&self.app.config().identifier), &self.app.config().identifier) {
                     notify::show("Free Game Claimer Desktop", &format!("Start at login was not changed: {error}."));
                 }
             }
