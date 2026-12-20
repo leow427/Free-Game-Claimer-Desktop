@@ -1,7 +1,8 @@
-# FGCD
+# Free Game Claimer Desktop
 
-A background service with a tray icon that claims free games from Epic Games, Steam and other
-stores, on macOS, Windows and Linux. No browser extension, and it works whichever browser you use.
+Free Game Claimer Desktop (FGCD) is a background app with a tray icon that claims free games from
+Epic Games and Steam, on macOS, Windows and Linux. It needs no browser extension and no browser
+left open, so it works for Safari users too.
 
 **Status: nothing works yet.** The repository holds the project skeleton and the plan in
 [docs/plan.md](docs/plan.md).

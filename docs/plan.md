@@ -1,4 +1,4 @@
-# Plan
+# Plan for Free Game Claimer Desktop (FGCD)
 
 Written Dec 20 2026 from a read of upstream at `75e32ba` (v4.3.3). Nothing here has been tested
 against a live store yet.
@@ -53,26 +53,54 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
 | 8 | Resource use | — | No browser engine in memory between runs |
 | 9 | UI and distribution | The popup's React UI and 17 translations | Tray icon, settings window, installers, updates, attribution, donations |
 
-## Open decisions
+## Decided (Dec 20 2026)
 
-These block the first real code.
+- **Name:** Free Game Claimer Desktop, FGCD for short. The binary is `fgcd`.
+- **Why it exists:** for people who use Safari, and for people who want claims to happen without a
+  browser open. Upstream already covers Chrome, Firefox and the Chromium browsers.
+- **Engine:** the system webview (WKWebView, WebView2, WebKitGTK) inside a Tauri app. The
+  fallback, if Epic's bot checks reject it, is an installed browser with a profile of its own.
+- **Split:** Rust for the service, schedule, storage, notifications and tray. Upstream's
+  TypeScript, unchanged where possible, for everything that runs inside a store page. The settings
+  UI is TypeScript and has to stay light.
+- **Stores:** Epic and Steam first.
+- **Platforms:** macOS first (the author's daily machine), then Windows and Linux.
+- **Priority:** reliability over features. Captcha handling and the other hurdles above come
+  before a second store or a nicer UI.
 
-1. **Which browser engine does the claiming?**
-   - *The system webview* (WKWebView, WebView2, WebKitGTK) inside a Tauri app. One small binary,
-     its own cookie store, nothing to install. Unknown: whether Epic's bot checks accept an
-     embedded webview. WebKitGTK on Linux is the one least like a mainstream browser.
-   - *An installed browser* (Chrome, Edge, Brave, Firefox) started with a profile of its own and
-     driven over its debugging protocol. Closest to what upstream is tested on. Needs one of
-     those browsers installed, and the debugging connection is itself something bot checks look
-     for.
-   - *A bundled Chromium.* Works everywhere, adds well over 100 MB and its own security updates.
-2. **How much is rewritten in Rust?** Every line ported by hand has to be ported again when
-   upstream changes it. Proposed split: Rust for the service, schedule, storage, notifications and
-   tray; upstream's TypeScript, unchanged, for everything that runs inside a store page.
-3. **Which stores first?** Proposed: Epic and Steam, upstream's defaults.
+## What follows from those
 
-## First step once those are decided
+- **It is a per-user app that starts at login, not a system service.** A webview needs the user's
+  desktop session, so FGCD cannot claim while nobody is logged in.
+- **Sign-in happens once, in FGCD's own window.** A webview cannot read Safari's cookies. The user
+  types into the store's real page; FGCD never sees the password.
+- **A captcha is never solved by FGCD.** It shows the window, sends a notification and waits, as
+  upstream does (10 minutes), then tries again on the next run.
+- **Light means no webview between runs.** The process that waits is Rust only; a webview exists
+  while a claim runs or a window is open.
 
-A throwaway test of hurdles 1 and 2 on Epic alone, in the chosen engine: sign in by hand, quit,
-reboot, check the session is still there, then claim one free game and record whether a captcha
-appears. If the engine fails this, nothing built on it matters.
+## Read in Tauri 2.13's source, not yet run
+
+- Background throttling can be switched off for a webview on macOS 14 and later. Windows and
+  Linux have no such switch, so a hidden window there may need to be shown to finish a checkout.
+- Rust can evaluate a script in a store page and read the result back, so a page's state can be
+  read without giving the page any way to call into FGCD.
+- For a store page to send messages to Rust (what `runtime.sendMessage` needs), each allowed
+  address has to be listed in a capability. Epic's own scripts on that page could then send the
+  same messages, so Rust has to treat every one as untrusted.
+
+## Still open
+
+1. **Can the webview claim at all?** Unknown until tested: whether Epic serves an embedded
+   webview, whether "Sign in with Google" and passkeys work in one, and how often a captcha shows.
+2. **The settings UI:** plain TypeScript with no framework, or upstream's React popup? The first
+   is lighter; the second keeps upstream's screens and their updates.
+3. **Where the source lives:** a GitHub repository, public or private until the first release.
+4. **The app identifier** (for example `io.github.<user>.fgcd`). It decides where sessions are
+   stored, so it cannot change after the first release without signing everyone out.
+
+## First step
+
+A throwaway test of hurdles 1 and 2 on Epic alone, on macOS: sign in by hand, quit, reboot, check
+the session is still there, then claim one free game and record whether a captcha appears. If the
+webview fails this, the fallback engine gets the same test before anything else is built.
