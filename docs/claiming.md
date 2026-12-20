@@ -1,78 +1,70 @@
-# Claiming: a dry run and a real run
+# Claim runs
 
-`fgcd claim` claims Epic's current free games by itself. The clicking is done by Free Game Claimer's own
-Epic script (`upstream/wxt-dev-wxt/entrypoints/epic.content.ts`), run unchanged in FGCD's store window.
-FGCD lists the games, opens each product page, tells the script to claim and logs what the script reports.
-FGCD's own code never clicks anything in a store page.
+A claim run is the extension's own work: upstream's `background.ts` lists each store's free games,
+decides what to claim, opens the store pages and paces the claims; upstream's content scripts do
+every click in those pages. FGCD runs both unchanged and plays the browser: a hidden page holds
+`background.ts`, each tab is a window, and Rust answers the extension calls. FGCD's own code never
+clicks anything in a store page.
 
-Each run is one process. It opens a window, claims, prints one last line saying what was claimed and what
-was not, and exits. The exit code is 0 when nothing failed, 1 otherwise.
+Each run is one process (`fgcd claim`). It ends by itself once upstream has nothing left to do and
+no store page is open, prints one line saying what happened and exits. A run that does not end is
+stopped after 2 hours. Exit codes: 0 when the host worked (a game left unclaimed is still 0), 1
+when the host failed, 2 for a usage error, 3 when another run or a sign-in window has the data
+store. Only one process uses the store's sessions at a time; the tray app opens no webview.
 
 ## Before the first run
 
 ```bash
-npm ci && npm run bundle   # builds dist/ from upstream's script; needed again after changing page/ or upstream
+npm ci && npm run bundle
 cargo build
 ```
 
-Sign in to Epic once in the tray app's window (`cargo run`, then Tray → Open Epic Store). `fgcd claim`
-uses the same session.
+Sign in once to each store you want, from the tray (Sign in → store) or `fgcd signin <store>`
+(`epic`, `steam`, `gog`, `indiegala`, `prime`). Opening a store's sign-in turns that store on in
+upstream's settings. Close the window when done; the claim runs use the same session.
 
-## A dry run
-
-```bash
-cargo run -- claim --dry-run
-cargo run -- claim --dry-run https://store.epicgames.com/en-US/p/<slug>
-```
-
-The dry run uses upstream's capture mode: the script clicks "Get", goes through Epic's checkout and stops
-before the free order's button ("Add to library"). Nothing is ordered. Capture mode also tries to save the
-checkout's markup; FGCD refuses that write, so a dry run stores nothing about the account or the order.
-
-A dry run still opens a real checkout on Epic, so a captcha can show. Its attempts are logged as automated
-dry runs and counted apart from real claims.
-
-Expected last line: `fgcd claim --dry-run (nothing ordered): stopped before ordering: <game>`. A game the
-account already has reads `already owned`.
-
-## A real run
+## The kinds of run
 
 ```bash
-cargo run -- claim                                                   # every current free game
-cargo run -- claim https://store.epicgames.com/en-US/p/<slug>        # that game only
+fgcd claim                                    # Claim now: every store that is on
+fgcd claim --scheduled                        # what the tray starts every 6 hours
+fgcd claim https://store.epicgames.com/en-US/p/<slug>   # that Epic game only
+fgcd claim --dry-run                          # Epic only, stops before each order
 ```
 
-Tray → Claim now does the first, as a separate process.
-
-With no address, FGCD reads Epic's free-games list in the store window, leaves out the games an earlier run
-recorded as claimed, and claims the rest one at a time. Between two checkouts it waits upstream's random 30
-to 90 seconds. Only `https://store.epicgames.com/` product pages (`/p/…` or `/bundle/…`) are accepted.
-
-- **Captcha or Epic's checks:** the script clicks nothing, puts a banner on the page and waits up to 10
-  minutes. FGCD shows the window but does not raise it over what you are doing. Solve the captcha in that
-  window and the claim finishes by itself.
-- **Signed out:** the script reports it and the run stops: `not claimed: <game> (signed out of Epic)`.
-  Sign in from the tray app and run again.
-- **Closing the window** ends the run.
+- **Claim now** and **an Epic address** show a claim page that needs you (a captcha, Epic's
+  checks) without raising it over what you are doing. The script waits up to 10 minutes; solve
+  it in that window and the claim finishes by itself. An address is accepted only for a game in
+  Epic's current free list.
+- **Scheduled** runs show nothing. They run only when upstream's alarms are due (every 6 hours,
+  and after sleep or a clock change), at least 15 minutes apart. A game that needs you is left
+  for you: FGCD tries it quietly at most 3 times, 20 hours apart, and tells you once a day while
+  you are at the computer, sooner when the giveaway ends within 48 hours.
+- **Dry run** uses upstream's capture mode: the script clicks "Get", goes through Epic's real
+  checkout and stops before the order button. Nothing is ordered and nothing from the run is
+  saved, but a captcha can still show.
 
 ## What is logged
 
-Every line also prints in the terminal. In `attempts.jsonl`:
-
-- `report`: each message the script sent, by action name, with the problem kind for `reportHealth`. The
-  script's free-text notes are not kept.
-- `checkout_started` / `attempt_ended` with `"mode":"auto"` (and `"dry_run":true` for dry runs): one
-  attempt per checkout the script opened, whether a captcha showed and how it ended.
-- `game_ended` and `claim_run_ended` with the run's summary.
-
-`cargo run -- log` prints manual claims, automated claims and dry runs separately.
+`attempts.jsonl` in the data directory (`fgcd log` summarises it): when a run starts and ends
+and why, each message a store page sent by action name, refused messages, shown windows, games
+left for you and missed giveaways. Addresses are logged without their query string; nothing
+that identifies an account is kept. Upstream's own activity log is in `storage.json` under
+`local:activityLog`.
 
 ## Trying a build without touching your session
 
-WebKit keeps an unbundled binary's session under its process name, so a copy under another name starts
-signed out. `FGCD_DATA_DIR` keeps its log and storage apart too:
+An unbundled binary's WebKit session is kept under its process name, so a copy under another
+name starts signed out. `FGCD_DATA_DIR` keeps its log and storage apart too:
 
 ```bash
 cp target/debug/fgcd /tmp/fgcd-dev
 FGCD_DATA_DIR=/tmp/fgcd-dev-data /tmp/fgcd-dev claim --dry-run
+```
+
+A bundled app's session is kept under its bundle identifier, so a test bundle needs both
+another identifier and another binary name:
+
+```bash
+npx tauri build --bundles app --config '{"identifier":"io.github.leow427.fgcd-dev","productName":"FGCD Dev","mainBinaryName":"fgcd-test"}'
 ```
