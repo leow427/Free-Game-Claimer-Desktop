@@ -60,10 +60,18 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
   browser open. Upstream already covers Chrome, Firefox and the Chromium browsers.
 - **Engine:** the system webview (WKWebView, WebView2, WebKitGTK) inside a Tauri app. The
   fallback, if Epic's bot checks reject it, is an installed browser with a profile of its own.
-- **Split:** Rust for the service, schedule, storage, notifications and tray. Upstream's
-  TypeScript, unchanged where possible, for everything that runs inside a store page. The settings
-  UI is plain TypeScript with no framework.
-- **Stores:** Epic and Steam first.
+- **Split (changed Dec 20 2026):** FGCD hosts upstream's extension code instead of rewriting it.
+  That covers the scripts that run inside store pages and the orchestration in `background.ts`
+  (listing each store's games, deciding what to claim, pacing, retries). Rust is the app, the
+  service, the tray and the security boundary, and supplies what a browser gives an extension:
+  windows, storage, timers and notifications. The reason: `background.ts` is over 2,000 lines and
+  changes several times a week, and matching all five stores by hand would mean porting it again
+  after every change. The settings UI is plain TypeScript with no framework.
+- **Claim runs are a process of their own** (`fgcd claim`) that exits when done, so upstream's
+  code and the webview use memory only while a claim runs.
+- **Stores:** all five that upstream has (Epic, Steam, GOG, IndieGala, Prime Gaming). Epic first,
+  then Steam. Each store needs its own sign-in and its own test in the webview. Prime Gaming
+  relies on rewriting a request header, which a webview may not offer.
 - **App identifier:** `io.github.leow427.fgcd`. It decides where sessions are stored, so it cannot
   change after the first release without signing everyone out.
 - **Source:** <https://github.com/leow427/Free-Game-Claimer-Desktop>, private for now.
