@@ -138,4 +138,15 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&read.stdout).trim(), "/Applications/A & B <c>.app/Contents/MacOS/fgcd");
         std::fs::remove_dir_all(directory).unwrap();
     }
+
+    /// Writes to `$HOME/Library/LaunchAgents`: run with HOME pointing at a scratch directory.
+    #[test]
+    #[ignore]
+    fn on_then_off_leaves_nothing() {
+        assert!(!is_on());
+        set(true).unwrap();
+        assert!(is_on());
+        set(false).unwrap();
+        assert!(!is_on());
+    }
 }

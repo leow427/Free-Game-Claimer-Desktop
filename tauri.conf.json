@@ -3,6 +3,9 @@
   "productName": "Free Game Claimer Desktop",
   "mainBinaryName": "fgcd",
   "identifier": "io.github.leow427.fgcd",
+  "build": {
+    "beforeBuildCommand": "npm run bundle"
+  },
   "app": {
     "windows": [],
     "security": {
