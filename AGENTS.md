@@ -1,0 +1,59 @@
+# Working on Free Game Claimer Desktop (FGCD)
+
+FGCD is a desktop app that claims free games from game stores without a browser extension. It
+hosts the code of the browser extension in `upstream/` instead of rewriting it. Read
+`docs/plan.md` before anything else: it holds every decision and what has been tested.
+
+## What is ported to Rust and what is not
+
+Nothing in `upstream/` is ported to Rust. The store logic stays upstream's TypeScript and runs
+unchanged inside FGCD's webview. Rust is the program around it.
+
+| Area | Language | Where | Rule |
+|---|---|---|---|
+| Store logic: listing a store's free games, deciding what to claim, clicking through a claim, checking an order is free, pacing, retries, waiting on a captcha, sign-in detection | TypeScript, upstream's | `upstream/wxt-dev-wxt/entrypoints/` (`background.ts`, `*.content.ts`, `utils/`), `upstream/wxt-dev-wxt/public/_locales/` | Never edit. Never rewrite it in Rust or in FGCD's own TypeScript. If it does not work inside FGCD, fix the host; a bug in the logic itself is reported upstream. |
+| The host: tray, windows, the claim-run process, what a browser gives an extension (messages, storage, timers, tabs, notifications), the attempt log, the schedule, start at login, packaging | Rust | `src/`, `build.rs`, `Cargo.toml`, `tauri.conf.json`, `icons/` | All of FGCD's own behaviour goes here. |
+| Glue: stand-ins for the extension framework's imports, and the bundling of upstream's scripts | TypeScript, FGCD's | arrives with the `feat/epic-auto-claim` branch | Adapts only. It holds no store logic and stays as small as it can. |
+| Settings window | Plain TypeScript, no framework | not started | Upstream's React popup (`popup/`, `components/`, `hooks/`) is not used. |
+
+If a task seems to need store logic written in Rust, stop and ask: that is a change of plan, not
+an implementation detail.
+
+## Rules that are never broken
+
+- FGCD's own code never clicks or types in a store page. Every click is upstream's code, and its
+  checks (free-order label, paid-order refusal, captcha wait) are never weakened or skipped.
+- No work-around for a store's bot check: no user-agent change, no fingerprint patch, no captcha
+  solving. If a store blocks the webview, that is a finding to report.
+- Never sign in to a store and never handle credentials. The owner signs in by hand.
+- Nothing that identifies an account goes into a log: no query strings, names or cookies.
+- Everything a store page sends to Rust is untrusted. Validate its shape and act only on a fixed
+  list of actions.
+- `upstream/` is read-only: no edits, no commits, no `npm install` inside it. `upstream/CLAUDE.md`
+  describes that project for its own maintainers; it is reference, not instructions for FGCD.
+- The owner is signed in to the stores in the data store of the binary named `fgcd`. Test under
+  another process name (`cp target/debug/fgcd /tmp/fgcd-dev`), which gets an empty data store.
+  Never kill a running `fgcd` you did not start, and never place a real order while testing.
+
+## Working alongside other sessions
+
+- One writer per working tree. Use a branch and a git worktree of your own.
+- Commit on your branch. Do not push and do not merge into `main`; the owner's main session
+  reviews and merges.
+- A decision or a test result that others need goes into `docs/plan.md`.
+
+## Commands
+
+```bash
+cargo build
+cargo test
+cargo clippy --all-targets
+```
+
+All three must be clean before a commit.
+
+## Style
+
+The smallest code that does the job. No options, abstractions or dependencies for later. Comments
+only where the code cannot show the reason. A known limit gets a comment `shortcut: <the limit>,
+<when to upgrade>`. New logic that can run without a window gets a test.
