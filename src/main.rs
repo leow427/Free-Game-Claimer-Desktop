@@ -1,12 +1,16 @@
 mod attempts;
+mod bridge;
+mod claim;
+mod storage;
 
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use attempts::{Event, Tracker};
+use attempts::{Event, Log, Tracker, now_ms};
 use tauri::menu::MenuBuilder;
 use tauri::tray::TrayIconBuilder;
 use tauri::utils::config::BackgroundThrottlingPolicy;
@@ -19,7 +23,7 @@ const PROBE: &str = include_str!("probe.js");
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 struct Monitor {
-    log: File,
+    log: Log,
     tracker: Tracker,
     is_window_open: bool,
     user_agent: Option<String>,
@@ -27,11 +31,7 @@ struct Monitor {
 
 impl Monitor {
     fn record(&mut self, event: &Event) {
-        let line = attempts::log_line(event, now_ms());
-        println!("{line}");
-        if let Err(error) = writeln!(self.log, "{line}") {
-            eprintln!("fgcd: could not write the attempt log: {error}");
-        }
+        self.log.record(event);
     }
 
     fn record_all(&mut self, events: Vec<Event>) {
@@ -62,16 +62,30 @@ impl Monitor {
     }
 }
 
+const USAGE: &str = "usage: fgcd                           run the tray app
+       fgcd claim [--dry-run] [URL]  claim the current free Epic games, or the product page at URL, and exit;
+                                     --dry-run stops before each order
+       fgcd log                      print the claim attempts' captcha rate";
+
 fn main() {
     let context = tauri::generate_context!();
-    let log_path = dirs::data_dir()
-        .expect("the user's data directory is known")
-        .join(&context.config().identifier)
-        .join("attempts.jsonl");
+    // FGCD_DATA_DIR keeps a test build's log and storage apart from the owner's.
+    let data_dir = std::env::var_os("FGCD_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| {
+        dirs::data_dir().expect("the user's data directory is known").join(&context.config().identifier)
+    });
+    let log_path = data_dir.join("attempts.jsonl");
 
-    match std::env::args().nth(1).as_deref() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
         None => run(context, &log_path),
-        Some("log") => match fs::read_to_string(&log_path) {
+        Some("claim") => match claim::parse_args(&args[1..]) {
+            Ok(options) => claim::run(context, options, &data_dir),
+            Err(error) => {
+                eprintln!("fgcd: {error}\n{USAGE}");
+                std::process::exit(2);
+            }
+        },
+        Some("log") if args.len() == 1 => match fs::read_to_string(&log_path) {
             Ok(log) => println!("{}\nlog: {}", attempts::summarize(&log), log_path.display()),
             Err(error) => {
                 eprintln!("fgcd: cannot read {}: {error}", log_path.display());
@@ -79,7 +93,7 @@ fn main() {
             }
         },
         Some(_) => {
-            eprintln!("usage: fgcd        run the tray app\n       fgcd log    print the claim attempts' captcha rate");
+            eprintln!("{USAGE}");
             std::process::exit(2);
         }
     }
@@ -87,7 +101,7 @@ fn main() {
 
 fn run(context: tauri::Context, log_path: &Path) {
     let monitor = Arc::new(Mutex::new(Monitor {
-        log: open_log(log_path).unwrap_or_else(|error| panic!("cannot open {}: {error}", log_path.display())),
+        log: Log::open(log_path).unwrap_or_else(|error| panic!("cannot open {}: {error}", log_path.display())),
         tracker: Tracker::default(),
         is_window_open: false,
         user_agent: None,
@@ -103,14 +117,21 @@ fn run(context: tauri::Context, log_path: &Path) {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            let menu = MenuBuilder::new(app).text("open", "Open Epic Store").separator().text("quit", "Quit").build()?;
+            let menu = MenuBuilder::new(app)
+                .text("open", "Open Epic Store")
+                .text("claim", "Claim now")
+                .separator()
+                .text("quit", "Quit")
+                .build()?;
+            let claim_running = Arc::new(AtomicBool::new(false));
             // shortcut: a text-only tray item, which only macOS shows; other platforms need an icon.
             TrayIconBuilder::new()
                 .title("FGCD")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
-                .on_menu_event(|app, event| match event.id().as_ref() {
+                .on_menu_event(move |app, event| match event.id().as_ref() {
                     "open" => open_store(app),
+                    "claim" => start_claim_run(&claim_running),
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -183,18 +204,24 @@ fn poll_store_window(app: &AppHandle) {
     }
 }
 
-fn open_log(path: &Path) -> std::io::Result<File> {
-    fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
-    let file = OpenOptions::new().create(true).append(true).open(path)?;
-    // Also tightens a log created by an earlier run.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+/// `fgcd claim` as a child process, so its webview and WebKit's helpers go when it exits. One at a time.
+fn start_claim_run(is_running: &Arc<AtomicBool>) {
+    if is_running.swap(true, Ordering::SeqCst) {
+        eprintln!("fgcd: a claim run is already going");
+        return;
     }
-    Ok(file)
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
+    let child = std::env::current_exe().and_then(|exe| Command::new(exe).arg("claim").spawn());
+    match child {
+        Ok(mut child) => {
+            let is_running = is_running.clone();
+            std::thread::spawn(move || {
+                let _ = child.wait();
+                is_running.store(false, Ordering::SeqCst);
+            });
+        }
+        Err(error) => {
+            eprintln!("fgcd: cannot start a claim run: {error}");
+            is_running.store(false, Ordering::SeqCst);
+        }
+    }
 }
