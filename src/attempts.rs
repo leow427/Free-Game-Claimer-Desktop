@@ -1,0 +1,415 @@
+//! The attempt log: the store window's state as the probe reads it, claim attempts tracked from a
+//! sequence of those states, one JSON object per log line, and the summary `fgcd log` prints.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// How long a closed checkout gets to show a claim ("In Library" can follow the frame closing).
+const CHECKOUT_GONE_GRACE_MS: u64 = 15_000;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageState {
+    pub origin: String,
+    pub path: String,
+    /// `None`: Epic's header has not said yet, or this is no store page.
+    pub signed_in: Option<bool>,
+    pub security_check: bool,
+    pub captcha: bool,
+    pub checkout_path: Option<String>,
+    /// "free" or "paid", as the checkout's order button says.
+    pub order: Option<String>,
+    /// "confirmed" or "launcher prompt".
+    pub done: Option<String>,
+    /// Buy buttons reading "In Library".
+    pub owned: u32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Probe {
+    #[serde(flatten)]
+    pub page: PageState,
+    pub user_agent: String,
+}
+
+/// The probe returns a JSON string, which the webview hands over JSON-encoded once more.
+pub fn parse_probe(raw: &str) -> Option<Probe> {
+    let json: String = serde_json::from_str(raw).ok()?;
+    serde_json::from_str(&json).ok()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Claimed,
+    Abandoned,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Event {
+    AppStarted { version: String, log: String },
+    WindowOpened { url: String },
+    WindowClosed,
+    UserAgent { value: String },
+    Page(PageState),
+    CheckoutStarted { path: String },
+    CaptchaShown,
+    CaptchaCleared,
+    AttemptEnded {
+        checkout_at: String,
+        captcha: bool,
+        captcha_passed: bool,
+        outcome: Outcome,
+        claimed_by: Option<String>,
+    },
+    AppQuit,
+}
+
+pub fn log_line(event: &Event, now_ms: u64) -> String {
+    let mut entry = serde_json::to_value(event).expect("events serialize");
+    entry
+        .as_object_mut()
+        .expect("events are objects")
+        .insert("at".into(), Value::String(format_utc(now_ms)));
+    entry.to_string()
+}
+
+struct Attempt {
+    checkout_at: String,
+    page_path: String,
+    owned_at_start: u32,
+    captcha: bool,
+    captcha_up: bool,
+    captcha_passed: bool,
+    checkout_gone_at: Option<u64>,
+}
+
+#[derive(Default)]
+pub struct Tracker {
+    last: Option<PageState>,
+    attempt: Option<Attempt>,
+}
+
+impl Tracker {
+    pub fn observe(&mut self, page: PageState, now_ms: u64) -> Vec<Event> {
+        let mut events = Vec::new();
+        if self.last.as_ref() != Some(&page) {
+            events.push(Event::Page(page.clone()));
+        }
+        let owned_before = self.last.as_ref().map_or(page.owned, |last| last.owned);
+
+        if self.attempt.is_none()
+            && let Some(path) = &page.checkout_path
+        {
+            self.attempt = Some(Attempt {
+                checkout_at: format_utc(now_ms),
+                page_path: page.path.clone(),
+                owned_at_start: owned_before,
+                captcha: false,
+                captcha_up: false,
+                captcha_passed: false,
+                checkout_gone_at: None,
+            });
+            events.push(Event::CheckoutStarted { path: path.clone() });
+        }
+
+        if let Some(attempt) = &mut self.attempt {
+            if page.captcha && !attempt.captcha_up {
+                attempt.captcha = true;
+                attempt.captcha_up = true;
+                attempt.captcha_passed = false;
+                events.push(Event::CaptchaShown);
+            } else if !page.captcha && attempt.captcha_up {
+                attempt.captcha_up = false;
+                // Gone with the checkout still there means solved; gone with it means the checkout was closed.
+                attempt.captcha_passed = page.checkout_path.is_some() || page.done.is_some();
+                events.push(Event::CaptchaCleared);
+            }
+
+            let claimed_by = page
+                .done
+                .clone()
+                .or_else(|| (page.owned > attempt.owned_at_start).then(|| "In Library".to_string()));
+            if let Some(claimed_by) = claimed_by {
+                if attempt.captcha_up {
+                    attempt.captcha_passed = true;
+                }
+                events.push(self.end(Outcome::Claimed, Some(claimed_by)));
+            } else if page.checkout_path.is_some() {
+                attempt.checkout_gone_at = None;
+            } else {
+                let gone_at = *attempt.checkout_gone_at.get_or_insert(now_ms);
+                if now_ms.saturating_sub(gone_at) >= CHECKOUT_GONE_GRACE_MS {
+                    let outcome = if page.path == attempt.page_path {
+                        Outcome::Abandoned
+                    } else {
+                        Outcome::Unknown
+                    };
+                    events.push(self.end(outcome, None));
+                }
+            }
+        }
+
+        self.last = Some(page);
+        events
+    }
+
+    /// The window closed or the app quit: an open attempt ends unknown.
+    pub fn close(&mut self) -> Vec<Event> {
+        self.last = None;
+        if self.attempt.is_some() {
+            vec![self.end(Outcome::Unknown, None)]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn end(&mut self, outcome: Outcome, claimed_by: Option<String>) -> Event {
+        let attempt = self.attempt.take().expect("an attempt is open");
+        Event::AttemptEnded {
+            checkout_at: attempt.checkout_at,
+            captcha: attempt.captcha,
+            captcha_passed: attempt.captcha_passed,
+            outcome,
+            claimed_by,
+        }
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    pub attempts: u32,
+    pub captcha: u32,
+    pub captcha_passed: u32,
+    pub claimed: u32,
+    pub abandoned: u32,
+    pub unknown: u32,
+    /// Checkouts whose end was never logged: the app stopped without quitting.
+    pub unfinished: u32,
+}
+
+pub fn summarize(log: &str) -> Summary {
+    let mut summary = Summary::default();
+    let mut started: u32 = 0;
+    for entry in log.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+        match entry["event"].as_str() {
+            Some("checkout_started") => started += 1,
+            Some("attempt_ended") => {
+                summary.attempts += 1;
+                summary.captcha += u32::from(entry["captcha"] == true);
+                summary.captcha_passed += u32::from(entry["captcha_passed"] == true);
+                match entry["outcome"].as_str() {
+                    Some("claimed") => summary.claimed += 1,
+                    Some("abandoned") => summary.abandoned += 1,
+                    _ => summary.unknown += 1,
+                }
+            }
+            _ => {}
+        }
+    }
+    summary.unfinished = started.saturating_sub(summary.attempts);
+    summary
+}
+
+impl std::fmt::Display for Summary {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        writeln!(f, "attempts: {}", self.attempts)?;
+        writeln!(f, "met a captcha: {} (passed: {})", self.captcha, self.captcha_passed)?;
+        writeln!(f, "claimed: {}", self.claimed)?;
+        writeln!(f, "abandoned: {}", self.abandoned)?;
+        writeln!(f, "unknown: {}", self.unknown)?;
+        write!(f, "checkouts with no logged end: {}", self.unfinished)
+    }
+}
+
+/// "2026-12-20T18:05:09.123Z"
+pub fn format_utc(ms: u64) -> String {
+    let secs = ms / 1000;
+    let (days, day_secs) = (secs / 86_400, secs % 86_400);
+    // Howard Hinnant's civil_from_days, for days since 1970-01-01.
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        day_secs / 3600,
+        day_secs / 60 % 60,
+        day_secs % 60,
+        ms % 1000
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn product_page() -> PageState {
+        PageState {
+            origin: "https://store.epicgames.com".into(),
+            path: "/en-US/p/some-game".into(),
+            signed_in: Some(true),
+            security_check: false,
+            captcha: false,
+            checkout_path: None,
+            order: None,
+            done: None,
+            owned: 0,
+        }
+    }
+
+    fn in_checkout(page: &PageState) -> PageState {
+        PageState {
+            checkout_path: Some("/purchase".into()),
+            order: Some("free".into()),
+            ..page.clone()
+        }
+    }
+
+    fn ended(events: &[Event]) -> Option<&Event> {
+        events.iter().find(|event| matches!(event, Event::AttemptEnded { .. }))
+    }
+
+    #[test]
+    fn page_state_is_logged_only_when_it_changes() {
+        let mut tracker = Tracker::default();
+        assert_eq!(tracker.observe(product_page(), 0), vec![Event::Page(product_page())]);
+        assert!(tracker.observe(product_page(), 1000).is_empty());
+    }
+
+    #[test]
+    fn claim_without_captcha_ends_claimed_by_in_library() {
+        let mut tracker = Tracker::default();
+        let page = product_page();
+        tracker.observe(page.clone(), 0);
+        let started = tracker.observe(in_checkout(&page), 1000);
+        assert!(started.contains(&Event::CheckoutStarted { path: "/purchase".into() }));
+        let events = tracker.observe(PageState { owned: 1, ..page }, 2000);
+        assert_eq!(
+            ended(&events),
+            Some(&Event::AttemptEnded {
+                checkout_at: format_utc(1000),
+                captcha: false,
+                captcha_passed: false,
+                outcome: Outcome::Claimed,
+                claimed_by: Some("In Library".into()),
+            })
+        );
+    }
+
+    #[test]
+    fn captcha_solved_then_confirmed_counts_as_passed() {
+        let mut tracker = Tracker::default();
+        let page = product_page();
+        let checkout = in_checkout(&page);
+        tracker.observe(page.clone(), 0);
+        tracker.observe(checkout.clone(), 1000);
+        let shown = tracker.observe(PageState { captcha: true, ..checkout.clone() }, 2000);
+        assert!(shown.contains(&Event::CaptchaShown));
+        let cleared = tracker.observe(checkout.clone(), 3000);
+        assert!(cleared.contains(&Event::CaptchaCleared));
+        let events = tracker.observe(PageState { done: Some("confirmed".into()), ..checkout }, 4000);
+        assert!(matches!(
+            ended(&events),
+            Some(Event::AttemptEnded { captcha: true, captcha_passed: true, outcome: Outcome::Claimed, .. })
+        ));
+    }
+
+    #[test]
+    fn checkout_closed_under_captcha_is_abandoned_after_the_grace() {
+        let mut tracker = Tracker::default();
+        let page = product_page();
+        tracker.observe(page.clone(), 0);
+        tracker.observe(PageState { captcha: true, ..in_checkout(&page) }, 1000);
+        assert!(ended(&tracker.observe(page.clone(), 2000)).is_none());
+        let events = tracker.observe(page, 2000 + CHECKOUT_GONE_GRACE_MS);
+        assert!(matches!(
+            ended(&events),
+            Some(Event::AttemptEnded { captcha: true, captcha_passed: false, outcome: Outcome::Abandoned, .. })
+        ));
+    }
+
+    #[test]
+    fn checkout_closed_then_page_left_is_unknown() {
+        let mut tracker = Tracker::default();
+        let page = product_page();
+        tracker.observe(page.clone(), 0);
+        tracker.observe(in_checkout(&page), 1000);
+        let elsewhere = PageState { path: "/en-US/free-games".into(), ..page };
+        tracker.observe(elsewhere.clone(), 2000);
+        let events = tracker.observe(elsewhere, 2000 + CHECKOUT_GONE_GRACE_MS);
+        assert!(matches!(ended(&events), Some(Event::AttemptEnded { outcome: Outcome::Unknown, .. })));
+    }
+
+    #[test]
+    fn closing_the_window_mid_checkout_ends_unknown() {
+        let mut tracker = Tracker::default();
+        let page = product_page();
+        tracker.observe(page.clone(), 0);
+        tracker.observe(in_checkout(&page), 1000);
+        assert!(matches!(
+            tracker.close().as_slice(),
+            [Event::AttemptEnded { outcome: Outcome::Unknown, .. }]
+        ));
+        assert!(tracker.close().is_empty());
+    }
+
+    #[test]
+    fn log_line_is_flat_json_with_time() {
+        let line = log_line(&Event::CheckoutStarted { path: "/purchase".into() }, 0);
+        assert_eq!(line, r#"{"at":"1970-01-01T00:00:00.000Z","event":"checkout_started","path":"/purchase"}"#);
+        let page: Value = serde_json::from_str(&log_line(&Event::Page(product_page()), 0)).unwrap();
+        assert_eq!(page["event"], "page");
+        assert_eq!(page["signed_in"], true);
+    }
+
+    #[test]
+    fn probe_result_is_parsed_from_its_doubly_encoded_string() {
+        let inner = r#"{"origin":"https://store.epicgames.com","path":"/en-US/free-games","signed_in":null,"security_check":false,"captcha":false,"checkout_path":null,"order":null,"done":null,"owned":0,"user_agent":"UA"}"#;
+        let probe = parse_probe(&serde_json::to_string(inner).unwrap()).unwrap();
+        assert_eq!(probe.page.path, "/en-US/free-games");
+        assert_eq!(probe.page.signed_in, None);
+        assert_eq!(probe.user_agent, "UA");
+        assert!(parse_probe("").is_none());
+        assert!(parse_probe("null").is_none());
+    }
+
+    #[test]
+    fn summary_counts_ended_attempts() {
+        let end = |captcha, captcha_passed, outcome| {
+            log_line(
+                &Event::AttemptEnded { checkout_at: String::new(), captcha, captcha_passed, outcome, claimed_by: None },
+                0,
+            )
+        };
+        let start = log_line(&Event::CheckoutStarted { path: "/purchase".into() }, 0);
+        let log = [
+            start.clone(),
+            end(false, false, Outcome::Claimed),
+            start.clone(),
+            end(true, true, Outcome::Claimed),
+            start.clone(),
+            end(true, false, Outcome::Abandoned),
+            start,
+            "not json".into(),
+        ]
+        .join("\n");
+        assert_eq!(
+            summarize(&log),
+            Summary { attempts: 3, captcha: 2, captcha_passed: 1, claimed: 2, abandoned: 1, unknown: 0, unfinished: 1 }
+        );
+    }
+
+    #[test]
+    fn format_utc_matches_known_dates() {
+        assert_eq!(format_utc(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(format_utc(951_782_400_000), "2000-02-29T00:00:00.000Z");
+        assert_eq!(format_utc(1_798_221_909_123), "2026-12-25T18:05:09.123Z");
+    }
+}
