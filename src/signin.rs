@@ -1,0 +1,217 @@
+//! `fgcd signin <store>`: the store's own sign-in page in a window, in a process of its own that ends with the
+//! window. FGCD never sees the password. Upstream's scripts run in it only to record whether the store is signed in;
+//! on Epic the owner may also claim by hand, which the attempt log follows.
+
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tauri::{RunEvent, Url, WebviewWindow, WindowEvent};
+
+use crate::attempts::{self, Event, Log, Tracker, now_ms};
+use crate::pages;
+use crate::storage::Storage;
+use crate::store_window::{self, Handle, PageEvent};
+use crate::upstream::{Store, UPSTREAM, store_host};
+
+const WINDOW: &str = "signin";
+const PROBE: &str = include_str!("probe.js");
+const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// Claim runs wait for the window to close, so one left open must not hold them up for good.
+const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
+/// They redeem codes, which is a claim run's work.
+const REDEEM_SCRIPTS: [&str; 2] = ["microsoft", "legacygames"];
+
+enum SigninEvent {
+    Page(PageEvent),
+    Probed(String),
+    Popup(Url),
+    Closed,
+}
+
+pub fn run(context: tauri::Context, store: &'static Store, log: Log, mut storage: Storage) -> ! {
+    turn_on(store, &mut storage);
+    let url = sign_in_url(store, &storage);
+    let (events, received) = mpsc::channel();
+    let closed = events.clone();
+    let app = tauri::Builder::default()
+        .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            let handle = Handle::new();
+            let scripts: Vec<Value> = UPSTREAM
+                .scripts
+                .iter()
+                .filter(|script| script.platform == store.platform && !REDEEM_SCRIPTS.contains(&script.id.as_str()))
+                .map(|script| script.registration())
+                .collect();
+            let options = store_window::Options {
+                label: WINDOW,
+                title: &format!("Free Game Claimer Desktop: sign in to {}", store.platform),
+                url,
+                is_visible: true,
+                is_dry_run: false,
+                handle: &handle,
+                scripts: &scripts,
+            };
+            let (popups, pages) = (events.clone(), events.clone());
+            // "Sign in with Google" and the like open a popup.
+            let on_popup = move |url| popups.send(SigninEvent::Popup(url)).is_ok();
+            let on_event = move |event| {
+                let _ = pages.send(SigninEvent::Page(event));
+            };
+            let window = store_window::open(app.handle(), options, on_popup, on_event)?;
+            let _ = window.set_focus();
+            let app = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut signin = Signin { store, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None };
+                let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
+                app.exit(i32::from(done.is_err()));
+            });
+            Ok(())
+        })
+        .build(context)
+        .expect("the app starts");
+    let code = app.run_return(move |_, event| match event {
+        RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == WINDOW => {
+            let _ = closed.send(SigninEvent::Closed);
+        }
+        // The thread above ends it, once the log is written.
+        RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+        _ => {}
+    });
+    std::process::exit(code)
+}
+
+/// Signing in is how a store is switched on: there is no settings window, and upstream leaves all but Epic and Steam
+/// off. These are the switches its popup would turn on.
+fn turn_on(store: &Store, storage: &mut Storage) {
+    let toggles = if *storage.get("local:gogCheck") == true { &store.toggles_with_gog } else { &store.toggles };
+    for toggle in toggles {
+        if let Err(error) = storage.set(&format!("local:{toggle}"), json!(true)) {
+            eprintln!("fgcd: could not switch {} on: {error}", store.platform);
+        }
+    }
+}
+
+/// utils/loginUrls.ts, storeLoginUrl: Prime Gaming's on the user's own Luna site once a run found it.
+fn sign_in_url(store: &Store, storage: &Storage) -> Url {
+    let regional = storage.get("local:primeGamingRegionalHost").as_str().map(|host| format!("https://{host}/claims/home"));
+    let address = regional.filter(|address| store.id == "prime" && store_host(address).is_some());
+    address.as_ref().unwrap_or(&store.login_url).parse().expect("upstream's sign-in addresses are valid")
+}
+
+struct Signin {
+    store: &'static Store,
+    log: Log,
+    storage: Storage,
+    window: WebviewWindow,
+    handle: Handle,
+    events: Sender<SigninEvent>,
+    tracker: Tracker,
+    user_agent: Option<String>,
+}
+
+impl Signin {
+    fn run(&mut self, received: &Receiver<SigninEvent>) {
+        self.log.record(&Event::SigninOpened { store: self.store.platform.clone() });
+        let started = Instant::now();
+        let mut polled_at = None;
+        let mut acks = Vec::new();
+        let mut answers = Vec::new();
+        while started.elapsed() < TIME_LIMIT {
+            if polled_at.is_none_or(|at: Instant| at.elapsed() >= POLL_INTERVAL) {
+                polled_at = Some(Instant::now());
+                let events = self.events.clone();
+                self.handle.exchange(&self.window, &acks, &answers, move |event| {
+                    let _ = events.send(SigninEvent::Page(event));
+                });
+                answers.clear();
+                if self.store.platform == attempts::EPIC {
+                    let events = self.events.clone();
+                    let _ = self.window.eval_with_callback(PROBE, move |raw| {
+                        let _ = events.send(SigninEvent::Probed(raw));
+                    });
+                }
+            }
+            match received.recv_timeout(POLL_INTERVAL) {
+                Ok(SigninEvent::Page(PageEvent::Exchanged(raw))) => {
+                    if let Some(exchange) = pages::parse_exchange(&raw, pages::MAX_STORE_BYTES)
+                        && let Some(reply) = exchange.reply
+                    {
+                        acks = reply.entries.iter().map(|entry| (entry.page.clone(), entry.id)).collect();
+                        answers = reply.entries.iter().map(|entry| self.answer(&exchange.url, entry)).collect();
+                    }
+                }
+                Ok(SigninEvent::Probed(raw)) => self.observe(&raw),
+                // Only the origin: a sign-in address carries tokens.
+                Ok(SigninEvent::Popup(url)) => self.log.record(&Event::Popup { origin: url.origin().ascii_serialization() }),
+                Ok(SigninEvent::Page(_)) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(SigninEvent::Closed) | Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        self.tracker.close().iter().for_each(|event| self.log.record(event));
+        self.log.record(&Event::WindowClosed);
+    }
+
+    /// The scripts' own storage keys, and nothing for a message: no background runs here. An entry read twice does
+    /// no harm, since a write only sets the same value again.
+    fn answer(&mut self, page: &Url, entry: &pages::Entry) -> Value {
+        let host = pages::entry_host(page, &entry.url).unwrap_or_default();
+        let mut value = Value::Null;
+        if entry.kind == "storageGet" && pages::may_read(&host, &entry.key) {
+            value = self.storage.get(&entry.key).clone();
+        } else if entry.kind == "storageSet"
+            && pages::may_write(&host, &entry.key, &entry.value)
+            && let Err(error) = self.storage.set(&entry.key, entry.value.clone())
+        {
+            eprintln!("fgcd: could not save {}: {error}", entry.key);
+        }
+        json!({ "kind": "answer", "answer": { "page": entry.page, "id": entry.id, "value": value } })
+    }
+
+    fn observe(&mut self, raw: &str) {
+        let Some(probe) = attempts::parse_probe(raw) else {
+            return;
+        };
+        if self.user_agent.as_ref() != Some(&probe.user_agent) {
+            self.log.record(&Event::UserAgent { value: probe.user_agent.clone() });
+            self.user_agent = Some(probe.user_agent);
+        }
+        self.tracker.observe(probe.page, now_ms()).iter().for_each(|event| self.log.record(event));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(id: &str) -> &'static Store {
+        UPSTREAM.stores.iter().find(|store| store.id == id).unwrap()
+    }
+
+    #[test]
+    fn signing_in_switches_the_store_on_as_upstreams_popup_does() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        turn_on(store("prime"), &mut storage);
+        assert_eq!(storage.get("local:primeGamingCheck"), true);
+        assert_eq!(storage.get("local:primeGamingClaimEpic"), true);
+        assert_eq!(storage.get("local:primeGamingClaimGog"), &Value::Null);
+        turn_on(store("gog"), &mut storage);
+        turn_on(store("prime"), &mut storage);
+        assert_eq!(storage.get("local:primeGamingClaimGog"), true);
+        assert_eq!(storage.get("local:indieGalaCheck"), &Value::Null);
+    }
+
+    #[test]
+    fn prime_gaming_signs_in_on_the_users_own_luna_site() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage.set("local:primeGamingRegionalHost", json!("luna.amazon.de")).unwrap();
+        assert_eq!(sign_in_url(store("prime"), &storage).as_str(), "https://luna.amazon.de/claims/home");
+        assert_eq!(sign_in_url(store("gog"), &storage).as_str(), store("gog").login_url);
+        storage.set("local:primeGamingRegionalHost", json!("evil.example")).unwrap();
+        assert_eq!(sign_in_url(store("prime"), &storage).as_str(), store("prime").login_url);
+    }
+}

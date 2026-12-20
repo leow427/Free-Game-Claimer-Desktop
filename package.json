@@ -7,6 +7,8 @@
     "bundle": "node scripts/bundle.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "@tauri-apps/cli": "2.13.1",
+    "esbuild": "0.28.2",
+    "node-html-parser": "9.0.22"
   }
 }

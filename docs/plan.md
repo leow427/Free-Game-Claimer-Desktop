@@ -209,3 +209,46 @@ app only watched.
 - **Still to settle:** the tray app keeps WebKit helper processes alive once it has opened the
   sign-in window, and a claim run is a second process on the same data store. The sign-in window
   should become a process of its own too, so that only one process uses the store at a time.
+
+## Where the host work stands
+
+Paused Dec 20 2026 on `feat/host-background`. This section is newer than "Automated claims" above.
+
+**How it works now.** `fgcd claim` runs upstream's `background.ts` in a hidden page of FGCD's own
+(`page/background*.ts`, `page/host.ts`), served over the `fgcd:` scheme to that window only. `src/claim.rs`
+answers its extension calls. Each tab is a window; Rust polls the handle `page/handle.ts` installs there, and
+`src/pages.rs` holds the fixed list of what each store's page may ask for. The background's requests are made by a
+hidden page on the same store host (`/robots.txt`), so they carry that store's cookies and need no CORS
+exception. There is no `declarativeNetRequest`: upstream should then fall back to Prime Gaming's claims page.
+
+**Done, with unit tests or a live signed-out run**
+
+- Background page, storage, alarms, messages, tabs and store requests. Live as `fgcd-dev`: Epic's and Steam's
+  lists were read, Epic's claim page reported "signed out", the run stopped there and the process exited (32 s).
+- Page rules, captcha flow and schedule logic (`src/pages.rs`, `src/flow.rs`, `src/schedule.rs`): unit tests only.
+- `fgcd signin <store>`: each of the five windows opened. GOG's script recorded "signed out".
+
+**Written, never run**
+
+- The tray (`src/tray.rs`), notifications, start at login (only its plist is tested) and the one-process lock:
+  the attempt to test the lock proved nothing, as the first process had already gone.
+- A scheduled run of all five stores, `--dry-run`, `claim <URL>`, code redeeming, the Microsoft frame,
+  `scripting.executeScript`, and the captcha flow in a real run.
+- The Windows and Linux paths have not been compiled.
+
+**Not started**
+
+- Packaging: no `bundle` section, `.icns` or `LSUIElement`, and the data store name of a bundled app is unchecked.
+- README, `AGENTS.md` and `docs/claiming.md` still describe the Epic-only version.
+- The self-review against the goal and the rules in `AGENTS.md`.
+
+**To look into**
+
+- Two sign-in windows (Prime Gaming, then GOG the second time) ended within about 3 seconds. The Prime Gaming one
+  logged `window_closed`. Someone may have closed them by hand; it is not known.
+- FGCD sets upstream's `claimFrequency` to every 6 hours when it is unset. Upstream's default is daily, but its rule
+  that a game is retried only 24 hours later can then skip a day. The owner has not confirmed this choice.
+
+**Next step:** run `fgcd signin` for GOG and Prime Gaming again and see whether the window stays. Then do a
+`claim --scheduled` run with all five stores on, under `fgcd-dev` with `FGCD_DATA_DIR` set, and read
+`local:activityLog` in its `storage.json`.
