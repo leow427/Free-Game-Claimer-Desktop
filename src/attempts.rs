@@ -10,12 +10,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tauri::Url;
 
 /// How long a closed checkout gets to show a claim ("In Library" can follow the frame closing).
 const CHECKOUT_GONE_GRACE_MS: u64 = 15_000;
 
 /// The only store whose checkout the probe (probe.js) can follow.
 pub const EPIC: &str = "Epic Games";
+
+/// Several times what the probe sends.
+const MAX_PROBE_BYTES: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageState {
@@ -41,10 +45,28 @@ pub struct Probe {
     pub user_agent: String,
 }
 
-/// The probe returns a JSON string, which the webview hands over JSON-encoded once more.
+/// The probe returns a JSON string, which the webview hands over JSON-encoded once more. It runs in the page's own
+/// world, so the page can change what it returns: only what probe.js can send is taken.
 pub fn parse_probe(raw: &str) -> Option<Probe> {
+    if raw.len() > MAX_PROBE_BYTES {
+        return None;
+    }
     let json: String = serde_json::from_str(raw).ok()?;
-    serde_json::from_str(&json).ok()
+    let probe: Probe = serde_json::from_str(&json).ok()?;
+    let page = &probe.page;
+    let is_path = |path: &str| path.starts_with('/') && !path.contains(['?', '#', '@']);
+    let is_known = is_page_origin(&page.origin)
+        && (page.path == "(other)" || is_path(&page.path))
+        && page.checkout_path.as_deref().is_none_or(is_path)
+        && matches!(page.order.as_deref(), None | Some("free" | "paid"))
+        && matches!(page.done.as_deref(), None | Some("confirmed" | "launcher prompt"));
+    is_known.then_some(probe)
+}
+
+/// `location.origin`, which is "null" on about:blank.
+fn is_page_origin(origin: &str) -> bool {
+    let is_bare = |url: Url| ["http", "https"].contains(&url.scheme()) && url.origin().ascii_serialization() == origin;
+    origin == "null" || Url::parse(origin).is_ok_and(is_bare)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -72,7 +94,7 @@ fn is_false(value: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
-    AppStarted { version: String, log: String },
+    AppStarted { version: String },
     AppQuit,
     SigninOpened { store: String },
     WindowClosed,
@@ -146,11 +168,12 @@ impl Log {
 
     pub fn record(&mut self, event: &Event) {
         let line = log_line(event, now_ms());
-        println!("{line}");
         // One write per line: the tray app and a claim run it started append to the same file.
         if let Err(error) = self.0.write_all(format!("{line}\n").as_bytes()) {
             eprintln!("fgcd: could not write the attempt log: {error}");
         }
+        // println! panics, and so ends a claim run, once nobody reads stdout.
+        let _ = writeln!(std::io::stdout(), "{line}");
     }
 }
 
@@ -532,6 +555,47 @@ mod tests {
         assert_eq!(probe.user_agent, "UA");
         assert!(parse_probe("").is_none());
         assert!(parse_probe("null").is_none());
+    }
+
+    #[test]
+    fn only_what_the_probe_can_send_is_taken() {
+        let parse = |field: &str, value: Value| {
+            let mut probe = serde_json::to_value(product_page()).unwrap();
+            probe["user_agent"] = "UA".into();
+            probe[field] = value;
+            parse_probe(&serde_json::to_string(&probe.to_string()).unwrap())
+        };
+        for (field, value) in [
+            ("origin", "null"),
+            ("origin", "http://localhost:8080"),
+            ("path", "(other)"),
+            ("path", "/"),
+            ("checkout_path", "/en-US/purchase"),
+            ("order", "free"),
+            ("order", "paid"),
+            ("done", "confirmed"),
+            ("done", "launcher prompt"),
+        ] {
+            assert!(parse(field, value.into()).is_some(), "{field}: {value}");
+        }
+        for (field, value) in [
+            ("origin", ""),
+            ("origin", "https://store.epicgames.com/"),
+            ("origin", "https://store.epicgames.com/u/some-name"),
+            ("origin", "https://name@store.epicgames.com"),
+            ("origin", "file:///etc"),
+            ("path", ""),
+            ("path", "some-name"),
+            ("path", "/en-US/p/some-game?token=1"),
+            ("path", "/en-US/p/some-game#token"),
+            ("path", "/p/name@mail.example"),
+            ("checkout_path", "/purchase?token=1"),
+            ("order", "some-name"),
+            ("done", ""),
+            ("user_agent", &"x".repeat(MAX_PROBE_BYTES)),
+        ] {
+            assert!(parse(field, value.into()).is_none(), "{field}: {value}");
+        }
     }
 
     fn ended_line(mode: Mode, dry_run: bool, captcha: bool, captcha_passed: bool, outcome: Outcome) -> String {

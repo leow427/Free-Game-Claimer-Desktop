@@ -44,8 +44,8 @@ struct View {
     start_at_login: bool,
 }
 
-pub fn run(context: tauri::Context, data_dir: &Path, log_path: &Path, mut log: Log) {
-    log.record(&Event::AppStarted { version: env!("CARGO_PKG_VERSION").into(), log: log_path.display().to_string() });
+pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log) {
+    log.record(&Event::AppStarted { version: env!("CARGO_PKG_VERSION").into() });
     let data_dir = data_dir.to_path_buf();
     let app = tauri::Builder::default()
         .setup(move |app| {
