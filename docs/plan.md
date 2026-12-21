@@ -194,7 +194,7 @@ app only watched.
 
 ## Where it stands
 
-Dec 21 2026. The host is complete; no claim run has been made signed in.
+Dec 21 2026. The host is complete and has claimed one Epic game signed in (see "First signed-in dry run").
 
 **How it works.** `fgcd claim` runs upstream's `background.ts` in a hidden page of FGCD's own
 (`page/background*.ts`, `page/host.ts`), served over the `fgcd:` scheme to that window only. `src/claim.rs`
@@ -237,7 +237,7 @@ fails when upstream has a content script FGCD does not list.
 
 **Not verified**
 
-- Anything signed in: a real order, the free-order checks, a captcha in a real run, Steam, GOG, IndieGala and
+- Signed in: a captcha in a real order, a scheduled run, Steam, GOG, IndieGala and
   Prime Gaming claims, code redeeming, the Microsoft frame and `scripting.executeScript`.
 - The tray's menu items by hand, notifications and the "user is present" check.
 - The Windows and Linux paths have not been compiled.
@@ -260,7 +260,9 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
 - **Retest of one of the four (Pinlody: Midnight Gold), alone, with the window fix:** a captcha again, 4 s after
   "Get". Its window came to the front, the owner solved it, and the script reached the free order by itself 24 s
   after "Get". So a solved captcha does not stop a claim. A captcha on a lone checkout also says that spacing
-  checkouts out may not be enough to avoid them. No real order has been placed by a script yet.
+  checkouts out may not be enough to avoid them.
+- **First real claim by the script (`fgcd claim <address>`, the same game):** claimed 11 s after its checkout
+  started, no captcha. Epic's page then read as owned in a dry run with an empty `FGCD_DATA_DIR`.
 
 ## Decided later (Dec 20 2026)
 
