@@ -264,8 +264,9 @@ mod tests {
     }
 
     /// The actions a file sends with a literal name, and how many sends name none.
-    /// shortcut: reads only `runtime.sendMessage({ ... action: "x" ... })` and indiegalaWheel's
-    /// `sendToBackground("x", ...)`; a send through any other wrapper is missed, so check new wrappers on an upstream update.
+    /// Any other `runtime.sendMessage` shape (a variable argument, a type argument) counts as unnamed.
+    /// shortcut: names come only from `runtime.sendMessage({ ... action: "x" ... })` and indiegalaWheel's
+    /// `sendToBackground("x", ...)`; a send through another wrapper shows up only as the wrapper's own unnamed send.
     fn sent_actions(source: &str) -> (Vec<String>, usize) {
         let quoted = |text: &str| {
             let text = text.trim_start();
@@ -273,8 +274,12 @@ mod tests {
             text[1..].split(quote).next().map(str::to_string)
         };
         let (mut actions, mut unnamed) = (Vec::new(), 0);
-        for (at, _) in source.match_indices("runtime.sendMessage(") {
-            let call = &source[at..];
+        for (at, _) in source.match_indices("runtime.sendMessage") {
+            let call = source[at + "runtime.sendMessage".len()..].trim_start();
+            let Some(call) = call.strip_prefix('(').map(str::trim_start).filter(|c| c.starts_with('{')) else {
+                unnamed += 1;
+                continue;
+            };
             let call = &call[..call.find("})").unwrap_or(call.len())];
             match call.find("action:").and_then(|at| quoted(&call[at + "action:".len()..])) {
                 Some(action) => actions.push(action),
@@ -303,6 +308,8 @@ mod tests {
             if n > 0 {
                 unnamed.push(script.id.clone());
             }
+            // The wheel's names come only from sendToBackground's callers; none found means the helper was renamed.
+            assert!(script.id != "indiegalaWheel" || !actions.is_empty(), "indiegalaWheel's sendToBackground was not found");
             for host in script.matches.iter().filter_map(|pattern| pattern.split('/').nth(2)) {
                 for action in &actions {
                     assert!(GENERIC.contains(&action.as_str()) || actions_on(host).contains(&action.as_str()), "{} sends {action} on {host}", script.id);
@@ -310,7 +317,8 @@ mod tests {
             }
         }
         // shortcut: utils/ is shared by all scripts, so its actions are held to every store's list together, not to the
-        // stores whose script imports it.
+        // stores whose script imports it; subfolders of utils/ and other imported folders (hooks/) are not read, so
+        // check an upstream update's new folders by hand.
         for file in std::fs::read_dir(entrypoints.join("utils")).unwrap() {
             let path = file.unwrap().path();
             if path.extension().is_none_or(|ext| ext != "ts") || path.to_string_lossy().ends_with(".test.ts") {
@@ -339,8 +347,10 @@ mod tests {
             });
             browser.runtime.sendMessage({ target: "background", action, data });
             async function sendToBackground(action: string) {}
-            await sendToBackground("wheelSpun", null);"#;
-        assert_eq!(sent_actions(source), (vec!["claimFreeGames".into(), "wheelSpun".into()], 1));
+            await sendToBackground("wheelSpun", null);
+            browser.runtime.sendMessage(request);
+            browser.runtime.sendMessage<Reply>({ action: "typed" });"#;
+        assert_eq!(sent_actions(source), (vec!["claimFreeGames".into(), "wheelSpun".into()], 3));
     }
 
     #[test]
