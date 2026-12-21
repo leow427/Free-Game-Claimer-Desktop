@@ -182,6 +182,30 @@ mod tests {
         assert_eq!(notice(&pending, &mut told, true, NOW + 3 * DAY), None);
     }
 
+    /// The tray expires a copy at every look; the file changes only when a claim run does the same.
+    #[test]
+    fn a_miss_the_tray_saw_first_is_not_told_again_after_the_run() {
+        let stored = || {
+            let mut pending = pending_after(1, Some(NOW + DAY));
+            pending.needs_user("p/another", "Another", None, true, NOW);
+            pending
+        };
+        let mut told = Told::default();
+        let looked_at = |mut pending: Pending, told: &mut Told, now: u64| {
+            pending.expire(now);
+            notice(&pending, told, true, now)
+        };
+        assert!(looked_at(stored(), &mut told, NOW + DAY).unwrap().contains("Some Game"));
+        assert_eq!(looked_at(stored(), &mut told, NOW + 3 * DAY), None, "no run yet");
+
+        let mut recorded = stored();
+        recorded.expire(NOW + 3 * DAY);
+        recorded.games.get_mut("p/another").unwrap().quiet_attempts = MAX_QUIET_ATTEMPTS;
+        let next = looked_at(recorded, &mut told, NOW + 4 * DAY).unwrap();
+        assert!(next.contains("Another") && !next.contains("Some Game"), "{next}");
+        assert_eq!(told.missed, [KEY], "replaced by the current keys");
+    }
+
     #[test]
     fn a_claim_settles_it() {
         let mut pending = pending_after(3, None);

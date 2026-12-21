@@ -16,12 +16,14 @@ use crate::claim::{BADGE_KEY, LAST_RUN_KEY, read_pending};
 use crate::flow::{self, Told};
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{Storage, write_private};
-use crate::upstream::{UPSTREAM, store_host};
-use crate::{autostart, notify};
+use crate::upstream::{Store, UPSTREAM, store_host};
+use crate::{EXIT_BUSY, autostart, notify};
 
 /// Short, so a run missed asleep starts soon after waking; the wall clock is compared each time.
 const TICK: Duration = Duration::from_secs(5);
 const MAX_STATUS_CHARS: usize = 90;
+const TITLE: &str = "Free Game Claimer Desktop";
+const CLAIMING: &str = "Claiming";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Settings {
@@ -34,6 +36,8 @@ struct Settings {
 #[derive(Debug, Default, PartialEq)]
 struct View {
     status: Vec<String>,
+    /// storage.json cannot be read: the menu is the status and Quit.
+    is_unreadable: bool,
     needs_user: bool,
     is_busy: bool,
     /// By store, as upstream last recorded it.
@@ -44,15 +48,15 @@ struct View {
     start_at_login: bool,
 }
 
-pub fn run(context: tauri::Context, data_dir: &Path, log_path: &Path, mut log: Log) {
-    log.record(&Event::AppStarted { version: env!("CARGO_PKG_VERSION").into(), log: log_path.display().to_string() });
+pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log) {
+    log.record(&Event::AppStarted { version: env!("CARGO_PKG_VERSION").into() });
     let data_dir = data_dir.to_path_buf();
     let app = tauri::Builder::default()
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let (clicks, clicked) = mpsc::channel();
-            let builder = TrayIconBuilder::new().title("FGCD").tooltip("Free Game Claimer Desktop").show_menu_on_left_click(true);
+            let builder = TrayIconBuilder::new().title("FGCD").tooltip(TITLE).show_menu_on_left_click(true);
             // Only macOS shows a text in the menu bar.
             #[cfg(not(target_os = "macos"))]
             let builder = builder.icon(app.default_window_icon().expect("the bundle has an icon").clone());
@@ -83,9 +87,18 @@ struct Tray {
     tray: TrayIcon,
     data_dir: PathBuf,
     settings: Settings,
-    child: Option<(Child, String)>,
+    start_at_login: bool,
+    child: Option<Running>,
     last_scheduled: Option<u64>,
+    did_last_read_fail: bool,
     shown: Option<View>,
+}
+
+struct Running {
+    process: Child,
+    what: &'static str,
+    /// By the user, who is told when it fails; a scheduled run stays quiet.
+    is_clicked: bool,
 }
 
 impl Tray {
@@ -94,7 +107,10 @@ impl Tray {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or(Settings { automatic: true, told: Told::default() });
-        Tray { app, tray, data_dir, settings, child: None, last_scheduled: None, shown: None }
+        let start_at_login = autostart::is_on(&app.config().identifier);
+        // As if a read had failed: the first one that does is shown at once, or there would be no menu.
+        let did_last_read_fail = true;
+        Tray { app, tray, data_dir, settings, start_at_login, child: None, last_scheduled: None, did_last_read_fail, shown: None }
     }
 
     fn run(mut self, clicked: &Receiver<String>) {
@@ -109,36 +125,49 @@ impl Tray {
     }
 
     fn tick(&mut self) {
-        if let Some((child, _)) = &mut self.child
-            && !matches!(child.try_wait(), Ok(None))
+        if let Some(child) = &mut self.child
+            && let Some(status) = child.process.try_wait().transpose()
         {
+            let notice = status.ok().and_then(|status| failure_notice(child.what, status.code()));
+            if let Some(body) = notice.filter(|_| child.is_clicked) {
+                notify::show(TITLE, body);
+            }
             self.child = None;
         }
-        // Being replaced or broken, the file is read again at the next tick; a run is not started without it.
+        // The file is read again at the next tick, since it may only be being replaced; no run is started without it.
         let storage = match Storage::open(self.data_dir.join("storage.json")) {
             Ok(storage) => storage,
             Err(error) => {
                 eprintln!("fgcd: cannot read storage.json: {error}");
+                if std::mem::replace(&mut self.did_last_read_fail, true) {
+                    self.draw(unreadable_view());
+                }
                 return;
             }
         };
+        self.did_last_read_fail = false;
         let now = now_ms();
         let alarms = schedule::alarms(storage.get(ALARMS_KEY));
         if self.settings.automatic && self.child.is_none() && schedule::is_run_due(&alarms, self.last_scheduled, now) {
             self.last_scheduled = Some(now);
-            self.start(&["claim", "--scheduled"], "Claiming");
+            self.start(&["claim", "--scheduled"], CLAIMING, false);
         }
-        let pending = read_pending(&self.data_dir);
+        let mut pending = read_pending(&self.data_dir);
+        // Only in this copy: the next claim run records it.
+        pending.expire(now);
         // A run going on may be about to settle it.
         if self.child.is_none()
             && let Some(body) = flow::notice(&pending, &mut self.settings.told, notify::is_user_present(), now)
         {
             self.save_settings();
-            notify::show("Free Game Claimer Desktop", &body);
+            notify::show(TITLE, &body);
         }
-        let running = self.child.as_ref().map(|(_, what)| what.as_str());
+        let running = self.child.as_ref().map(|child| child.what);
         let waiting: Vec<&str> = pending.games.values().map(|game| game.title.as_str()).collect();
-        let view = view(&storage, running, &waiting, self.settings.automatic, autostart::is_on(&self.app.config().identifier));
+        self.draw(view(&storage, running, &waiting, self.settings.automatic, self.start_at_login));
+    }
+
+    fn draw(&mut self, view: View) {
         if self.shown.as_ref() != Some(&view) {
             let title = if view.needs_user { "FGCD !" } else { "FGCD" };
             let _ = self.tray.set_title(Some(title));
@@ -154,19 +183,21 @@ impl Tray {
 
     fn click(&mut self, id: &str) {
         match id {
-            "claim" => self.start(&["claim"], "Claiming"),
+            "claim" => self.start(&["claim"], CLAIMING, true),
             "automatic" => {
                 self.settings.automatic = !self.settings.automatic;
                 self.save_settings();
             }
             "login" => {
-                if let Err(error) = autostart::set(!autostart::is_on(&self.app.config().identifier), &self.app.config().identifier) {
-                    notify::show("Free Game Claimer Desktop", &format!("Start at login was not changed: {error}."));
+                let id = &self.app.config().identifier;
+                if let Err(error) = autostart::set(!self.start_at_login, id) {
+                    notify::show(TITLE, &format!("Start at login was not changed: {error}."));
                 }
+                self.start_at_login = autostart::is_on(id);
             }
             id => {
                 if let Some(store) = id.strip_prefix("signin-") {
-                    self.start(&["signin", store], "Sign-in window open");
+                    self.start(&["signin", store], "Sign-in window open", true);
                 } else if let Some(code) = id.strip_prefix("code-") {
                     let code = code.parse().ok().and_then(|index: usize| self.shown.as_ref()?.codes.get(index));
                     if let Some((_, page)) = code {
@@ -179,13 +210,26 @@ impl Tray {
         self.shown = None;
     }
 
-    fn start(&mut self, args: &[&str], what: &str) {
+    fn start(&mut self, args: &[&str], what: &'static str, is_clicked: bool) {
         if self.child.is_some() {
             return;
         }
-        match std::env::current_exe().and_then(|exe| Command::new(exe).args(args).spawn()) {
-            Ok(child) => self.child = Some((child, what.into())),
-            Err(error) => eprintln!("fgcd: cannot start {args:?}: {error}"),
+        let spawned = std::env::current_exe().and_then(|exe| {
+            let mut command = Command::new(exe);
+            // launchd, which starts FGCD at login, kills what is left of its process group when it quits. In a group
+            // of its own a claim run gets to finish its checkout.
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+            command.args(args).spawn()
+        });
+        match spawned {
+            Ok(process) => self.child = Some(Running { process, what, is_clicked }),
+            Err(error) => {
+                eprintln!("fgcd: cannot start {args:?}: {error}");
+                if is_clicked {
+                    notify::show(TITLE, &format!("FGCD could not start it: {error}."));
+                }
+            }
         }
     }
 
@@ -197,6 +241,29 @@ impl Tray {
     }
 }
 
+/// What to tell the user about a process they started.
+fn failure_notice(what: &str, code: Option<i32>) -> Option<&'static str> {
+    Some(match code {
+        Some(0) => return None,
+        Some(EXIT_BUSY) => "A claim run or a sign-in window is already open.",
+        // It leaves its reason in storage when it can.
+        Some(1) if what == CLAIMING => "The claim run did not finish. See \"Last run\" in FGCD's menu.",
+        _ if what == CLAIMING => "The claim run stopped unexpectedly.",
+        _ => "The sign-in window closed because of an error.",
+    })
+}
+
+fn unreadable_view() -> View {
+    let status = vec!["Cannot read storage.json, so nothing is claimed".into()];
+    View { status, is_unreadable: true, needs_user: true, ..View::default() }
+}
+
+/// utils/platformToggles.ts, resolvePlatformToggles: unset, Epic and Steam are on and the others off.
+fn is_switched_on(store: &Store, storage: &Storage) -> bool {
+    let toggle = storage.get(&format!("local:{}", store.toggles[0]));
+    if ["epic", "steam"].contains(&store.id.as_str()) { *toggle != false } else { *toggle == true }
+}
+
 fn view(storage: &Storage, running: Option<&str>, waiting: &[&str], automatic: bool, start_at_login: bool) -> View {
     let last_run = storage.get(LAST_RUN_KEY)["summary"].as_str();
     let mut status = vec![match (running, last_run) {
@@ -206,6 +273,22 @@ fn view(storage: &Storage, running: Option<&str>, waiting: &[&str], automatic: b
     }];
     if !waiting.is_empty() {
         status.push(format!("Needs you, choose Claim now: {}", waiting.join(", ")));
+    }
+    let signed_in: Vec<Option<bool>> =
+        UPSTREAM.stores.iter().map(|store| storage.get(&format!("local:{}", store.login_key)).as_bool()).collect();
+    // utils/runResult.ts, storeNeedsYou: a store that is on is signed out, or its check or claim met a problem.
+    let has_problem = *storage.get(BADGE_KEY) == "!";
+    if has_problem {
+        let stores = UPSTREAM.stores.iter().zip(&signed_in);
+        let signed_out: Vec<&str> = stores
+            .filter(|(store, signed_in)| **signed_in == Some(false) && is_switched_on(store, storage))
+            .map(|(store, _)| store.platform.as_str())
+            .collect();
+        if !signed_out.is_empty() {
+            status.push(format!("Signed out, choose Sign in: {}", signed_out.join(", ")));
+        } else if waiting.is_empty() {
+            status.push("The last run met a problem with a store".into());
+        }
     }
     let codes: Vec<(String, String)> = storage
         .get("local:pendingRedemptions")
@@ -220,9 +303,10 @@ fn view(storage: &Storage, running: Option<&str>, waiting: &[&str], automatic: b
         .collect();
     View {
         status: status.iter().map(|line| shorten(line)).collect(),
-        needs_user: !waiting.is_empty() || *storage.get(BADGE_KEY) == "!",
+        is_unreadable: false,
+        needs_user: !waiting.is_empty() || has_problem,
         is_busy: running.is_some(),
-        signed_in: UPSTREAM.stores.iter().map(|store| storage.get(&format!("local:{}", store.login_key)).as_bool()).collect(),
+        signed_in,
         codes,
         automatic,
         start_at_login,
@@ -240,6 +324,9 @@ fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
     let mut menu = MenuBuilder::new(app);
     for line in &view.status {
         menu = menu.item(&MenuItemBuilder::new(line).enabled(false).build(app)?);
+    }
+    if view.is_unreadable {
+        return menu.separator().text("quit", "Quit").build();
     }
     let mut sign_in = SubmenuBuilder::new(app, "Sign in");
     for (store, signed_in) in UPSTREAM.stores.iter().zip(&view.signed_in) {
@@ -312,6 +399,38 @@ mod tests {
         assert_eq!(busy.status, ["Claiming…", "Needs you, choose Claim now: B"]);
         assert!(busy.needs_user && busy.is_busy);
         assert_eq!(shorten(&"é".repeat(200)).chars().count(), MAX_STATUS_CHARS + 1);
+    }
+
+    #[test]
+    fn the_menu_says_why_a_store_needs_the_user() {
+        let status = |values: &[(&str, Value)], waiting: &[&str]| {
+            let view = view(&storage(values), None, waiting, true, false);
+            assert!(view.needs_user);
+            view.status[1..].to_vec()
+        };
+        let badge = (BADGE_KEY, json!("!"));
+        let signed_out = [
+            badge.clone(),
+            ("local:epicLoggedIn", json!(false)),
+            ("local:steamLoggedIn", json!(false)),
+            ("local:steamCheck", json!(false)),
+            ("local:gogLoggedIn", json!(false)),
+            ("local:indieGalaLoggedIn", json!(false)),
+            ("local:indieGalaCheck", json!(true)),
+        ];
+        assert_eq!(status(&signed_out, &[]), ["Signed out, choose Sign in: Epic Games, IndieGala"]);
+        let only_badge = [badge];
+        assert_eq!(status(&only_badge, &[]), ["The last run met a problem with a store"]);
+        assert_eq!(status(&only_badge, &["B"]), ["Needs you, choose Claim now: B"]);
+    }
+
+    #[test]
+    fn a_process_the_user_started_fails_out_loud() {
+        assert_eq!(failure_notice(CLAIMING, Some(0)), None);
+        assert!(failure_notice(CLAIMING, Some(EXIT_BUSY)).unwrap().contains("already open"));
+        assert!(failure_notice(CLAIMING, Some(1)).unwrap().contains("Last run"));
+        assert!(failure_notice(CLAIMING, None).unwrap().contains("unexpectedly"));
+        assert!(failure_notice("Sign-in window open", Some(1)).unwrap().contains("sign-in"));
     }
 
     #[test]

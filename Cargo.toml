@@ -17,3 +17,9 @@ tauri = { version = "2.13", features = ["tray-icon"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 notify-rust = "4"
+
+# Not panic = "abort": a claim run and a sign-in window end cleanly after a panic (catch_unwind).
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
