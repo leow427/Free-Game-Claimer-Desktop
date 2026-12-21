@@ -257,6 +257,10 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
 - **The report hid that:** it said "stopped before ordering" for all five and counted four captchas as passed. A
   dry run now says which of the two it was, the log keeps the checkout's known steps, and a captcha counts as
   passed only when the free order or the claim followed.
+- **Retest of one of the four (Pinlody: Midnight Gold), alone, with the window fix:** a captcha again, 4 s after
+  "Get". Its window came to the front, the owner solved it, and the script reached the free order by itself 24 s
+  after "Get". So a solved captcha does not stop a claim. A captcha on a lone checkout also says that spacing
+  checkouts out may not be enough to avoid them. No real order has been placed by a script yet.
 
 ## Decided later (Dec 20 2026)
 
