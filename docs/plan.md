@@ -191,21 +191,53 @@ app only watched.
 - **The reading script runs in the page's own JavaScript world**, so Epic's scripts could see it
   or change what it reads. Whether Tauri can run it in a separate world is not looked into.
 
-## Automated claims: where it stands
+## Where it stands
 
-`fgcd claim [--dry-run] [URL]` runs upstream's `epic.content.ts` unchanged in the store window
-(merged Dec 20 2026; `docs/claiming.md` has the commands). Every click is upstream's.
+Dec 20 2026, branch `feat/host-background`. The host is complete; nothing has been claimed signed in.
 
-- **Tested signed out only.** Upstream's parser listed the day's free game, the script got the
-  claim message and its "signed out" report came back to Rust, which ended the run. "Get", the
-  checkout, the order click and captcha handling are untested until the owner runs it signed in.
-- **Epic's holiday sale gives a game a day** (seen Dec 20: one free until Dec 21 16:00 UTC, the
-  next from then), so automated attempts can be counted daily for as long as it lasts.
-- **A dry run is not inert.** It uses upstream's capture mode: it clicks "Get" and opens a real
-  checkout, then stops before the order click.
-- **The page script shares the page's JavaScript world.** Rust acts only on a fixed list of
-  messages and lets a page write two storage keys. A separate script world is possible on macOS
-  and Linux through the native webview; Windows' WebView2 has none.
-- **Still to settle:** the tray app keeps WebKit helper processes alive once it has opened the
-  sign-in window, and a claim run is a second process on the same data store. The sign-in window
-  should become a process of its own too, so that only one process uses the store at a time.
+**How it works.** `fgcd claim` runs upstream's `background.ts` in a hidden page of FGCD's own
+(`page/background*.ts`, `page/host.ts`), served over the `fgcd:` scheme to that window only. `src/claim.rs`
+answers its extension calls: storage with `onChanged`, alarms, messages, tabs and windows (each tab is a window),
+`scripting`, notifications, badge, permissions, i18n, manifest, `onInstalled` and `onStartup`. Rust polls the
+handle `page/handle.ts` installs in each store page; the address is read in the same evaluation, and
+`src/pages.rs` holds the fixed list of what each store's page may send and which storage keys it may read or write.
+Unsent messages survive a navigation in `sessionStorage`. The background's requests are made by a hidden page on
+the same store host (`/robots.txt`), limited to upstream's hosts, so they carry that store's cookies and need no
+CORS exception. A webview has no `declarativeNetRequest`; `browser.declarativeNetRequest` is left undefined, which is
+how upstream sees a browser without it, and it then claims Prime Gaming from its claims page.
+
+A run ends when upstream reports idle (no run in progress, no open message or call for 6 s) and no store page is
+open, 5 minutes after that idle point with store pages still open (15 if one is shown), or after 2 hours. `webview.lock` keeps every claim run and sign-in window to one process per data store;
+the tray app holds `tray.lock`, opens no webview and starts both as processes of their own. Upstream's alarms are
+saved in `storage.json`; the tray starts `claim --scheduled` when one is due, also after sleep or when the clock
+went back, at least 15 minutes apart. The captcha plan above is in `src/flow.rs`. A bundled app keeps its WebKit
+session under its bundle identifier (`io.github.leow427.fgcd`), not under `fgcd`: the owner signs in again in the
+bundled app.
+
+**Tried live, signed out, as `fgcd-dev` with `FGCD_DATA_DIR` set**
+
+- Claim now: the install event ran, Epic's and Steam's lists were read, Epic's claim page reported "signed out",
+  upstream stopped the rest and the process exited.
+- `claim --scheduled` with alarms due: the same, hidden. With none due: "nothing to claim".
+- `--dry-run`: signed out on Epic's claim page; no `storage.json` was written.
+- `claim <URL>`: the listed game went through upstream's own popup path and stopped at "signed out"; a
+  game not in Epic's list was refused.
+- The lock: with a sign-in window open, a claim run and a second sign-in both exited with code 3.
+- The tray: it started a scheduled run by itself when the alarms were due, and none when they were not.
+- `fgcd signin <store>` for all five; GOG recorded "signed out".
+- Packaging: `npx tauri build` gives the .app (no Dock icon) and a .dmg. A test bundle under another identifier
+  ran a claim and its tray.
+- Start at login: written and removed with `HOME` pointing at a scratch directory (an ignored test).
+
+**Not verified**
+
+- Anything signed in: a real order, the free-order checks, a captcha in a real run, Steam, GOG, IndieGala and
+  Prime Gaming claims, code redeeming, the Microsoft frame and `scripting.executeScript`.
+- The tray's menu items by hand, notifications and the "user is present" check.
+- The Windows and Linux paths have not been compiled.
+
+## Decided later (Dec 20 2026)
+
+- **FGCD checks every 6 hours.** It sets upstream's `claimFrequency` to every 6 hours when it is unset; upstream's
+  default is daily, but its rule that a game is retried only 24 hours later can then skip a day. Confirmed by
+  the owner.

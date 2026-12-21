@@ -2,6 +2,7 @@
 //! sequence of those states, upstream's reports from claim runs, one JSON object per log line, and the
 //! summary `fgcd log` prints.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -12,6 +13,9 @@ use serde_json::Value;
 
 /// How long a closed checkout gets to show a claim ("In Library" can follow the frame closing).
 const CHECKOUT_GONE_GRACE_MS: u64 = 15_000;
+
+/// The only store whose checkout the probe (probe.js) can follow.
+pub const EPIC: &str = "Epic Games";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageState {
@@ -53,7 +57,7 @@ pub enum Outcome {
     Unknown,
 }
 
-/// Who drove the checkout: the owner by hand in the tray app's window, or upstream's script in `fgcd claim`.
+/// Who drove the checkout: the owner by hand in the sign-in window, or upstream's script in `fgcd claim`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
@@ -69,16 +73,20 @@ fn is_false(value: &bool) -> bool {
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
     AppStarted { version: String, log: String },
-    WindowOpened { url: String },
+    AppQuit,
+    SigninOpened { store: String },
     WindowClosed,
     UserAgent { value: String },
     Popup { origin: String },
     Page(PageState),
-    /// `path`: the checkout's path for a manual attempt, the product ("p/<slug>") for an automated one.
+    /// `path`: the checkout's path for a manual attempt; for an automated one Epic's product ("p/<slug>") or the
+    /// page's address without its query. An Epic attempt starts with its checkout, another store's as its claim
+    /// tab is told to claim.
     CheckoutStarted {
         mode: Mode,
         #[serde(skip_serializing_if = "is_false")]
         dry_run: bool,
+        store: String,
         path: String,
     },
     CaptchaShown,
@@ -87,6 +95,7 @@ pub enum Event {
         mode: Mode,
         #[serde(skip_serializing_if = "is_false")]
         dry_run: bool,
+        store: String,
         checkout_at: String,
         captcha: bool,
         captcha_passed: bool,
@@ -96,17 +105,11 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         report: Option<String>,
     },
-    AppQuit,
-    ClaimRunStarted { dry_run: bool, product: Option<String> },
-    /// Products the listing gave, and those left out: already recorded claimed, or no product page address.
-    Listed { to_claim: Vec<String>, recorded_claimed: Vec<String>, not_product_pages: u32 },
-    ListingFailed { reason: String },
-    /// fgcd's page script answered on the page opened for `product` (none: the listing page).
-    PageScript { product: Option<String> },
-    ClaimSent { product: String },
+    ClaimRunStarted { trigger: &'static str, product: Option<String> },
     /// A message upstream's script sent: its action and, for `reportHealth`, the problem and detail key. Never its
     /// free-text note.
     Report {
+        store: String,
         product: Option<String>,
         action: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -114,10 +117,14 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         detail_key: Option<String>,
     },
-    /// Something from the page that was not acted on.
+    /// Something from a page that was not acted on.
     Rejected { reason: String },
-    WindowShown { action: String },
-    GameEnded { product: String, result: String },
+    WindowShown { store: String },
+    /// A claim met a check only the user can pass.
+    NeedsUser { product: String, quiet: bool },
+    /// Not opened in a quiet run: its quiet retries are used up, or the next is not due.
+    LeftForUser { product: String },
+    GiveawayMissed { title: String },
     ClaimRunEnded { summary: String },
 }
 
@@ -196,7 +203,7 @@ impl Tracker {
                 captcha_passed: false,
                 checkout_gone_at: None,
             });
-            events.push(Event::CheckoutStarted { mode: Mode::Manual, dry_run: false, path: path.clone() });
+            events.push(Event::CheckoutStarted { mode: Mode::Manual, dry_run: false, store: EPIC.into(), path: path.clone() });
         }
 
         if let Some(attempt) = &mut self.attempt {
@@ -255,6 +262,7 @@ impl Tracker {
         Event::AttemptEnded {
             mode: Mode::Manual,
             dry_run: false,
+            store: EPIC.into(),
             checkout_at: attempt.checkout_at,
             captcha: attempt.captcha,
             captcha_passed: attempt.captcha_passed,
@@ -284,7 +292,8 @@ pub struct Summary {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Summaries {
     pub manual: Summary,
-    pub auto: Summary,
+    /// By store.
+    pub auto: BTreeMap<String, Summary>,
     pub dry_run: Summary,
 }
 
@@ -294,7 +303,10 @@ pub fn summarize(log: &str) -> Summaries {
         // Lines from before claim runs existed have no mode: the owner clicked.
         let summary = match (entry["mode"].as_str(), entry["dry_run"] == true) {
             (Some("auto"), true) => &mut summaries.dry_run,
-            (Some("auto"), false) => &mut summaries.auto,
+            // Lines from before the other stores existed name none: Epic's.
+            (Some("auto"), false) => {
+                summaries.auto.entry(entry["store"].as_str().unwrap_or(EPIC).to_string()).or_default()
+            }
             _ => &mut summaries.manual,
         };
         match entry["event"].as_str() {
@@ -313,7 +325,7 @@ pub fn summarize(log: &str) -> Summaries {
             _ => {}
         }
     }
-    for summary in [&mut summaries.manual, &mut summaries.auto, &mut summaries.dry_run] {
+    for summary in [&mut summaries.manual, &mut summaries.dry_run].into_iter().chain(summaries.auto.values_mut()) {
         summary.unfinished = summary.started.saturating_sub(summary.attempts);
     }
     summaries
@@ -334,7 +346,9 @@ impl std::fmt::Display for Summary {
 impl std::fmt::Display for Summaries {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         writeln!(f, "manual (the owner clicked):\n{}", self.manual)?;
-        writeln!(f, "auto (fgcd claim):\n{}", self.auto)?;
+        for (store, summary) in &self.auto {
+            writeln!(f, "auto, {store} (fgcd claim):\n{summary}")?;
+        }
         write!(f, "auto dry runs (fgcd claim --dry-run, stop before ordering):\n{}", self.dry_run)
     }
 }
@@ -360,6 +374,23 @@ pub fn format_utc(ms: u64) -> String {
         day_secs % 60,
         ms % 1000
     )
+}
+
+/// The other way round, for the times upstream stores: `Date.toISOString()`.
+pub fn parse_utc(text: &str) -> Option<u64> {
+    let number = |from: usize, to: usize| text.get(from..to)?.parse::<i64>().ok();
+    if text.len() != 24 || !text.ends_with('Z') {
+        return None;
+    }
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    // Howard Hinnant's days_from_civil.
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let secs = days * 86_400 + number(11, 13)? * 3600 + number(14, 16)? * 60 + number(17, 19)?;
+    u64::try_from(secs * 1000 + number(20, 23)?).ok()
 }
 
 #[cfg(test)]
@@ -405,13 +436,14 @@ mod tests {
         let page = product_page();
         tracker.observe(page.clone(), 0);
         let started = tracker.observe(in_checkout(&page), 1000);
-        assert!(started.contains(&Event::CheckoutStarted { mode: Mode::Manual, dry_run: false, path: "/purchase".into() }));
+        assert!(started.contains(&Event::CheckoutStarted { mode: Mode::Manual, dry_run: false, store: EPIC.into(), path: "/purchase".into() }));
         let events = tracker.observe(PageState { owned: 1, ..page }, 2000);
         assert_eq!(
             ended(&events),
             Some(&Event::AttemptEnded {
                 mode: Mode::Manual,
                 dry_run: false,
+                store: EPIC.into(),
                 checkout_at: format_utc(1000),
                 captcha: false,
                 captcha_passed: false,
@@ -481,10 +513,10 @@ mod tests {
 
     #[test]
     fn log_line_is_flat_json_with_time() {
-        let line = log_line(&Event::CheckoutStarted { mode: Mode::Manual, dry_run: false, path: "/purchase".into() }, 0);
+        let line = log_line(&Event::CheckoutStarted { mode: Mode::Manual, dry_run: false, store: EPIC.into(), path: "/purchase".into() }, 0);
         assert_eq!(
             line,
-            r#"{"at":"1970-01-01T00:00:00.000Z","event":"checkout_started","mode":"manual","path":"/purchase"}"#
+            r#"{"at":"1970-01-01T00:00:00.000Z","event":"checkout_started","mode":"manual","path":"/purchase","store":"Epic Games"}"#
         );
         let page: Value = serde_json::from_str(&log_line(&Event::Page(product_page()), 0)).unwrap();
         assert_eq!(page["event"], "page");
@@ -506,6 +538,7 @@ mod tests {
         let event = Event::AttemptEnded {
             mode,
             dry_run,
+            store: EPIC.into(),
             checkout_at: String::new(),
             captcha,
             captcha_passed,
@@ -517,7 +550,7 @@ mod tests {
     }
 
     fn started_line(mode: Mode, dry_run: bool) -> String {
-        log_line(&Event::CheckoutStarted { mode, dry_run, path: "/purchase".into() }, 0)
+        log_line(&Event::CheckoutStarted { mode, dry_run, store: EPIC.into(), path: "/purchase".into() }, 0)
     }
 
     #[test]
@@ -550,14 +583,19 @@ mod tests {
                 started: 4,
             }
         );
-        assert_eq!(summaries.auto, Summary::default());
+        assert!(summaries.auto.is_empty());
     }
 
     #[test]
     fn summary_keeps_manual_auto_and_dry_runs_apart() {
         let old_manual_start = r#"{"at":"2026-12-20T18:05:09.123Z","event":"checkout_started","path":"/purchase"}"#;
         let old_manual_end = r#"{"at":"2026-12-20T18:06:09.123Z","event":"attempt_ended","checkout_at":"","captcha":false,"captcha_passed":false,"outcome":"claimed","claimed_by":"In Library"}"#;
+        let old_auto_end = r#"{"at":"2026-12-20T18:06:09.123Z","event":"attempt_ended","mode":"auto","checkout_at":"","captcha":false,"captcha_passed":false,"outcome":"claimed","claimed_by":null}"#;
+        let steam_end = ended_line(Mode::Auto, false, false, false, Outcome::Claimed).replace(EPIC, "Steam");
         let log = [
+            steam_end,
+            started_line(Mode::Auto, false),
+            old_auto_end.to_string(),
             old_manual_start.to_string(),
             old_manual_end.to_string(),
             started_line(Mode::Auto, false),
@@ -571,15 +609,13 @@ mod tests {
         .join("\n");
         let summaries = summarize(&log);
         assert_eq!((summaries.manual.attempts, summaries.manual.claimed), (1, 1));
-        assert_eq!(
-            (summaries.auto.attempts, summaries.auto.captcha, summaries.auto.claimed, summaries.auto.not_claimed),
-            (2, 1, 1, 1)
-        );
-        assert_eq!(summaries.auto.unfinished, 1);
+        let epic = &summaries.auto[EPIC];
+        assert_eq!((epic.attempts, epic.captcha, epic.claimed, epic.not_claimed, epic.unfinished), (3, 1, 2, 1, 1));
+        assert_eq!(summaries.auto["Steam"].claimed, 1);
         assert_eq!((summaries.dry_run.attempts, summaries.dry_run.captcha_passed), (1, 1));
         let printed = summaries.to_string();
         assert!(printed.starts_with("manual (the owner clicked):\n  attempts: 1\n"));
-        assert!(printed.contains("auto (fgcd claim):\n  attempts: 2\n  met a captcha: 1 (passed: 0)\n"));
+        assert!(printed.contains("auto, Epic Games (fgcd claim):\n  attempts: 3\n  met a captcha: 1 (passed: 0)\n"));
     }
 
     #[test]
@@ -587,5 +623,11 @@ mod tests {
         assert_eq!(format_utc(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(format_utc(951_782_400_000), "2000-02-29T00:00:00.000Z");
         assert_eq!(format_utc(1_798_221_909_123), "2026-12-25T18:05:09.123Z");
+        for ms in [0, 951_782_400_000, 1_798_221_909_123, 1_772_323_199_999] {
+            assert_eq!(parse_utc(&format_utc(ms)), Some(ms));
+        }
+        for text in ["", "tomorrow", "2026-12-25", "2026-12-25T18:05:09.123+", "ééééééééééé2"] {
+            assert_eq!(parse_utc(text), None, "{text}");
+        }
     }
 }

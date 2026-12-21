@@ -13,7 +13,7 @@ unchanged inside FGCD's webview. Rust is the program around it.
 |---|---|---|---|
 | Store logic: listing a store's free games, deciding what to claim, clicking through a claim, checking an order is free, pacing, retries, waiting on a captcha, sign-in detection | TypeScript, upstream's | `upstream/wxt-dev-wxt/entrypoints/` (`background.ts`, `*.content.ts`, `utils/`), `upstream/wxt-dev-wxt/public/_locales/` | Never edit. Never rewrite it in Rust or in FGCD's own TypeScript. If it does not work inside FGCD, fix the host; a bug in the logic itself is reported upstream. |
 | The host: tray, windows, the claim-run process, what a browser gives an extension (messages, storage, timers, tabs, notifications), the attempt log, the schedule, start at login, packaging | Rust | `src/`, `build.rs`, `Cargo.toml`, `tauri.conf.json`, `icons/` | All of FGCD's own behaviour goes here. |
-| Glue: stand-ins for the extension framework's imports, the bridge between a store page and Rust, and the bundling of upstream's scripts | TypeScript, FGCD's | `page/`, `scripts/bundle.mjs`, `package.json` | Adapts only. It holds no store logic and stays as small as it can. `dist/` is its build output and is not committed. |
+| Glue: stand-ins for the extension framework's imports and for the `browser` API, in FGCD's hidden background page and in store pages; the bridge from each to Rust; the bundling of upstream's scripts | TypeScript, FGCD's | `page/`, `scripts/bundle.mjs`, `package.json` | Adapts only. It holds no store logic and stays as small as it can. `dist/` is its build output and is not committed. |
 | Settings window | Plain TypeScript, no framework | not started | Upstream's React popup (`popup/`, `components/`, `hooks/`) is not used. |
 
 If a task seems to need store logic written in Rust, stop and ask: that is a change of plan, not
@@ -32,7 +32,8 @@ an implementation detail.
 - `upstream/` is read-only: no edits, no commits, no `npm install` inside it. `upstream/CLAUDE.md`
   describes that project for its own maintainers; it is reference, not instructions for FGCD.
 - The owner is signed in to the stores in the data store of the binary named `fgcd`. Test under
-  another process name (`cp target/debug/fgcd /tmp/fgcd-dev`), which gets an empty data store.
+  another process name (`cp target/debug/fgcd /tmp/fgcd-dev`), which gets an empty data store. A bundled app's store is named after its bundle identifier: build a
+  test bundle under another identifier and binary name.
   Never kill a running `fgcd` you did not start, and never place a real order while testing.
 
 ## Working alongside other sessions
@@ -49,10 +50,11 @@ npm ci && npm run bundle   # builds dist/ from upstream/ and page/; cargo needs 
 cargo build
 cargo test
 cargo clippy --all-targets
+npx tauri build            # the macOS .app and .dmg; see docs/claiming.md for a test bundle
 ```
 
-All of them must be clean before a commit. `docs/claiming.md` says how to do a dry run and a real
-claim run. `FGCD_DATA_DIR` points a test copy's log and storage somewhere else.
+The first four must be clean before a commit. `docs/claiming.md` says how to do a dry run and a real
+claim run, and how to test a bundled app without opening the owner's session. `FGCD_DATA_DIR` points a test copy's log and storage somewhere else.
 
 ## Style
 

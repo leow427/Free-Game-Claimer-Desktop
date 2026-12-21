@@ -1,6 +1,6 @@
 [package]
 name = "fgcd"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 description = "Background service that claims free games from Epic, Steam and other stores"
 license = "GPL-3.0-only"
@@ -14,3 +14,6 @@ dirs = "7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2.13", features = ["tray-icon"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+notify-rust = "4"

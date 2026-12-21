@@ -1,92 +1,153 @@
-// Builds dist/epic.js (the claim bundle), dist/epic-capture.js (upstream's capture mode, for `fgcd claim --dry-run`)
-// and dist/epic-constants.json (upstream's values the Rust side uses) from upstream/wxt-dev-wxt and page/. Run: npm run bundle.
+// Builds dist/ from upstream/wxt-dev-wxt and page/ (npm run bundle):
+//   background.js       upstream's background.ts for FGCD's own hidden page
+//   content.js          upstream's content scripts for store pages
+//   content-capture.js  the same in upstream's capture mode, for `fgcd claim --dry-run`
+//   frame.js            the content scripts upstream runs inside a page's frames
+//   upstream.json       upstream's values the Rust side uses
 import * as esbuild from "esbuild";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const upstream = path.join(root, "upstream", "wxt-dev-wxt");
 const dist = path.join(root, "dist");
+const { version } = JSON.parse(await readFile(path.join(upstream, "package.json"), "utf8"));
 
 // What WXT would provide, replaced by fgcd's own modules. Any other import that upstream's files add fails the build.
-const STAND_INS = {
+const CONTENT_STAND_INS = {
     "wxt/browser": "page/browser.ts",
-    "wxt/utils/define-content-script": "page/define-content-script.ts",
+    "wxt/utils/define-content-script": "page/wxt.ts",
     "#imports": "page/storage.ts",
     react: "page/react-unused.ts",
 };
+const BACKGROUND_STAND_INS = {
+    ...CONTENT_STAND_INS,
+    "wxt/browser": "page/background-browser.ts",
+    "#imports": "page/background-storage.ts",
+};
 
-const standIns = {
+const standIns = (modules) => ({
     name: "fgcd-stand-ins",
     setup(build) {
         build.onResolve({ filter: /^(wxt\/browser|wxt\/utils\/define-content-script|#imports|react)$/ }, (args) => ({
-            path: path.join(root, STAND_INS[args.path]),
+            path: path.join(root, modules[args.path]),
         }));
     },
-};
+});
 
 const BANNER = `// Free Game Claimer Desktop: page bundle built by scripts/bundle.mjs. GPL-3.0.
 // Contains upstream/wxt-dev-wxt (Free Game Claimer by spin311, GPL-3.0); source: https://github.com/spin311/epic-free-games-claim`;
 
-async function bundle(mode, file) {
-    await esbuild.build({
-        entryPoints: [path.join(root, "page", "main.ts")],
+const options = (modules, mode = "production") => ({
+    bundle: true,
+    target: "es2022",
+    alias: { "@": upstream },
+    plugins: [standIns(modules)],
+    // WXT's auto-imports: upstream's files use these without importing them.
+    inject: ["page/wxt.ts", modules["wxt/browser"]].map((file) => path.join(root, file)),
+    // Upstream's tsconfig.json extends one `wxt prepare` generates; the `@/` alias above is all it adds here.
+    tsconfigRaw: {},
+    // As WXT sets them: "capture" only for upstream's `npm run build:capture`.
+    define: {
+        "import.meta.env.MODE": JSON.stringify(mode),
+        "import.meta.env.FIREFOX": "false",
+        "import.meta.env.UPSTREAM_VERSION": JSON.stringify(version),
+    },
+    logLevel: "warning",
+});
+
+const bundle = (entry, file, modules, mode) =>
+    esbuild.build({
+        ...options(modules, mode),
+        entryPoints: [path.join(root, "page", entry)],
         outfile: path.join(dist, file),
-        bundle: true,
         format: "iife",
-        target: "es2022",
-        alias: { "@": upstream },
-        plugins: [standIns],
-        // Upstream's tsconfig.json extends one `wxt prepare` generates; the `@/` alias above is all it adds here.
-        tsconfigRaw: {},
-        // As WXT sets it: "capture" only for upstream's `npm run build:capture`.
-        define: { "import.meta.env.MODE": JSON.stringify(mode) },
         banner: { js: BANNER },
-        logLevel: "warning",
     });
-}
 
 // Upstream's values the Rust side needs, read from upstream's own modules so they follow it.
-async function writeConstants() {
+async function writeUpstreamValues() {
     const built = await esbuild.build({
+        // The content scripts' stand-ins need a page, which Node is not.
+        ...options(BACKGROUND_STAND_INS),
         stdin: {
             contents: `
-                export * from "@/entrypoints/utils/claimPacing.ts";
-                export { HEALTH_PROBLEMS, HEALTH_DETAIL_KEYS } from "@/entrypoints/utils/health.ts";
-                export { EPIC_PRODUCT_BASE, EPIC_FREE_GAMES_URL } from "@/entrypoints/utils/epicGames.ts";
-                export { Platforms } from "@/entrypoints/enums/platforms.ts";`,
+                export { contentScripts } from "./page/content-scripts.ts";
+                export { HEALTH_PROBLEMS, HEALTH_DETAIL_KEYS, healthKey } from "@/entrypoints/utils/health.ts";
+                export { Platforms } from "@/entrypoints/enums/platforms.ts";
+                export { ClaimFrequency } from "@/entrypoints/enums/claimFrequency.ts";
+                export { ACCESS_GROUP_ORIGINS } from "@/entrypoints/utils/optionalAccess.ts";
+                export { togglesEnabledWith } from "@/entrypoints/utils/platformToggles.ts";
+                export { LOGIN_STATE_KEYS } from "@/entrypoints/utils/loginState.ts";
+                export { storeLoginUrl } from "@/entrypoints/utils/loginUrls.ts";
+                export { EPIC_API_URL } from "@/entrypoints/utils/epicGames.ts";
+                export { STEAM_GAMES_URL } from "@/entrypoints/utils/steamGames.ts";`,
             resolveDir: root,
             loader: "ts",
         },
-        bundle: true,
         format: "esm",
         write: false,
-        alias: { "@": upstream },
-        plugins: [standIns],
-        tsconfigRaw: {},
-        logLevel: "warning",
     });
-    const upstreamModule = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
-    const constants = {
-        tab_max_wait_ms: upstreamModule.EPIC_CLAIM_TAB_MAX_WAIT_MS,
-        pause_min_ms: upstreamModule.EPIC_CLAIM_PAUSE_MIN_MS,
-        pause_max_ms: upstreamModule.EPIC_CLAIM_PAUSE_MAX_MS,
-        tab_spacing_ms: upstreamModule.CLAIM_TAB_SPACING_MS,
-        health_problems: upstreamModule.HEALTH_PROBLEMS,
-        health_detail_keys: upstreamModule.HEALTH_DETAIL_KEYS,
-        epic_product_base: upstreamModule.EPIC_PRODUCT_BASE,
-        epic_free_games_url: upstreamModule.EPIC_FREE_GAMES_URL,
-        epic_platform: upstreamModule.Platforms.Epic,
+    const module = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
+    const { Platforms, contentScripts, ACCESS_GROUP_ORIGINS, togglesEnabledWith } = module;
+    const granted = new Set(Object.keys(ACCESS_GROUP_ORIGINS));
+    // The switch each store has in upstream's popup, with those it turns on along with it.
+    const store = (id, platform, toggle) => ({
+        id,
+        platform,
+        login_url: module.storeLoginUrl(platform, null),
+        login_key: module.LOGIN_STATE_KEYS[platform],
+        toggles: [toggle, ...togglesEnabledWith(toggle, {}, granted)],
+        // The same once GOG is on too: Prime Gaming then also claims its GOG codes.
+        toggles_with_gog: [toggle, ...togglesEnabledWith(toggle, { gogCheck: true }, granted)],
+        check_health_key: module.healthKey(platform, "check"),
+        claim_health_key: module.healthKey(platform, "claim"),
+    });
+    const platformOf = {
+        epic: Platforms.Epic,
+        steam: Platforms.Steam,
+        gog: Platforms.GOG,
+        indiegala: Platforms.IndieGala,
+        indiegalaWheel: Platforms.IndieGala,
+        primegaming: Platforms.PrimeGaming,
+        microsoft: Platforms.PrimeGaming,
+        legacygames: Platforms.PrimeGaming,
     };
-    for (const [name, value] of Object.entries(constants)) {
-        if (value === undefined) throw new Error(`upstream no longer exports what ${name} is read from`);
-    }
-    await writeFile(path.join(dist, "epic-constants.json"), `${JSON.stringify(constants, null, 2)}\n`);
+    const values = {
+        version,
+        claim_frequency: module.ClaimFrequency.EVERY_6_HOURS,
+        health_problems: module.HEALTH_PROBLEMS,
+        health_detail_keys: module.HEALTH_DETAIL_KEYS,
+        stores: [
+            store("epic", Platforms.Epic, "epicCheck"),
+            store("steam", Platforms.Steam, "steamCheck"),
+            store("gog", Platforms.GOG, "gogCheck"),
+            store("indiegala", Platforms.IndieGala, "indieGalaCheck"),
+            store("prime", Platforms.PrimeGaming, "primeGamingCheck"),
+        ],
+        scripts: Object.entries(contentScripts).map(([id, { matches, allFrames = false, runAt = "document_idle", registration }]) => {
+            if (runAt !== "document_idle") throw new Error(`page/run-scripts.ts cannot run ${id} at ${runAt}`);
+            return { id, platform: platformOf[id], matches, allFrames, isRuntime: registration === "runtime" };
+        }),
+        // The hosts the extension has access to: its two install-time ones and every optional group's.
+        hosts: [...new Set([module.EPIC_API_URL, module.STEAM_GAMES_URL, ...Object.values(ACCESS_GROUP_ORIGINS).flat()]
+            .map((origin) => new URL(origin.replace(/\*/g, "")).host))],
+    };
+    // JSON drops undefined values, so a renamed export would go unseen.
+    const check = (value, at) => {
+        if (value === undefined) throw new Error(`upstream no longer exports what ${at} is read from`);
+        if (typeof value === "object" && value !== null) Object.entries(value).forEach(([key, inner]) => check(inner, `${at}.${key}`));
+    };
+    check(values, "upstream.json");
+    await writeFile(path.join(dist, "upstream.json"), `${JSON.stringify(values, null, 2)}\n`);
 }
 
+await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
-await bundle("production", "epic.js");
-await bundle("capture", "epic-capture.js");
-await writeConstants();
-console.log("wrote dist/epic.js, dist/epic-capture.js and dist/epic-constants.json");
+await bundle("background.ts", "background.js", BACKGROUND_STAND_INS);
+await bundle("content.ts", "content.js", CONTENT_STAND_INS);
+await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
+await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
+await writeUpstreamValues();
+console.log("wrote dist/");

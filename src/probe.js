@@ -77,7 +77,8 @@
 
     return JSON.stringify({
         origin: location.origin,
-        path: location.pathname,
+        // Only pages that name no account: a profile's path holds its id.
+        path: /^(\/[a-z]{2}(-[A-Z]{2})?)?\/(p|purchase|free-games)(\/|$)/.test(location.pathname) ? location.pathname : '(other)',
         signed_in: loginAttribute == null ? null : loginAttribute === "true",
         security_check: SECURITY_CHECK_TITLE.test(document.title.trim()) || document.querySelector(SECURITY_CHECK) !== null,
         captcha: roots.some(isCaptchaShown),

@@ -1,26 +1,15 @@
-//! The extension storage upstream's Epic content script reads and writes (WXT's `storage`, `local:` keys), kept in
-//! one JSON file in the app's data directory. Pages reach it only through the keys listed here.
+//! The extension storage upstream reads and writes (WXT's `storage`, `local:` keys), kept in one JSON file in the
+//! app's data directory. Only the process that holds the webview data store's lock writes it; the tray reads it.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-/// Written by `detectAndRecordLoginState` on every Epic page (utils/loginState.ts).
-const EPIC_LOGGED_IN: &str = "local:epicLoggedIn";
-/// `incrementCounter` (utils/helpers.ts), which the content script reaches only when `claimConfirmed` gets no
-/// `true` back.
-const COUNTER: &str = "local:counter";
-/// Products a claim run saw claimed or already owned, as upstream's background keeps them (EPIC_CLAIMED_KEY).
-/// Written by Rust only.
-const EPIC_CLAIMED: &str = "local:epicClaimed";
-/// What the content script's imports read: `epicGames` (isIosGiveawayPage), `counter`, and `checkoutCaptures`
-/// (saveCheckoutCapture, capture mode only).
-const PAGE_READABLE: [&str; 3] = ["local:epicGames", COUNTER, "local:checkoutCaptures"];
-
 pub struct Storage {
-    path: PathBuf,
+    /// None: a dry run, which keeps nothing.
+    path: Option<PathBuf>,
     values: Map<String, Value>,
 }
 
@@ -32,67 +21,51 @@ impl Storage {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
             Err(error) => return Err(error),
         };
-        Ok(Storage { path, values })
+        Ok(Storage { path: Some(path), values })
     }
 
-    /// WXT's `getItem`: null for a key that is unset, or that a page may not read.
-    pub fn page_read(&self, key: &str) -> Value {
-        if !PAGE_READABLE.contains(&key) {
-            return Value::Null;
-        }
-        self.values.get(key).cloned().unwrap_or(Value::Null)
+    pub fn keep_nothing(&mut self) {
+        self.path = None;
     }
 
-    /// WXT's `setItem`. `Ok(false)`: refused, nothing written. A dry run's checkout captures are refused here
-    /// like every other key not listed: they hold a checkout's markup.
-    // shortcut: the page's own scripts share this JavaScript world and could send these writes too. They can only
-    // set the sign-in flag or the counter, which no claim decision in fgcd reads.
-    pub fn page_write(&mut self, key: &str, value: Value) -> io::Result<bool> {
-        let is_valid = match key {
-            EPIC_LOGGED_IN => value.is_boolean(),
-            COUNTER => value.is_u64(),
-            _ => false,
-        };
-        if !is_valid {
-            return Ok(false);
+    /// WXT's `getItem`: null for a key that is unset.
+    pub fn get(&self, key: &str) -> &Value {
+        self.values.get(key).unwrap_or(&Value::Null)
+    }
+
+    /// WXT's `setItem`: null removes. Gives the value it replaced, or none when nothing changed.
+    pub fn set(&mut self, key: &str, value: Value) -> io::Result<Option<Value>> {
+        if *self.get(key) == value {
+            return Ok(None);
         }
-        self.values.insert(key.into(), value);
+        let old = if value.is_null() { self.values.remove(key) } else { self.values.insert(key.into(), value) };
         self.save()?;
-        Ok(true)
+        Ok(Some(old.unwrap_or(Value::Null)))
     }
 
-    pub fn claimed_products(&self) -> Vec<String> {
-        match self.values.get(EPIC_CLAIMED) {
-            Some(Value::Array(keys)) => keys.iter().filter_map(|key| key.as_str().map(String::from)).collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    pub fn set_claimed_products(&mut self, products: Vec<String>) -> io::Result<()> {
-        if products == self.claimed_products() {
-            return Ok(());
-        }
-        self.values.insert(EPIC_CLAIMED.into(), products.into());
-        self.save()
-    }
-
-    /// Written whole to a user-only file beside it, then renamed over it, so a crash leaves the old or the new file.
     fn save(&self) -> io::Result<()> {
-        let directory = self.path.parent().unwrap_or(std::path::Path::new("."));
-        fs::create_dir_all(directory)?;
-        let temporary = self.path.with_extension("json.tmp");
-        let mut options = OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+        match &self.path {
+            Some(path) => write_private(path, &serde_json::to_string_pretty(&self.values)?),
+            None => Ok(()),
         }
-        let mut file = options.open(&temporary)?;
-        file.write_all(serde_json::to_string_pretty(&self.values)?.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&temporary, &self.path)
     }
+}
+
+/// Written whole to a user-only file beside it, then renamed over it, so a crash leaves the old or the new file.
+pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
+    fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
+    let temporary = path.with_extension("json.tmp");
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temporary)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    fs::rename(&temporary, path)
 }
 
 #[cfg(test)]
@@ -110,15 +83,15 @@ mod tests {
     fn writes_persist_to_a_user_only_file() {
         let path = scratch_path("persist");
         let mut storage = Storage::open(path.clone()).unwrap();
-        assert_eq!(storage.page_read(COUNTER), Value::Null);
-        assert!(storage.page_write(EPIC_LOGGED_IN, json!(false)).unwrap());
-        assert!(storage.page_write(COUNTER, json!(2)).unwrap());
-        storage.set_claimed_products(vec!["p/some-game".into()]).unwrap();
+        assert_eq!(storage.get("local:counter"), &Value::Null);
+        assert_eq!(storage.set("local:counter", json!(2)).unwrap(), Some(Value::Null));
+        assert_eq!(storage.set("local:counter", json!(2)).unwrap(), None, "nothing changed");
+        storage.set("local:gone", json!(1)).unwrap();
+        assert_eq!(storage.set("local:gone", Value::Null).unwrap(), Some(json!(1)));
 
         let reopened = Storage::open(path.clone()).unwrap();
-        assert_eq!(reopened.page_read(COUNTER), json!(2));
-        assert_eq!(reopened.claimed_products(), vec!["p/some-game".to_string()]);
-        assert_eq!(reopened.values.get(EPIC_LOGGED_IN), Some(&json!(false)));
+        assert_eq!(reopened.get("local:counter"), &json!(2));
+        assert!(!reopened.values.contains_key("local:gone"));
         assert!(!path.with_extension("json.tmp").exists());
         #[cfg(unix)]
         {
@@ -129,21 +102,13 @@ mod tests {
     }
 
     #[test]
-    fn pages_read_and_write_only_listed_keys_and_shapes() {
-        let path = scratch_path("keys");
+    fn a_dry_run_keeps_nothing() {
+        let path = scratch_path("dry");
         let mut storage = Storage::open(path.clone()).unwrap();
-        assert!(!storage.page_write("local:checkoutCaptures", json!([{"html": "<html>"}])).unwrap());
-        assert!(!storage.page_write(EPIC_CLAIMED, json!(["p/forged"])).unwrap());
-        assert!(!storage.page_write(EPIC_LOGGED_IN, json!("yes")).unwrap());
-        assert!(!storage.page_write(COUNTER, json!(-1)).unwrap());
-        assert!(!path.exists(), "a refused write writes nothing");
-
-        storage.set_claimed_products(vec!["p/some-game".into()]).unwrap();
-        storage.page_write(EPIC_LOGGED_IN, json!(true)).unwrap();
-        assert_eq!(storage.page_read(EPIC_CLAIMED), Value::Null);
-        assert_eq!(storage.page_read(EPIC_LOGGED_IN), Value::Null);
-        assert_eq!(storage.page_read("local:checkoutCaptures"), Value::Null);
-        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        storage.keep_nothing();
+        storage.set("local:epicClaimAttempts", json!({})).unwrap();
+        assert_eq!(storage.get("local:epicClaimAttempts"), &json!({}));
+        assert!(!path.exists());
     }
 
     #[test]

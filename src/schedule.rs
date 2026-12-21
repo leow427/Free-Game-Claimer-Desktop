@@ -1,0 +1,115 @@
+//! When the next quiet run is due. Upstream's background sets its alarms as in a browser; they are kept in storage
+//! and read against the wall clock, so a time missed asleep or switched off is due at once. Upstream then decides
+//! whether there is anything to do. Times are Unix milliseconds.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const ALARMS_KEY: &str = "fgcd:alarms";
+const MINUTE_MS: u64 = 60_000;
+/// Between two runs the tray starts by itself, so one that keeps failing is not started over and over.
+const MIN_GAP_MS: u64 = 15 * MINUTE_MS;
+/// No alarm of upstream's that fires once is set further ahead.
+const MAX_AHEAD_MS: u64 = 24 * 60 * MINUTE_MS;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alarm {
+    pub name: String,
+    pub scheduled_time: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub period_in_minutes: Option<f64>,
+}
+
+impl Alarm {
+    fn period_ms(&self) -> Option<u64> {
+        self.period_in_minutes.map(|minutes| (minutes * MINUTE_MS as f64) as u64)
+    }
+
+    pub fn is_due(&self, now: u64) -> bool {
+        let at = self.scheduled_time as u64;
+        // Further ahead than it can have been set: the clock was set back.
+        at <= now || at - now > self.period_ms().unwrap_or(MAX_AHEAD_MS)
+    }
+}
+
+pub fn alarms(stored: &Value) -> Vec<Alarm> {
+    serde_json::from_value(stored.clone()).unwrap_or_default()
+}
+
+/// After the run the due alarms started: one that repeats is set from now, since upstream counts its interval from
+/// that run and an alarm a moment early would be skipped; one that does not is gone.
+pub fn after_run(alarms: Vec<Alarm>, fired: &[Alarm], now: u64) -> Vec<Alarm> {
+    alarms
+        .into_iter()
+        .filter_map(|alarm| {
+            if !fired.contains(&alarm) {
+                return Some(alarm);
+            }
+            let period = alarm.period_ms()?;
+            Some(Alarm { scheduled_time: (now + period) as f64, ..alarm })
+        })
+        .collect()
+}
+
+/// `last_start`: when the tray last started a quiet run.
+pub fn is_run_due(alarms: &[Alarm], last_start: Option<u64>, now: u64) -> bool {
+    let had_a_rest = last_start.is_none_or(|start| now < start || now - start >= MIN_GAP_MS);
+    // No alarms at all: upstream's background has never run, and sets them when it does.
+    had_a_rest && (alarms.is_empty() || alarms.iter().any(|alarm| alarm.is_due(now)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const HOUR: u64 = 60 * MINUTE_MS;
+    const NOW: u64 = 1_800_000_000_000;
+
+    fn alarm(name: &str, at: u64, period_in_minutes: Option<f64>) -> Alarm {
+        Alarm { name: name.into(), scheduled_time: at as f64, period_in_minutes }
+    }
+
+    #[test]
+    fn due_at_its_time_and_after_a_night_asleep() {
+        let alarms = [alarm("checkFreeGames", NOW, Some(360.0))];
+        assert!(!is_run_due(&alarms, None, NOW - 1));
+        assert!(is_run_due(&alarms, None, NOW));
+        assert!(is_run_due(&alarms, None, NOW + 9 * HOUR));
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_stop_the_runs() {
+        assert!(is_run_due(&[alarm("checkFreeGames", NOW + 30 * 24 * HOUR, Some(360.0))], None, NOW));
+        assert!(is_run_due(&[alarm("firstClaim", NOW + 30 * 24 * HOUR, None)], None, NOW));
+        assert!(!is_run_due(&[alarm("firstClaim", NOW + HOUR / 2, None)], None, NOW));
+        assert!(is_run_due(&[], Some(NOW + HOUR), NOW));
+    }
+
+    #[test]
+    fn a_failing_run_is_not_started_over_and_over() {
+        let alarms = [alarm("checkFreeGames", NOW, Some(360.0))];
+        assert!(!is_run_due(&alarms, Some(NOW), NOW + MIN_GAP_MS - 1));
+        assert!(is_run_due(&alarms, Some(NOW), NOW + MIN_GAP_MS));
+        assert!(is_run_due(&[], None, NOW), "never ran");
+    }
+
+    #[test]
+    fn after_a_run_repeating_alarms_are_set_again_and_others_gone() {
+        let daily = alarm("checkFreeGames", NOW, Some(360.0));
+        let first = alarm("firstClaim", NOW, None);
+        // Set again by upstream during the run, so it is not the one that fired.
+        let retry = alarm("retryAfterOffline", NOW + HOUR, None);
+        let left = after_run(vec![daily.clone(), first.clone(), retry.clone()], &[daily, first], NOW + MINUTE_MS);
+        assert_eq!(left, [alarm("checkFreeGames", NOW + MINUTE_MS + 6 * HOUR, Some(360.0)), retry]);
+    }
+
+    #[test]
+    fn stored_alarms_are_read_back_and_anything_else_is_none() {
+        let set = vec![alarm("checkFreeGames", NOW, Some(360.0)), alarm("firstClaim", NOW, None)];
+        assert_eq!(alarms(&serde_json::to_value(&set).unwrap()), set);
+        assert!(alarms(&json!("broken")).is_empty());
+        assert!(alarms(&Value::Null).is_empty());
+    }
+}

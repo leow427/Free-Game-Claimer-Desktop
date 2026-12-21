@@ -3,8 +3,32 @@
   "productName": "Free Game Claimer Desktop",
   "mainBinaryName": "fgcd",
   "identifier": "io.github.leow427.fgcd",
+  "build": {
+    "beforeBuildCommand": "npm run bundle"
+  },
   "app": {
     "windows": [],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "category": "Utility",
+    "copyright": "GPL-3.0",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "14.0"
+    }
   }
 }

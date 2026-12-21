@@ -1,804 +1,1230 @@
-//! `fgcd claim [--dry-run] [URL]`: one claim run in a process of its own, which exits when it is done, since
+//! `fgcd claim`: one run of upstream's background.ts in a process of its own, which exits when it is done, since
 //! WebKit's helper processes only go away when the app quits.
 //!
-//! Every click in the store page is upstream's: its Epic content script, bundled by `npm run bundle`, runs in the
-//! store window as an initialization script. This side does what upstream's background does for a claim tab: it
-//! opens the product page, sends the script `claimGames`, answers its messages and waits for it to close the tab.
+//! background.ts runs in a hidden page of FGCD's own (page/background.ts) and decides everything about the stores.
+//! This side is the browser around it: it answers that page's calls to the extension API, opens the tabs it asks
+//! for as windows, and carries the messages between it and the content scripts in them. Every click in a store page
+//! is upstream's.
 
-use std::collections::HashSet;
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
-use std::path::Path;
-use std::sync::mpsc;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use tauri::utils::config::BackgroundThrottlingPolicy;
-use tauri::{AppHandle, Manager, RunEvent, Url, UserAttentionType, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::http::{Request, Response, header};
+use tauri::{AppHandle, RunEvent, Url, UriSchemeResponder, UserAttentionType, WebviewUrl, WebviewWindow, WindowEvent};
 
-use crate::attempts::{self, Event, Log, Mode, Outcome};
-use crate::bridge::{self, Action, Drained, Incoming, UPSTREAM};
-use crate::storage::Storage;
+use crate::attempts::{self, Event, Log, Mode, Outcome, now_ms};
+use crate::flow::Pending;
+use crate::notify;
+use crate::pages::{self, Entry};
+use crate::schedule::{self, ALARMS_KEY, Alarm};
+use crate::storage::{Storage, write_private};
+use crate::store_window::{self, Handle, PageEvent, SCHEME};
+use crate::upstream::{UPSTREAM, epic_product_key, store_host};
 
-const CLAIM_BUNDLE: &str = include_str!("../dist/epic.js");
-/// Upstream's capture mode: walks the checkout and stops before the order's click.
-const DRY_RUN_BUNDLE: &str = include_str!("../dist/epic-capture.js");
-const CLAIM_WINDOW: &str = "claim";
+const BACKGROUND_WINDOW: &str = "background";
+const BACKGROUND_BUNDLE: &str = include_str!("../dist/background.js");
+const BACKGROUND_PAGE: &str = "<!DOCTYPE html><meta charset=\"utf-8\"><title>FGCD</title><script src=\"/background.js\"></script>";
+/// The page runs its own script and calls Rust, nothing else.
+const BACKGROUND_POLICY: &str = "default-src 'none'; script-src 'self'; connect-src 'self'";
+
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-/// background.ts: TAB_LOAD_TIMEOUT_MS for the page to load, then sendMessageWithRetry's 10 tries 300 ms apart.
-const PAGE_ANSWER_TIMEOUT: Duration = Duration::from_millis(60_000 + 10 * 300);
-/// How long one evaluation in the page may take. An evaluation made while a page loads is dropped by wry.
+/// How long one evaluation in a page may take. One made while a page loads is dropped by wry.
 const EVAL_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_LOGGED_KEY_CHARS: usize = 64;
+const START_TIMEOUT: Duration = Duration::from_secs(60);
+/// A little more than page/handle.ts gives a request, so the page's own answer comes first.
+const CALL_TIMEOUT: Duration = Duration::from_secs(65);
+/// Once the background has nothing left to do, claim tabs it does not wait for (all but Epic's) get this long; a
+/// page shown to the user stays longer.
+const TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const SHOWN_TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// More than any honest run: an Epic tab takes at most 15 minutes and there are a few.
+const RUN_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
+
+pub const LAST_RUN_KEY: &str = "fgcd:lastRun";
+pub const BADGE_KEY: &str = "fgcd:badge";
+/// The upstream version the stored values are from; none before the first run.
+const INSTALLED_KEY: &str = "fgcd:upstreamVersion";
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Trigger {
+    /// By the tray's schedule: no window is shown.
+    Scheduled,
+    /// The user asked for it, so a claim's window is shown.
+    ClaimNow,
+    DryRun,
+}
 
 #[derive(Debug, PartialEq)]
 pub struct ClaimOptions {
-    pub dry_run: bool,
+    pub trigger: Trigger,
     /// The one product to claim ("p/<slug>"); none: every listed free game.
     pub product: Option<String>,
 }
 
 pub fn parse_args(args: &[String]) -> Result<ClaimOptions, String> {
-    let mut options = ClaimOptions { dry_run: false, product: None };
+    let mut options = ClaimOptions { trigger: Trigger::ClaimNow, product: None };
     for arg in args {
-        if arg == "--dry-run" && !options.dry_run {
-            options.dry_run = true;
-        } else if options.product.is_none() && !arg.starts_with('-') {
-            let product = product_key(arg).ok_or_else(|| format!("not an Epic Games Store product page: {arg}"))?;
-            options.product = Some(product);
-        } else {
-            return Err(format!("unexpected argument: {arg}"));
+        match arg.as_str() {
+            "--dry-run" if options.trigger == Trigger::ClaimNow => options.trigger = Trigger::DryRun,
+            "--scheduled" if options.trigger == Trigger::ClaimNow => options.trigger = Trigger::Scheduled,
+            address if options.product.is_none() && !address.starts_with('-') => {
+                let product = epic_product_key(address).ok_or_else(|| format!("not an Epic Games Store product page: {address}"))?;
+                options.product = Some(product);
+            }
+            _ => return Err(format!("unexpected argument: {arg}")),
         }
+    }
+    if options.trigger == Trigger::Scheduled && options.product.is_some() {
+        return Err("--scheduled takes no address".into());
     }
     Ok(options)
 }
 
-/// "p/<slug>" or "bundle/<slug>" for a `https://store.epicgames.com/[<locale>/](p|bundle)/<slug>` address; its
-/// query is dropped. Upstream's `epicProductKey`, held to Epic's store host and to slugs of letters, digits and
-/// hyphens.
-pub fn product_key(address: &str) -> Option<String> {
-    let url = Url::parse(address).ok()?;
-    let is_store = url.scheme() == "https"
-        && url.host_str() == Some("store.epicgames.com")
-        && url.port().is_none()
-        && url.username().is_empty()
-        && url.password().is_none();
-    if !is_store {
-        return None;
+pub fn pending_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("pending.json")
+}
+
+/// Missing or unreadable is empty: it is only a note of what to ask the user, rebuilt by the next runs.
+pub fn read_pending(data_dir: &Path) -> Pending {
+    std::fs::read_to_string(pending_path(data_dir)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+enum HostEvent {
+    /// The background page called Rust.
+    Call(Value, UriSchemeResponder),
+    Page(u64, PageEvent),
+    /// A page's reply to exchange number `.1`.
+    Exchanged(u64, u64, String),
+    /// What `execute` returned for call `n`.
+    Executed(u64, String),
+    WindowGone(String),
+}
+
+pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log: Log, mut storage: Storage) -> ! {
+    if options.trigger == Trigger::DryRun {
+        storage.keep_nothing();
     }
-    let segments: Vec<&str> = url.path_segments()?.collect();
-    let rest = match segments.as_slice() {
-        [locale, rest @ ..] if is_locale(locale) => rest,
-        all => all,
-    };
-    match rest {
-        [kind @ ("p" | "bundle"), slug] | [kind @ ("p" | "bundle"), slug, ""] if is_slug(slug) => Some(format!("{kind}/{slug}")),
-        _ => None,
-    }
-}
-
-/// utils/epicOrderTotal.ts, CHECKOUT_PATH's locale: "en", "en-US", "zh-Hans".
-fn is_locale(segment: &str) -> bool {
-    let (language, region) = segment.split_once('-').unwrap_or((segment, "ab"));
-    language.len() == 2
-        && language.bytes().all(|b| b.is_ascii_lowercase())
-        && (2..=4).contains(&region.len())
-        && region.bytes().all(|b| b.is_ascii_alphabetic())
-}
-
-fn is_slug(slug: &str) -> bool {
-    !slug.is_empty() && slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-}
-
-/// What background.ts opens: the listing's link under EPIC_PRODUCT_BASE, with `withEpicEnglishLocale`'s `lang`.
-fn claim_url(product: &str) -> String {
-    format!("{}/{product}?lang=en-US", UPSTREAM.epic_product_base)
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Game {
-    title: String,
-    product: String,
-}
-
-#[derive(Debug, PartialEq)]
-struct Listing {
-    to_claim: Vec<Game>,
-    recorded_claimed: Vec<String>,
-    not_product_pages: u32,
-}
-
-/// The listing's games as `claimEpicGames` takes them: one per product, none already recorded claimed. The
-/// slug-less fallback (the free-games page) is no product page, so it is left out.
-fn split_listing(games: Vec<(String, String)>, claimed: &[String]) -> Listing {
-    let mut listing = Listing { to_claim: Vec::new(), recorded_claimed: Vec::new(), not_product_pages: 0 };
-    let mut seen = HashSet::new();
-    for (title, link) in games {
-        let Some(product) = product_key(&link) else {
-            listing.not_product_pages += 1;
-            continue;
-        };
-        if !seen.insert(product.clone()) {
-            continue;
-        }
-        if claimed.contains(&product) {
-            listing.recorded_claimed.push(product);
-        } else {
-            let title = if title.is_empty() { product.clone() } else { title };
-            listing.to_claim.push(Game { title, product });
-        }
-    }
-    listing
-}
-
-#[derive(Debug, Clone, PartialEq)]
-enum GameResult {
-    Claimed,
-    AlreadyOwned,
-    /// A dry run reached Epic's free order and stopped before clicking it.
-    StoppedBeforeOrder,
-    NotClaimed(&'static str),
-}
-
-/// Why a claim tab ended, from upstream's last report before `closeTab`.
-fn result_from_report(report: Option<&Action>, dry_run: bool) -> GameResult {
-    let reason = match report {
-        Some(Action::EpicClaimSignedOut) => "signed out of Epic",
-        Some(Action::EpicClaimUnavailable) => "not available in this region or platform",
-        Some(Action::EpicClaimNoProductPage) => "Epic showed no product page",
-        Some(Action::EpicClaimPageError) => "Epic showed its content-unavailable page",
-        Some(Action::EpicClaimNotFree) => "the checkout showed a price, so nothing was ordered",
-        Some(Action::EpicClaimPriced) => "Epic sells it: no free Get",
-        Some(Action::ReportHealth { problem: Some(problem), detail_key }) => match (problem.as_str(), detail_key.as_deref()) {
-            ("captcha", _) => "the captcha was not solved",
-            ("action", _) => "Epic's age gate or security check was not passed",
-            ("unfinished", _) => "the checkout did not finish in time",
-            ("changed", Some("healthEpicOrderUnchecked")) if dry_run => return GameResult::StoppedBeforeOrder,
-            ("changed", Some("healthEpicOrderUnchecked")) => "stopped in the checkout: no free order to click",
-            ("changed", Some("healthEpicGetButtonMissing")) => "no Get button on the page",
-            _ => "upstream reported a problem",
-        },
-        _ => "upstream's script ended it without a report",
-    };
-    GameResult::NotClaimed(reason)
-}
-
-/// The run's last line: what was claimed, what was not and why.
-fn summary_line(dry_run: bool, results: &[(Game, GameResult)]) -> String {
-    let titles = |wanted: &GameResult| {
-        results.iter().filter(|(_, result)| result == wanted).map(|(game, _)| game.title.clone()).collect::<Vec<_>>()
-    };
-    let not_claimed: Vec<String> = results
-        .iter()
-        .filter_map(|(game, result)| match result {
-            GameResult::NotClaimed(reason) => Some(format!("{} ({reason})", game.title)),
-            _ => None,
-        })
-        .collect();
-    let mut parts = Vec::new();
-    for (label, games) in [
-        ("claimed", titles(&GameResult::Claimed)),
-        ("already owned", titles(&GameResult::AlreadyOwned)),
-        ("stopped before ordering", titles(&GameResult::StoppedBeforeOrder)),
-        ("not claimed", not_claimed),
-    ] {
-        if !games.is_empty() {
-            parts.push(format!("{label}: {}", games.join(", ")));
-        }
-    }
-    if parts.is_empty() {
-        parts.push("nothing to claim".into());
-    }
-    let prefix = if dry_run { "fgcd claim --dry-run (nothing ordered)" } else { "fgcd claim" };
-    format!("{prefix}: {}", parts.join("; "))
-}
-
-pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path) -> ! {
-    let log_path = data_dir.join("attempts.jsonl");
-    let log = Log::open(&log_path).unwrap_or_else(|error| fail(&format!("cannot open {}: {error}", log_path.display())));
-    let storage_path = data_dir.join("storage.json");
-    let storage = Storage::open(storage_path.clone())
-        .unwrap_or_else(|error| fail(&format!("cannot read {}: {error}", storage_path.display())));
-    let start_url = match &options.product {
-        Some(product) => claim_url(product),
-        None => UPSTREAM.epic_free_games_url.clone(),
-    };
-    let start_url: Url = start_url.parse().expect("upstream's store addresses are valid");
-    let handle_name = format!("_{}", random_hex());
-    let secret = format!("{}{}", random_hex(), random_hex());
-    let page_script = page_script(if options.dry_run { DRY_RUN_BUNDLE } else { CLAIM_BUNDLE }, &handle_name, &secret);
-    let mut run = ClaimRun {
-        log,
-        storage,
-        dry_run: options.dry_run,
-        target: options.product.clone(),
-        opened: options.product,
-        handle_name,
-        secret,
-    };
-
-    let builder = tauri::Builder::default();
+    let (events, received) = mpsc::channel();
+    let calls = events.clone();
+    let builder = tauri::Builder::default().register_asynchronous_uri_scheme_protocol(SCHEME, move |context, request, responder| {
+        answer_own_page(context.webview_label(), &request, responder, &calls);
+    });
     // Not raised over the app the user is in.
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(false);
+    let data_dir = data_dir.to_path_buf();
+    let window_events = events.clone();
     let app = builder
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            // The default, persistent data store: the one the tray app's store window signs in to.
-            WebviewWindowBuilder::new(app, CLAIM_WINDOW, WebviewUrl::External(start_url))
-                .title("Free Game Claimer Desktop: claiming on Epic Games Store")
-                .inner_size(1200.0, 850.0)
-                .focused(false)
-                .background_throttling(BackgroundThrottlingPolicy::Disabled)
-                .initialization_script(page_script)
+            let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("FGCD's own address is valid");
+            let background = store_window::builder(app.handle(), BACKGROUND_WINDOW, WebviewUrl::CustomProtocol(address))
+                .visible(false)
                 .build()?;
+            let pending = read_pending(&data_dir);
+            let host = Host::new(app.handle().clone(), background, options, data_dir, log, storage, pending, events);
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run.run(&handle))).unwrap_or(1);
+                let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| host.run(&received))).unwrap_or(1);
                 handle.exit(code);
+            });
+            // The run's own limit needs its thread to be alive and the app to answer it.
+            std::thread::spawn(|| {
+                std::thread::sleep(RUN_TIMEOUT + Duration::from_secs(5 * 60));
+                eprintln!("fgcd: the run did not end by itself");
+                std::process::exit(1);
             });
             Ok(())
         })
         .build(context)
         .expect("the app starts");
-    // Closing the window ends the run from the claim thread, which still logs and prints its summary.
-    let code = app.run_return(|_, event| {
-        if let RunEvent::ExitRequested { api, code: None, .. } = event {
-            api.prevent_exit();
+    let code = app.run_return(move |_, event| match event {
+        RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } => {
+            let _ = window_events.send(HostEvent::WindowGone(label));
         }
+        // A run between two claims may have no store window open.
+        RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+        _ => {}
     });
     std::process::exit(code)
 }
 
-fn fail(message: &str) -> ! {
-    eprintln!("fgcd: {message}");
-    std::process::exit(1)
+/// FGCD's own pages and calls, for the background's window alone: a store page that asks gets nothing.
+fn answer_own_page(label: &str, request: &Request<Vec<u8>>, responder: UriSchemeResponder, calls: &Sender<HostEvent>) {
+    let respond = |status: u16, content_type: &str, body: &str| {
+        Response::builder()
+            .status(status)
+            .header(header::CONTENT_TYPE, content_type)
+            .header(header::CONTENT_SECURITY_POLICY, BACKGROUND_POLICY)
+            .body(body.as_bytes().to_vec())
+            .expect("the response is valid")
+    };
+    if label != BACKGROUND_WINDOW {
+        return responder.respond(respond(403, "text/plain", ""));
+    }
+    match request.uri().path() {
+        "/" => responder.respond(respond(200, "text/html", BACKGROUND_PAGE)),
+        "/background.js" => responder.respond(respond(200, "text/javascript", BACKGROUND_BUNDLE)),
+        "/call" => match serde_json::from_slice(request.body()) {
+            Ok(call) => {
+                let _ = calls.send(HostEvent::Call(call, responder));
+            }
+            Err(_) => responder.respond(respond(400, "text/plain", "")),
+        },
+        _ => responder.respond(respond(404, "text/plain", "")),
+    }
 }
 
-/// The bundle wrapped with the handle's name and secret it expects (page/bridge.ts).
-fn page_script(bundle: &str, handle_name: &str, secret: &str) -> String {
-    let quoted = |text: &str| serde_json::to_string(text).expect("strings serialize");
-    format!(
-        "(() => {{\nconst __fgcdHandleName = {};\nconst __fgcdSecret = {};\n{bundle}\n}})();\n",
-        quoted(handle_name),
-        quoted(secret)
-    )
+fn respond(responder: UriSchemeResponder, result: Result<Value, String>) {
+    let body = match result {
+        Ok(value) => json!({ "value": value }),
+        Err(error) => json!({ "error": error }),
+    };
+    let response = Response::builder().header(header::CONTENT_TYPE, "application/json").body(body.to_string().into_bytes());
+    responder.respond(response.expect("the response is valid"));
 }
 
-/// 64 bits from the standard library's randomly keyed hasher; enough for a name and secret the page cannot guess.
-fn random_u64() -> u64 {
-    RandomState::new().build_hasher().finish()
-}
-
-fn random_hex() -> String {
-    format!("{:016x}", random_u64())
-}
-
-/// A page-controlled storage key, logged only when it is short and plain.
-fn loggable_key(key: &str) -> String {
-    let is_plain = key.len() <= MAX_LOGGED_KEY_CHARS && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b':');
-    if is_plain { key.into() } else { "(an unusual key)".into() }
-}
-
-#[derive(Default)]
-struct GameState {
-    page_seen: bool,
-    is_claim_sent: bool,
-    checkout: Option<AutoCheckout>,
-    is_confirmed: bool,
-    is_recorded_claimed: bool,
-    is_signed_out: bool,
-    is_closed: bool,
-    /// The last report of something going wrong.
-    problem: Option<Action>,
-}
-
-struct AutoCheckout {
-    at: String,
+/// A claim tab's attempt, for the log and the run's summary.
+struct Claim {
+    store: String,
+    title: String,
+    /// Epic's product, "p/<slug>".
+    key: Option<String>,
+    ends_at: Option<u64>,
+    path: String,
+    started_at: Option<String>,
     captcha: bool,
     captcha_passed: bool,
+    is_confirmed: bool,
+    is_owned: bool,
+    needs_user: bool,
+    report: Option<&'static str>,
 }
 
-enum Ending {
-    Closed,
-    TimedOut,
-    NoAnswer,
-    WindowClosed,
+struct Tab {
+    window: WebviewWindow,
+    url: Url,
+    is_loaded: bool,
+    is_shown: bool,
+    /// The host it makes the background's requests to; such a tab is no tab to upstream.
+    fetches_for: Option<String>,
+    /// An `exchange` is out since then, with these items.
+    asked_at: Option<Instant>,
+    /// The number of the last exchange, so a reply that comes after its timeout is not taken for the next one's.
+    asked: u64,
+    /// The last exchange ended then; the next waits `POLL_INTERVAL`.
+    exchanged_at: Option<Instant>,
+    sent: Vec<Value>,
+    queue: Vec<Value>,
+    acks: Vec<(String, u64)>,
+    seen: HashSet<(String, u64)>,
+    claim: Option<Claim>,
 }
 
-struct GameEnd {
-    result: GameResult,
-    started_checkout: bool,
-    stop: Option<&'static str>,
+/// A call of the background's that a page has yet to answer.
+struct OpenCall {
+    tab: u64,
+    responder: UriSchemeResponder,
+    deadline: Instant,
 }
 
-struct ClaimRun {
+struct Host {
+    app: AppHandle,
+    background: WebviewWindow,
+    trigger: Trigger,
+    product: Option<String>,
+    data_dir: PathBuf,
     log: Log,
     storage: Storage,
-    dry_run: bool,
-    target: Option<String>,
-    /// The product whose page the window was last sent to; none: the free-games page.
-    opened: Option<String>,
-    handle_name: String,
-    secret: String,
+    pending: Pending,
+    events: Sender<HostEvent>,
+    handle: Handle,
+    tabs: HashMap<u64, Tab>,
+    open_calls: HashMap<u64, OpenCall>,
+    /// Messages handed to the background: the tab and entry each answer goes to.
+    open_messages: HashMap<u64, (u64, String, u64)>,
+    registered: Vec<Value>,
+    fired: Vec<Alarm>,
+    last_number: u64,
+    is_started: bool,
+    /// Messages and storage changes.
+    sent_to_background: u64,
+    idle_since: Option<Instant>,
+    /// Claim tabs that ended: title and how.
+    results: Vec<(String, &'static str)>,
+    failure: Option<String>,
 }
 
-impl ClaimRun {
-    fn run(&mut self, app: &AppHandle) -> i32 {
-        self.log.record(&Event::ClaimRunStarted { dry_run: self.dry_run, product: self.target.clone() });
-        let games = match &self.target {
-            Some(product) => vec![Game { title: product.clone(), product: product.clone() }],
-            None => match self.list(app) {
-                Ok(games) => games,
-                Err(reason) => return self.finish(format!("fgcd claim: no claim made: {reason}"), 1),
-            },
-        };
-
-        let mut results: Vec<(Game, GameResult)> = Vec::new();
-        let mut stop = None;
-        let mut started_checkout = false;
-        for (index, game) in games.into_iter().enumerate() {
-            if let Some(reason) = stop {
-                results.push((game, GameResult::NotClaimed(reason)));
-                continue;
-            }
-            if index > 0 {
-                std::thread::sleep(pause_before_next(started_checkout));
-            }
-            let end = self.claim_game(app, &game);
-            started_checkout = end.started_checkout;
-            stop = end.stop;
-            results.push((game, end.result));
+impl Host {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        app: AppHandle,
+        background: WebviewWindow,
+        options: ClaimOptions,
+        data_dir: PathBuf,
+        log: Log,
+        storage: Storage,
+        pending: Pending,
+        events: Sender<HostEvent>,
+    ) -> Host {
+        Host {
+            app,
+            background,
+            trigger: options.trigger,
+            product: options.product,
+            data_dir,
+            log,
+            storage,
+            pending,
+            events,
+            handle: Handle::new(),
+            tabs: HashMap::new(),
+            open_calls: HashMap::new(),
+            open_messages: HashMap::new(),
+            registered: Vec::new(),
+            fired: Vec::new(),
+            last_number: 0,
+            is_started: false,
+            sent_to_background: 0,
+            idle_since: None,
+            results: Vec::new(),
+            failure: None,
         }
-        let failed = stop.is_some() || results.iter().any(|(_, result)| matches!(result, GameResult::NotClaimed(_)));
-        self.finish(summary_line(self.dry_run, &results), i32::from(failed))
     }
 
-    fn finish(&mut self, summary: String, code: i32) -> i32 {
-        self.log.record(&Event::ClaimRunEnded { summary: summary.clone() });
-        println!("{summary}");
-        code
-    }
+    fn run(mut self, received: &Receiver<HostEvent>) -> i32 {
+        let trigger = match self.trigger {
+            Trigger::Scheduled => "scheduled",
+            Trigger::ClaimNow => "claim now",
+            Trigger::DryRun => "dry run",
+        };
+        self.log.record(&Event::ClaimRunStarted { trigger, product: self.product.clone() });
+        for title in self.pending.expire(now_ms()) {
+            self.log.record(&Event::GiveawayMissed { title });
+        }
+        self.save_pending();
 
-    /// background.ts's getEpicGamesList, run in the store window (page/listing.ts).
-    fn list(&mut self, app: &AppHandle) -> Result<Vec<Game>, &'static str> {
         let started = Instant::now();
-        let mut is_requested = false;
-        let mut is_page_seen = false;
         loop {
-            if started.elapsed() >= PAGE_ANSWER_TIMEOUT {
-                self.log.record(&Event::ListingFailed { reason: "no answer from the store page".into() });
-                return Err("the store page never answered");
-            }
-            let window = app.get_webview_window(CLAIM_WINDOW).ok_or("the window was closed")?;
-            if let Some(drained) = self.drain(&window) {
-                if !is_page_seen {
-                    is_page_seen = true;
-                    self.log.record(&Event::PageScript { product: drained.product.clone() });
-                }
-                let mut answers = Vec::new();
-                let mut listing = None;
-                for raw in &drained.messages {
-                    match self.triage(raw, &mut answers) {
-                        Some(Incoming::Listing { games }) => listing = Some(Ok(games)),
-                        Some(Incoming::ListingFailed) => listing = Some(Err("Epic's free-games API could not be read")),
-                        // The free-games page's script claims nothing unless asked; whatever it sends is logged.
-                        Some(Incoming::Message { id, action }) => {
-                            self.record_report(None, &action);
-                            answers.push((id, Value::Null));
-                        }
-                        _ => {}
+            match received.recv_timeout(POLL_INTERVAL) {
+                Ok(event) => {
+                    self.handle_event(event);
+                    while let Ok(event) = received.try_recv() {
+                        self.handle_event(event);
                     }
                 }
-                let reply = self.deliver(&window, &answers, None, !is_requested);
-                is_requested |= reply.is_some();
-                match listing {
-                    Some(Ok(games)) => return Ok(self.take_listing(games)),
-                    Some(Err(reason)) => {
-                        self.log.record(&Event::ListingFailed { reason: reason.into() });
-                        return Err(reason);
-                    }
-                    None => {}
-                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
             }
-            std::thread::sleep(POLL_INTERVAL);
+            self.expire_calls();
+            self.exchange_with_pages();
+            if !self.is_started && started.elapsed() >= START_TIMEOUT {
+                self.failure = Some("upstream's background did not start".into());
+            }
+            if started.elapsed() >= RUN_TIMEOUT {
+                self.failure = Some("the run's time limit was reached".into());
+            }
+            if self.failure.is_some() || self.is_over() {
+                break;
+            }
         }
+        self.finish()
     }
 
-    fn take_listing(&mut self, games: Vec<(String, String)>) -> Vec<Game> {
-        let listing = split_listing(games, &self.storage.claimed_products());
-        // Pruned to what is still listed, as claimEpicGames does, so the record cannot grow for ever.
-        if let Err(error) = self.storage.set_claimed_products(listing.recorded_claimed.clone()) {
-            eprintln!("fgcd: could not save the claimed products: {error}");
-        }
-        self.log.record(&Event::Listed {
-            to_claim: listing.to_claim.iter().map(|game| game.product.clone()).collect(),
-            recorded_claimed: listing.recorded_claimed,
-            not_product_pages: listing.not_product_pages,
-        });
-        listing.to_claim
-    }
-
-    /// One claim tab, as background.ts runs it: open the page, send `claimGames` once the script listens, answer
-    /// what it sends until it asks to close the tab or upstream's maximum wait is over.
-    fn claim_game(&mut self, app: &AppHandle, game: &Game) -> GameEnd {
-        let started = Instant::now();
-        let mut state = GameState::default();
-        let ending = loop {
-            if started.elapsed() >= Duration::from_millis(UPSTREAM.tab_max_wait_ms) {
-                break Ending::TimedOut;
-            }
-            let Some(window) = app.get_webview_window(CLAIM_WINDOW) else {
-                break Ending::WindowClosed;
-            };
-            if self.opened.as_deref() != Some(&game.product) {
-                let url = claim_url(&game.product).parse().expect("product addresses are valid");
-                if window.navigate(url).is_err() {
-                    break Ending::WindowClosed;
-                }
-                self.opened = Some(game.product.clone());
-            }
-            if let Some(drained) = self.drain(&window) {
-                let is_this_page = drained.product.as_deref() == Some(game.product.as_str());
-                if is_this_page && !state.page_seen {
-                    state.page_seen = true;
-                    self.log.record(&Event::PageScript { product: Some(game.product.clone()) });
-                }
-                let mut answers = Vec::new();
-                for raw in &drained.messages {
-                    if let Some(Incoming::Message { id, action }) = self.triage(raw, &mut answers) {
-                        let answer = self.act(&window, game, &mut state, action);
-                        answers.push((id, answer));
-                    }
-                }
-                let claim = (!state.is_claim_sent && drained.ready && is_this_page).then_some(game.product.as_str());
-                let reply = self.deliver(&window, &answers, claim, false);
-                if claim.is_some() && reply.as_deref() == Some("claim sent") {
-                    state.is_claim_sent = true;
-                    self.log.record(&Event::ClaimSent { product: game.product.clone() });
-                }
-                if state.is_closed {
-                    break Ending::Closed;
-                }
-            }
-            if !state.is_claim_sent && started.elapsed() >= PAGE_ANSWER_TIMEOUT {
-                break Ending::NoAnswer;
-            }
-            std::thread::sleep(POLL_INTERVAL);
+    fn is_over(&mut self) -> bool {
+        let Some(idle_since) = self.idle_since else {
+            return false;
         };
-        self.end_game(game, state, ending)
-    }
-
-    /// What upstream's background does with each message, cut down to logging, the claimed record and the window.
-    fn act(&mut self, window: &WebviewWindow, game: &Game, state: &mut GameState, action: Action) -> Value {
-        self.record_report(Some(&game.product), &action);
-        let mut answer = Value::Null;
-        match &action {
-            Action::ReportHealth { problem: Some(problem), .. } => {
-                if let Some(checkout) = &mut state.checkout {
-                    if problem == "captcha" {
-                        checkout.captcha = true;
-                        checkout.captcha_passed = false;
-                    } else if checkout.captcha {
-                        checkout.captcha_passed = true;
-                    }
-                }
-                state.problem = Some(action.clone());
-            }
-            Action::ReportHealth { problem: None, .. } => {}
-            Action::ClaimConfirmed => {
-                state.is_confirmed = true;
-                if let Some(checkout) = &mut state.checkout {
-                    checkout.captcha_passed |= checkout.captcha;
-                }
-                // The background counted it, so the script does not count it again.
-                answer = json!(true);
-            }
-            // shortcut: the page's own scripts could send this too and keep a listed game from being opened again
-            // until it leaves the listing. Upstream's background trusts it the same way.
-            Action::EpicClaimed => {
-                state.is_recorded_claimed = true;
-                let mut claimed = self.storage.claimed_products();
-                if !claimed.contains(&game.product) {
-                    claimed.push(game.product.clone());
-                    if let Err(error) = self.storage.set_claimed_products(claimed) {
-                        eprintln!("fgcd: could not save the claimed products: {error}");
-                    }
-                }
-            }
-            Action::EpicCheckoutStarted => {
-                if state.checkout.is_none() {
-                    state.checkout = Some(AutoCheckout { at: attempts::format_utc(attempts::now_ms()), captcha: false, captcha_passed: false });
-                    self.log.record(&Event::CheckoutStarted { mode: Mode::Auto, dry_run: self.dry_run, path: game.product.clone() });
-                }
-            }
-            Action::EpicClaimSignedOut => {
-                state.is_signed_out = true;
-                state.problem = Some(action.clone());
-            }
-            Action::EpicClaimUnavailable
-            | Action::EpicClaimNoProductPage
-            | Action::EpicClaimPageError
-            | Action::EpicClaimNotFree
-            | Action::EpicClaimPriced => state.problem = Some(action.clone()),
-            // Shown, not raised over what the user is doing; upstream flags the window the same way.
-            Action::BringTabToFront | Action::ShowStalledCheckout => {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.request_user_attention(Some(UserAttentionType::Informational));
-                self.log.record(&Event::WindowShown { action: action.name().into() });
-                if action == Action::ShowStalledCheckout {
-                    answer = json!("shown");
-                }
-            }
-            Action::CloseTab => state.is_closed = true,
+        // `fgcd claim <address>`: the list is read, so upstream can be asked for that one game.
+        if let Some(product) = self.product.take() {
+            return !self.claim_listed(&product);
         }
-        answer
+        let shown = self.tabs.values().any(|tab| tab.is_shown);
+        let has_tabs = self.tabs.values().any(|tab| tab.fetches_for.is_none());
+        let limit = if shown { SHOWN_TAB_LEFT_TIMEOUT } else { TAB_LEFT_TIMEOUT };
+        !has_tabs || idle_since.elapsed() >= limit
     }
 
-    fn end_game(&mut self, game: &Game, state: GameState, ending: Ending) -> GameEnd {
-        let result = if state.is_confirmed {
-            GameResult::Claimed
-        } else if state.is_recorded_claimed {
-            GameResult::AlreadyOwned
+    fn claim_listed(&mut self, product: &str) -> bool {
+        let games = self.storage.get("local:epicGames").as_array().cloned().unwrap_or_default();
+        let link = games.iter().filter_map(|game| game["link"].as_str()).find(|link| epic_product_key(link).as_deref() == Some(product));
+        let Some(link) = link else {
+            self.failure = Some(format!("{product} is not in Epic's list of free games"));
+            return false;
+        };
+        let data = json!({ "platform": attempts::EPIC, "link": link });
+        self.send_to_background(&json!({ "target": "background", "action": "claimListedGame", "data": data }), &json!({}), None);
+        true
+    }
+
+    fn finish(mut self) -> i32 {
+        let open: Vec<u64> = self.tabs.keys().copied().collect();
+        open.into_iter().for_each(|id| self.close_tab(id));
+        let alarms = schedule::after_run(schedule::alarms(self.storage.get(ALARMS_KEY)), &self.fired, now_ms());
+        self.store(ALARMS_KEY, json!(alarms));
+        let summary = match &self.failure {
+            Some(failure) => format!("{}; {failure}", summarize(&self.results)),
+            None => summarize(&self.results),
+        };
+        self.store(LAST_RUN_KEY, json!({ "at": now_ms(), "summary": summary }));
+        self.log.record(&Event::ClaimRunEnded { summary: summary.clone() });
+        let mode = if self.trigger == Trigger::DryRun { " --dry-run (nothing ordered)" } else { "" };
+        println!("fgcd claim{mode}: {summary}");
+        i32::from(self.failure.is_some())
+    }
+
+    fn handle_event(&mut self, event: HostEvent) {
+        match event {
+            HostEvent::Call(call, responder) => self.handle_call(&call, responder),
+            HostEvent::Page(id, event) => self.handle_page_event(id, event),
+            HostEvent::Exchanged(id, number, raw) => self.handle_reply(id, number, &raw),
+            HostEvent::Executed(n, raw) => self.handle_executed(n, &raw),
+            HostEvent::WindowGone(label) => {
+                if label == BACKGROUND_WINDOW {
+                    self.failure.get_or_insert("upstream's background page is gone".into());
+                }
+                // Closed by the user, or a moment ago by `close_tab`, which then finds nothing.
+                if let Some(id) = label.strip_prefix("tab-").and_then(|id| id.parse().ok()) {
+                    self.close_tab(id);
+                }
+            }
+        }
+    }
+
+    // The background's calls (page/background-browser.ts, page/host.ts)
+
+    fn handle_call(&mut self, call: &Value, responder: UriSchemeResponder) {
+        match call["op"].as_str() {
+            Some("fetch") => self.start_fetch(call, responder),
+            Some("execute") => self.start_execute(call, responder),
+            Some("tabMessage") => self.start_message(call, responder),
+            _ => {
+                let result = self.answer_call(call);
+                respond(responder, result);
+            }
+        }
+    }
+
+    fn answer_call(&mut self, call: &Value) -> Result<Value, String> {
+        let text = |name: &str| call[name].as_str().ok_or(format!("no {name}"));
+        match text("op")? {
+            "start" => Ok(self.start()),
+            "idle" => {
+                // Said before it got the last thing it was sent: it will say so again.
+                if call["received"].as_u64() == Some(self.sent_to_background) {
+                    self.idle_since = Some(Instant::now());
+                }
+                Ok(Value::Null)
+            }
+            "failed" => {
+                self.failure = Some(format!("upstream's background failed: {}", text("reason")?));
+                Ok(Value::Null)
+            }
+            "reply" => {
+                self.reply_to_page(call);
+                Ok(Value::Null)
+            }
+            // `fgcd claim <address>`: the run before it only lists.
+            "storageGet" if call["key"] == "local:listOnly" && self.product.is_some() => Ok(json!(true)),
+            "storageGet" => Ok(self.storage.get(extension_key(text("key")?)?).clone()),
+            "storageSet" => self.store_for_page(extension_key(text("key")?)?, call["value"].clone()),
+            "badge" => {
+                self.store(BADGE_KEY, json!(text("text")?));
+                Ok(Value::Null)
+            }
+            "notify" => {
+                notify::show(text("title")?, text("message")?);
+                Ok(Value::Null)
+            }
+            "hasPermission" => Ok(json!(is_permitted(call))),
+            "alarmCreate" => {
+                let alarm: Alarm = serde_json::from_value(call["alarm"].clone()).map_err(|error| error.to_string())?;
+                let mut alarms = self.alarms_without(&alarm.name);
+                alarms.push(alarm);
+                self.store(ALARMS_KEY, json!(alarms));
+                Ok(Value::Null)
+            }
+            "alarmGet" => {
+                let name = text("name")?;
+                Ok(json!(schedule::alarms(self.storage.get(ALARMS_KEY)).into_iter().find(|alarm| alarm.name == name)))
+            }
+            "alarmClear" => {
+                let alarms = self.alarms_without(text("name")?);
+                self.store(ALARMS_KEY, json!(alarms));
+                Ok(json!(true))
+            }
+            "registeredScripts" => Ok(json!(self.registered)),
+            "registerScripts" => {
+                for script in call["scripts"].as_array().into_iter().flatten() {
+                    if !UPSTREAM.scripts.iter().any(|known| script["id"] == known.id.as_str()) {
+                        return Err("unknown content script".into());
+                    }
+                    self.registered.push(script.clone());
+                }
+                Ok(Value::Null)
+            }
+            "unregisterScripts" => {
+                let ids = call["ids"].as_array().cloned().unwrap_or_default();
+                self.registered.retain(|script| !ids.contains(&script["id"]));
+                Ok(Value::Null)
+            }
+            "tabCreate" => self.create_tab(text("url")?),
+            "tabGet" => self.describe_tab(call),
+            "tabQuery" => Ok(self.query_tabs(call)),
+            "tabUpdate" => {
+                if call["active"] == true {
+                    self.show_tab(tab_id(call));
+                }
+                self.describe_tab(call)
+            }
+            "tabRemove" => {
+                self.describe_tab(call)?;
+                self.close_tab(tab_id(call));
+                Ok(Value::Null)
+            }
+            // Upstream asks whether the user is in the browser before it selects a tab in a quiet run. FGCD shows
+            // none there, so the answer is yes, which is also upstream's when it cannot tell.
+            "lastFocusedWindow" => Ok(json!({ "focused": true })),
+            "windowUpdate" => {
+                let tab = self.tabs.get(&call["windowId"].as_u64().unwrap_or(0)).filter(|tab| tab.is_shown);
+                if let Some(tab) = tab.filter(|_| call["drawAttention"] == true) {
+                    let _ = tab.window.request_user_attention(Some(UserAttentionType::Informational));
+                }
+                Ok(Value::Null)
+            }
+            op => Err(format!("unknown call {op}")),
+        }
+    }
+
+    fn start(&mut self) -> Value {
+        self.is_started = true;
+        // Upstream's default is once a day, on a new date. Its own rule that a game is tried again only a day later
+        // (three hours when it ends soon) then often skips the next day's run, so FGCD looks more often.
+        if self.storage.get("local:claimFrequency").is_null() {
+            self.store("local:claimFrequency", json!(UPSTREAM.claim_frequency));
+        }
+        let installed = match self.storage.get(INSTALLED_KEY).as_str() {
+            Some(version) if version == UPSTREAM.version => None,
+            Some(version) => Some(json!({ "reason": "update", "previousVersion": version })),
+            None => Some(json!({ "reason": "install" })),
+        };
+        self.store(INSTALLED_KEY, json!(UPSTREAM.version));
+
+        let is_scheduled = self.trigger == Trigger::Scheduled;
+        if is_scheduled {
+            let now = now_ms();
+            self.fired = schedule::alarms(self.storage.get(ALARMS_KEY)).into_iter().filter(|alarm| alarm.is_due(now)).collect();
+        }
+        // A dry run is Epic's alone: no other store's script has a mode that stops before the claim.
+        let action = match (self.trigger, &self.product) {
+            (Trigger::Scheduled, _) => None,
+            (Trigger::ClaimNow, None) => Some("claim"),
+            (Trigger::DryRun, _) | (_, Some(_)) => Some("retryEpicClaim"),
+        };
+        let message = action.map(|action| json!({ "target": "background", "action": action }));
+        json!({ "installed": installed, "message": message, "alarms": self.fired, "startup": is_scheduled })
+    }
+
+    fn alarms_without(&self, name: &str) -> Vec<Alarm> {
+        schedule::alarms(self.storage.get(ALARMS_KEY)).into_iter().filter(|alarm| alarm.name != name).collect()
+    }
+
+    /// A value the background or a page wrote, announced to the background as a browser does.
+    fn store_for_page(&mut self, key: &str, value: Value) -> Result<Value, String> {
+        let old = self.storage.set(key, value.clone()).map_err(|error| error.to_string())?;
+        if let (Some(old), Some(name)) = (old, key.strip_prefix("local:")) {
+            let changes = json!({ name: { "oldValue": old, "newValue": value } });
+            self.eval_in_background(&format!("__fgcd.storageChanged({changes})"));
+        }
+        Ok(Value::Null)
+    }
+
+    /// FGCD's own values.
+    fn store(&mut self, key: &str, value: Value) {
+        if let Err(error) = self.storage.set(key, value) {
+            eprintln!("fgcd: could not save {key}: {error}");
+        }
+    }
+
+    fn save_pending(&self) {
+        if self.trigger == Trigger::DryRun {
+            return;
+        }
+        let text = serde_json::to_string_pretty(&self.pending).expect("the record serializes");
+        if let Err(error) = write_private(&pending_path(&self.data_dir), &text) {
+            eprintln!("fgcd: could not save the pending games: {error}");
+        }
+    }
+
+    fn eval_in_background(&mut self, script: &str) {
+        self.idle_since = None;
+        self.sent_to_background += 1;
+        let _ = self.background.eval(script);
+    }
+
+    /// `answer_to`: the tab, page and entry that wait for the answer.
+    fn send_to_background(&mut self, message: &Value, sender: &Value, answer_to: Option<(u64, String, u64)>) {
+        let key = self.next_number();
+        if let Some(answer_to) = answer_to {
+            self.open_messages.insert(key, answer_to);
+        }
+        self.eval_in_background(&format!("__fgcd.receive({})", json!({ "key": key, "message": message, "sender": sender })));
+    }
+
+    fn reply_to_page(&mut self, call: &Value) {
+        let Some((tab, page, id)) = call["key"].as_u64().and_then(|key| self.open_messages.remove(&key)) else {
+            return;
+        };
+        let answer = match call["error"].as_str() {
+            Some(error) => json!({ "page": page, "id": id, "error": error }),
+            None => json!({ "page": page, "id": id, "value": call["value"] }),
+        };
+        self.answer_entry(tab, answer);
+    }
+
+    fn answer_entry(&mut self, tab: u64, answer: Value) {
+        if let Some(tab) = self.tabs.get_mut(&tab) {
+            tab.queue.push(json!({ "kind": "answer", "answer": answer }));
+        }
+    }
+
+    fn next_number(&mut self) -> u64 {
+        self.last_number += 1;
+        self.last_number
+    }
+
+    // Tabs
+
+    fn create_tab(&mut self, address: &str) -> Result<Value, String> {
+        // Upstream also opens its own website, after an install.
+        let host = store_host(address).ok_or("FGCD opens only the stores' pages")?;
+        let key = epic_product_key(address);
+        if let Some(key) = key.as_ref().filter(|_| self.trigger == Trigger::Scheduled)
+            && !self.pending.may_try_quietly(key, now_ms())
+        {
+            self.log.record(&Event::LeftForUser { product: key.clone() });
+            return Err("left for the user".into());
+        }
+        // Only Epic's checkout may need the user, and it is slowed while hidden.
+        let is_shown = self.trigger != Trigger::Scheduled && key.is_some();
+        let scripts: Vec<Value> = UPSTREAM
+            .scripts
+            .iter()
+            .filter(|script| !script.is_runtime || self.registered.iter().any(|registered| registered["id"] == script.id.as_str()))
+            .map(|script| script.registration())
+            .collect();
+        let id = self.open_window(address, &format!("Free Game Claimer Desktop: {host}"), is_shown, &scripts, None)?;
+        self.describe_tab(&json!({ "tabId": id }))
+    }
+
+    fn open_window(
+        &mut self,
+        address: &str,
+        title: &str,
+        is_shown: bool,
+        scripts: &[Value],
+        fetches_for: Option<String>,
+    ) -> Result<u64, String> {
+        let url = Url::parse(address).map_err(|error| error.to_string())?;
+        let id = self.next_number();
+        let events = self.events.clone();
+        let on_event = move |event| {
+            let _ = events.send(HostEvent::Page(id, event));
+        };
+        let options = store_window::Options {
+            label: &format!("tab-{id}"),
+            title,
+            url: url.clone(),
+            is_visible: is_shown,
+            is_dry_run: self.trigger == Trigger::DryRun,
+            handle: &self.handle,
+            scripts,
+        };
+        let window = store_window::open(&self.app, options, |_| false, on_event).map_err(|error| error.to_string())?;
+        let tab = Tab {
+            window,
+            url,
+            is_loaded: false,
+            is_shown,
+            fetches_for,
+            asked_at: None,
+            asked: 0,
+            exchanged_at: None,
+            sent: Vec::new(),
+            queue: Vec::new(),
+            acks: Vec::new(),
+            seen: HashSet::new(),
+            claim: None,
+        };
+        self.tabs.insert(id, tab);
+        Ok(id)
+    }
+
+    fn describe_tab(&self, call: &Value) -> Result<Value, String> {
+        let id = tab_id(call);
+        let tab = self.tabs.get(&id).filter(|tab| tab.fetches_for.is_none()).ok_or("No tab with that id")?;
+        Ok(describe(id, tab))
+    }
+
+    /// Each tab is a window of its own, with the same id.
+    fn query_tabs(&self, query: &Value) -> Value {
+        let url_start = query["url"].as_str().map(|pattern| pattern.trim_end_matches('*'));
+        let found: Vec<Value> = self
+            .tabs
+            .iter()
+            .filter(|(id, tab)| {
+                tab.fetches_for.is_none()
+                    && url_start.is_none_or(|start| tab.url.as_str().starts_with(start))
+                    && query["windowId"].as_u64().is_none_or(|window| window == **id)
+                    && query["active"].as_bool().is_none_or(|active| active == tab.is_shown)
+            })
+            .map(|(id, tab)| describe(*id, tab))
+            .collect();
+        json!(found)
+    }
+
+    /// Shown, not raised over what the user is doing. Never in a scheduled run.
+    fn show_tab(&mut self, id: u64) {
+        if self.trigger == Trigger::Scheduled {
+            return;
+        }
+        if let Some(tab) = self.tabs.get_mut(&id) {
+            tab.is_shown = true;
+            let _ = tab.window.unminimize();
+            let _ = tab.window.show();
+            let store = tab.claim.as_ref().map_or(String::new(), |claim| claim.store.clone());
+            self.log.record(&Event::WindowShown { store });
+        }
+    }
+
+    fn close_tab(&mut self, id: u64) {
+        let Some(tab) = self.tabs.remove(&id) else {
+            return;
+        };
+        let _ = tab.window.destroy();
+        let calls: Vec<u64> = self.open_calls.iter().filter(|(_, call)| call.tab == id).map(|(n, _)| *n).collect();
+        for n in calls {
+            self.settle_call(n, Err("the tab was closed".into()));
+        }
+        if let Some(claim) = tab.claim {
+            self.end_claim(claim);
+        }
+    }
+
+    fn end_claim(&mut self, claim: Claim) {
+        let is_dry_run = self.trigger == Trigger::DryRun;
+        let result = if claim.is_confirmed {
+            "claimed"
+        } else if claim.is_owned {
+            "already owned"
         } else {
-            match ending {
-                Ending::Closed => result_from_report(state.problem.as_ref(), self.dry_run),
-                Ending::TimedOut => GameResult::NotClaimed("no end within upstream's maximum wait"),
-                Ending::NoAnswer => GameResult::NotClaimed("the page script never answered"),
-                Ending::WindowClosed => GameResult::NotClaimed("the window was closed"),
-            }
+            claim.report.unwrap_or("its page ended without a report")
         };
-        let result_text = match &result {
-            GameResult::Claimed => "claimed",
-            GameResult::AlreadyOwned => "already owned",
-            GameResult::StoppedBeforeOrder => "stopped before ordering",
-            GameResult::NotClaimed(reason) => reason,
-        };
-        if let Some(checkout) = &state.checkout {
-            let outcome = match (&result, &ending) {
-                (GameResult::Claimed, _) => Outcome::Claimed,
-                (_, Ending::Closed) => Outcome::NotClaimed,
-                _ => Outcome::Unknown,
-            };
+        if let Some(checkout_at) = claim.started_at {
             self.log.record(&Event::AttemptEnded {
                 mode: Mode::Auto,
-                dry_run: self.dry_run,
-                checkout_at: checkout.at.clone(),
-                captcha: checkout.captcha,
-                captcha_passed: checkout.captcha_passed,
-                outcome,
-                claimed_by: state.is_confirmed.then(|| "claimConfirmed".into()),
-                report: Some(result_text.into()),
+                dry_run: is_dry_run,
+                store: claim.store,
+                checkout_at,
+                captcha: claim.captcha,
+                captcha_passed: claim.captcha_passed,
+                outcome: if claim.is_confirmed || claim.is_owned { Outcome::Claimed } else { Outcome::NotClaimed },
+                claimed_by: None,
+                report: (!claim.is_confirmed && !claim.is_owned).then(|| result.to_string()),
             });
         }
-        self.log.record(&Event::GameEnded { product: game.product.clone(), result: result_text.into() });
-        let stop = if state.is_signed_out {
-            Some("not opened: signed out of Epic")
-        } else if matches!(ending, Ending::WindowClosed) {
-            Some("not opened: the window was closed")
-        } else {
-            None
+        if let Some(key) = claim.key {
+            if claim.is_confirmed || claim.is_owned {
+                self.pending.settle(&key);
+            } else if claim.needs_user && !is_dry_run {
+                let is_quiet = self.trigger == Trigger::Scheduled;
+                self.pending.needs_user(&key, &claim.title, claim.ends_at, is_quiet, now_ms());
+                self.log.record(&Event::NeedsUser { product: key, quiet: is_quiet });
+            }
+            self.save_pending();
+        }
+        self.results.push((claim.title, result));
+    }
+
+    // Calls a page has to answer
+
+    fn open_call(&mut self, tab: u64, responder: UriSchemeResponder) -> u64 {
+        let n = self.next_number();
+        self.open_calls.insert(n, OpenCall { tab, responder, deadline: Instant::now() + CALL_TIMEOUT });
+        n
+    }
+
+    fn settle_call(&mut self, n: u64, result: Result<Value, String>) {
+        if let Some(call) = self.open_calls.remove(&n) {
+            respond(call.responder, result);
+        }
+    }
+
+    fn expire_calls(&mut self) {
+        let now = Instant::now();
+        let late: Vec<u64> = self.open_calls.iter().filter(|(_, call)| now >= call.deadline).map(|(n, _)| *n).collect();
+        for n in late {
+            let tab = self.open_calls[&n].tab;
+            if let Some(tab) = self.tabs.get_mut(&tab) {
+                tab.queue.retain(|item| item["n"] != n);
+            }
+            self.settle_call(n, Err("the page did not answer".into()));
+        }
+    }
+
+    /// The background's `fetch`: a hidden page of that very host makes the request, so it carries the store's
+    /// cookies, is no cross-site request and can reach no other site.
+    fn start_fetch(&mut self, call: &Value, responder: UriSchemeResponder) {
+        let Some(host) = call["url"].as_str().and_then(store_host) else {
+            return respond(responder, Err("not a store's address".into()));
         };
-        GameEnd { result, started_checkout: state.checkout.is_some(), stop }
-    }
-
-    fn record_report(&mut self, product: Option<&str>, action: &Action) {
-        let (problem, detail_key) = match action {
-            Action::ReportHealth { problem, detail_key } => (problem.clone(), detail_key.clone()),
-            _ => (None, None),
+        let open = self.tabs.iter().find(|(_, tab)| tab.fetches_for.as_deref() == Some(&host)).map(|(id, _)| *id);
+        // A page every site has or answers with a short error page, with no scripts of the store's.
+        let tab = match open {
+            Some(id) => Ok(id),
+            None => self.open_window(&format!("https://{host}/robots.txt"), "FGCD", false, &[], Some(host)),
         };
-        self.log.record(&Event::Report { product: product.map(String::from), action: action.name().into(), problem, detail_key });
+        match tab {
+            Ok(id) => {
+                let n = self.open_call(id, responder);
+                let item = json!({ "kind": "fetch", "n": n, "url": call["url"], "init": call["init"] });
+                self.tabs.get_mut(&id).expect("the tab is open").queue.push(item);
+            }
+            Err(error) => respond(responder, Err(error)),
+        }
     }
 
-    /// Answers storage calls and drops what is not valid; hands back the rest.
-    fn triage(&mut self, raw: &Value, answers: &mut Vec<(u64, Value)>) -> Option<Incoming> {
-        match bridge::parse_incoming(raw) {
-            Err(rejected) => {
-                self.log.record(&Event::Rejected { reason: rejected.reason.into() });
-                if let Some(id) = rejected.id {
-                    answers.push((id, Value::Null));
+    fn start_message(&mut self, call: &Value, responder: UriSchemeResponder) {
+        let id = tab_id(call);
+        if let Err(error) = self.describe_tab(call) {
+            return respond(responder, Err(error));
+        }
+        if matches!(call["message"]["action"].as_str(), Some("claimGames")) {
+            let claim = self.new_claim(id);
+            let tab = self.tabs.get_mut(&id).expect("the tab is open");
+            // Sent again when the page was not listening yet.
+            tab.claim.get_or_insert(claim);
+        }
+        let n = self.open_call(id, responder);
+        let item = json!({ "kind": "message", "n": n, "message": call["message"] });
+        self.tabs.get_mut(&id).expect("the tab is open").queue.push(item);
+    }
+
+    fn new_claim(&self, id: u64) -> Claim {
+        let url = &self.tabs[&id].url;
+        let host = url.host_str().unwrap_or_default();
+        let store = crate::upstream::scripts_on(host).next().map_or(host.to_string(), |script| script.platform.clone());
+        let key = epic_product_key(url.as_str());
+        let path = key.clone().unwrap_or_else(|| format!("{host}{}", url.path()));
+        let game = self.find_game(url);
+        let title = game.and_then(|game| game["title"].as_str()).unwrap_or(&path).to_string();
+        let ends_at = game.and_then(|game| game["endDate"].as_str()).and_then(attempts::parse_utc).filter(|at| *at > 0);
+        Claim {
+            store,
+            title,
+            key,
+            ends_at,
+            path,
+            started_at: None,
+            captcha: false,
+            captcha_passed: false,
+            is_confirmed: false,
+            is_owned: false,
+            needs_user: false,
+            report: None,
+        }
+    }
+
+    /// The listed game a claim tab was opened for, by its address without the query.
+    fn find_game(&self, url: &Url) -> Option<&Value> {
+        let same_page = |link: &str| {
+            let key = epic_product_key(link);
+            if key.is_some() {
+                return key == epic_product_key(url.as_str());
+            }
+            Url::parse(link).is_ok_and(|link| link.host() == url.host() && link.path() == url.path())
+        };
+        ["local:epicGames", "local:steamGames", "local:gogGames", "local:indieGalaGames"]
+            .into_iter()
+            .filter_map(|key| self.storage.get(key).as_array())
+            .flatten()
+            .find(|game| game["link"].as_str().is_some_and(same_page))
+    }
+
+    fn start_execute(&mut self, call: &Value, responder: UriSchemeResponder) {
+        let id = tab_id(call);
+        if let Err(error) = self.describe_tab(call) {
+            return respond(responder, Err(error));
+        }
+        if let Some(source) = call["source"].as_str() {
+            // As a browser without host permission: never on a page that has left the stores.
+            if store_host(self.tabs[&id].url.as_str()).is_none() {
+                return respond(responder, Err("Cannot access contents of the page".into()));
+            }
+            let n = self.open_call(id, responder);
+            let events = self.events.clone();
+            self.handle.execute(&self.tabs[&id].window, n, source, &call["args"], move |raw| {
+                let _ = events.send(HostEvent::Executed(n, raw));
+            });
+            return;
+        }
+        for file in call["files"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let script = file.trim_start_matches("content-scripts/").trim_end_matches(".js");
+            self.tabs.get_mut(&id).expect("the tab is open").queue.push(json!({ "kind": "run", "script": script }));
+        }
+        respond(responder, Ok(Value::Null));
+    }
+
+    fn handle_executed(&mut self, n: u64, raw: &str) {
+        let outcome = serde_json::from_str::<(String, Option<String>)>(raw)
+            .ok()
+            .and_then(|(_, json)| serde_json::from_str::<Value>(&json?).ok());
+        match outcome {
+            // Its promise's result comes as an entry.
+            Some(outcome) if outcome["pending"] == true => {}
+            Some(outcome) if outcome["error"].is_string() => self.settle_call(n, Err(outcome["error"].to_string())),
+            Some(outcome) => self.settle_call(n, Ok(outcome["value"].clone())),
+            None => self.settle_call(n, Err("the page did not run it".into())),
+        }
+    }
+
+    // Store pages
+
+    fn exchange_with_pages(&mut self) {
+        let ids: Vec<u64> = self.tabs.keys().copied().collect();
+        for id in ids {
+            let tab = self.tabs.get_mut(&id).expect("nothing here closes a tab");
+            if let Some(asked_at) = tab.asked_at {
+                if asked_at.elapsed() < EVAL_TIMEOUT {
+                    continue;
                 }
-                None
+                // Never answered: the page was between two loads.
+                tab.asked_at = None;
+                tab.exchanged_at = Some(Instant::now());
+                let sent = std::mem::take(&mut tab.sent);
+                self.handle_exchange(id, sent, None);
             }
-            Ok(Incoming::StorageGet { id, key }) => {
-                answers.push((id, self.storage.page_read(&key)));
-                None
+            let tab = self.tabs.get_mut(&id).expect("nothing here closes a tab");
+            if tab.exchanged_at.is_some_and(|at| at.elapsed() < POLL_INTERVAL) {
+                continue;
             }
-            Ok(Incoming::StorageSet { id, key, value }) => {
-                match self.storage.page_write(&key, value) {
-                    Ok(true) => {}
-                    Ok(false) => self.log.record(&Event::Rejected { reason: format!("storage write refused: {}", loggable_key(&key)) }),
-                    Err(error) => eprintln!("fgcd: could not save the storage file: {error}"),
+            // A request waits for the page of its host; one that landed elsewhere must not get it.
+            let is_ready = match &tab.fetches_for {
+                Some(host) => tab.is_loaded && store_host(tab.url.as_str()).as_ref() == Some(host),
+                None => true,
+            };
+            if is_ready {
+                tab.sent = std::mem::take(&mut tab.queue);
+            }
+            tab.asked_at = Some(Instant::now());
+            tab.asked += 1;
+            let number = tab.asked;
+            let events = self.events.clone();
+            self.handle.exchange(&tab.window, &tab.acks, &tab.sent, move |event| {
+                if let PageEvent::Exchanged(raw) = event {
+                    let _ = events.send(HostEvent::Exchanged(id, number, raw));
                 }
-                answers.push((id, Value::Null));
-                None
+            });
+        }
+    }
+
+    fn handle_page_event(&mut self, id: u64, event: PageEvent) {
+        let Some(tab) = self.tabs.get_mut(&id) else {
+            return;
+        };
+        match event {
+            PageEvent::Started(url) => {
+                tab.url = url;
+                tab.is_loaded = false;
             }
-            Ok(other) => Some(other),
+            PageEvent::Loaded => {
+                tab.is_loaded = true;
+                // A request tab that landed on another site is of no use: the next request opens a fresh one.
+                if tab.fetches_for.as_ref().is_some_and(|host| store_host(tab.url.as_str()).as_ref() != Some(host)) {
+                    self.close_tab(id);
+                }
+            }
+            // Comes only from `exchange`, as `HostEvent::Exchanged`.
+            PageEvent::Exchanged(_) => {}
         }
     }
 
-    /// `None`: no handle on the page yet, or not an Epic store page.
-    fn drain(&self, window: &WebviewWindow) -> Option<Drained> {
-        let script = format!("{}.drain({})", self.handle_expression(), quoted(&self.secret));
-        bridge::parse_drained(&evaluate(window, script)?)
+    fn handle_reply(&mut self, id: u64, number: u64, raw: &str) {
+        let Some(tab) = self.tabs.get_mut(&id).filter(|tab| tab.asked_at.is_some() && tab.asked == number) else {
+            return;
+        };
+        tab.asked_at = None;
+        tab.exchanged_at = Some(Instant::now());
+        let sent = std::mem::take(&mut tab.sent);
+        let max_bytes = if tab.fetches_for.is_some() { pages::MAX_FETCH_BYTES } else { pages::MAX_STORE_BYTES };
+        self.handle_exchange(id, sent, pages::parse_exchange(raw, max_bytes));
     }
 
-    /// Sends answers, the claim message and the listing request in one evaluation; `None` when nothing was sent
-    /// or the page did not take it. The claim goes only to the page of `claim`'s product.
-    fn deliver(&self, window: &WebviewWindow, answers: &[(u64, Value)], claim: Option<&str>, list: bool) -> Option<String> {
-        if answers.is_empty() && claim.is_none() && !list {
-            return None;
+    fn handle_exchange(&mut self, id: u64, sent: Vec<Value>, exchange: Option<pages::Exchange>) {
+        let (url, reply) = match exchange {
+            Some(pages::Exchange { url, reply: Some(reply) }) => (url, reply),
+            _ => {
+                // No handle: the page is not there yet. A message then has nobody to take it, as in a browser.
+                for item in sent {
+                    if item["kind"] == "message" {
+                        self.settle_call(item["n"].as_u64().unwrap_or(0), Err("Receiving end does not exist".into()));
+                    } else if let Some(tab) = self.tabs.get_mut(&id) {
+                        tab.queue.push(item);
+                    }
+                }
+                return;
+            }
+        };
+        for item in sent.iter().filter(|item| item["kind"] == "message") {
+            let n = item["n"].as_u64().unwrap_or(0);
+            if reply.delivered.contains(&n) {
+                self.settle_call(n, Ok(Value::Null));
+                if item["message"]["action"] == "claimGames" {
+                    self.note_claim_sent(id);
+                }
+            } else {
+                self.settle_call(n, Err("Receiving end does not exist".into()));
+            }
         }
-        let mut delivery = json!({ "answers": answers });
-        if let Some(product) = claim {
-            delivery["claim"] = json!(product);
+        let Some(tab) = self.tabs.get_mut(&id) else {
+            return;
+        };
+        // What was acknowledged is gone from the page's outbox, so what it still holds is to be acknowledged.
+        tab.acks = reply.entries.iter().map(|entry| (entry.page.clone(), entry.id)).collect();
+        let new: Vec<Entry> =
+            reply.entries.into_iter().filter(|entry| tab.seen.insert((entry.page.clone(), entry.id))).collect();
+        for entry in new {
+            self.handle_entry(id, &url, entry);
         }
-        if list {
-            delivery["list"] = json!(true);
-        }
-        let script = format!("{}.deliver({}, {})", self.handle_expression(), quoted(&self.secret), quoted(&delivery.to_string()));
-        serde_json::from_str::<Option<String>>(&evaluate(window, script)?).ok().flatten()
     }
 
-    /// Null-safe, so a page without the handle answers null rather than throwing.
-    fn handle_expression(&self) -> String {
-        format!("(window[{}] ?? {{ drain: () => null, deliver: () => null }})", quoted(&self.handle_name))
+    fn handle_entry(&mut self, id: u64, page: &Url, entry: Entry) {
+        if entry.kind == "fetched" || entry.kind == "executed" {
+            // Only a call made to this very tab can be answered by it.
+            if self.open_calls.get(&entry.n).is_some_and(|call| call.tab == id) {
+                self.settle_call(entry.n, entry.error.map_or(Ok(entry.value), Err));
+            }
+            return;
+        }
+        let Some(tab) = self.tabs.get(&id).filter(|tab| tab.fetches_for.is_none()) else {
+            return;
+        };
+        let Some(host) = pages::entry_host(page, &entry.url) else {
+            return self.refuse(id, &entry, "entry from a page of another site");
+        };
+        let answer = |value: Value| json!({ "page": entry.page, "id": entry.id, "value": value });
+        match entry.kind.as_str() {
+            "message" => match pages::check_message(&host, &entry.message) {
+                Ok(message) => {
+                    let sender = json!({ "url": entry.url, "tab": describe(id, tab) });
+                    self.send_to_background(&message, &sender, Some((id, entry.page.clone(), entry.id)));
+                    self.follow_claim(id, &host, &message);
+                }
+                Err(reason) => self.refuse(id, &entry, reason),
+            },
+            "storageGet" if pages::may_read(&host, &entry.key) => {
+                let value = self.storage.get(&entry.key).clone();
+                self.answer_entry(id, answer(value));
+            }
+            "storageSet" if pages::may_write(&host, &entry.key, &entry.value) => {
+                let stored = self.store_for_page(&entry.key, entry.value.clone());
+                self.answer_entry(id, match stored {
+                    Ok(value) => answer(value),
+                    Err(error) => json!({ "page": entry.page, "id": entry.id, "error": error }),
+                });
+            }
+            _ => self.refuse(id, &entry, "storage key or request not on this store's list"),
+        }
+    }
+
+    /// Logged, and answered with nothing so upstream's script does not wait for good.
+    fn refuse(&mut self, id: u64, entry: &Entry, reason: &str) {
+        self.log.record(&Event::Rejected { reason: reason.into() });
+        self.answer_entry(id, json!({ "page": entry.page, "id": entry.id, "value": null }));
+    }
+
+    // The attempt log and the captcha flow, read from what the content scripts report
+
+    fn note_claim_sent(&mut self, id: u64) {
+        let is_epic = self.tabs.get(&id).and_then(|tab| tab.claim.as_ref()).is_some_and(|claim| claim.store == attempts::EPIC);
+        if !is_epic {
+            self.start_attempt(id);
+        }
+    }
+
+    fn start_attempt(&mut self, id: u64) {
+        let dry_run = self.trigger == Trigger::DryRun;
+        if let Some(claim) = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut()).filter(|claim| claim.started_at.is_none()) {
+            claim.started_at = Some(attempts::format_utc(now_ms()));
+            let event = Event::CheckoutStarted { mode: Mode::Auto, dry_run, store: claim.store.clone(), path: claim.path.clone() };
+            self.log.record(&event);
+        }
+    }
+
+    fn follow_claim(&mut self, id: u64, host: &str, message: &Value) {
+        let action = message["action"].as_str().unwrap_or_default();
+        // Upstream's own words only: anything else in these fields is the page's.
+        let known = |list: &[String], value: &Value| list.iter().find(|known| value == known.as_str()).cloned();
+        let problem = known(&UPSTREAM.health_problems, &message["data"]["problem"]);
+        let detail_key = known(&UPSTREAM.health_detail_keys, &message["data"]["detailKey"]);
+        let is_dry_run = self.trigger == Trigger::DryRun;
+        let claim = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut());
+        self.log.record(&Event::Report {
+            store: crate::upstream::scripts_on(host).next().map_or(String::new(), |script| script.platform.clone()),
+            product: claim.as_ref().map(|claim| claim.path.clone()),
+            action: action.into(),
+            problem: problem.clone(),
+            detail_key: detail_key.clone(),
+        });
+        let Some(claim) = claim else {
+            return;
+        };
+        match action {
+            "epicCheckoutStarted" => self.start_attempt(id),
+            "claimConfirmed" => {
+                claim.is_confirmed = true;
+                claim.captcha_passed |= claim.captcha;
+            }
+            "epicClaimed" => claim.is_owned = true,
+            // Settled, so a quiet run no longer waits for the user over it.
+            "epicClaimUnavailable" => {
+                claim.report = Some("not available in this region");
+                if let Some(key) = claim.key.clone() {
+                    self.pending.settle(&key);
+                }
+            }
+            "epicClaimSignedOut" | "wheelSignedOut" => claim.report = Some("signed out"),
+            "epicClaimNoProductPage" => claim.report = Some("Epic showed no product page"),
+            "epicClaimPageError" => claim.report = Some("Epic showed its content-unavailable page"),
+            "epicClaimNotFree" => claim.report = Some("the checkout showed a price, so nothing was ordered"),
+            "epicClaimPriced" => claim.report = Some("Epic sells it"),
+            "steamClaimNoFreeOffer" => claim.report = Some("Steam shows no free offer"),
+            "indieGalaClaimResult" => match message["data"]["outcome"].as_str() {
+                Some("claimed" | "already-claimed") => claim.is_owned = true,
+                Some("signed-out" | "unauthorized") => claim.report = Some("signed out"),
+                _ => claim.report = Some("IndieGala did not add it"),
+            },
+            "reportHealth" => {
+                let Some(problem) = problem else {
+                    return;
+                };
+                let needs_user = problem == "captcha" || problem == "action";
+                if problem == "captcha" {
+                    claim.captcha = true;
+                    claim.captcha_passed = false;
+                } else if claim.captcha && !needs_user {
+                    claim.captcha_passed = true;
+                }
+                claim.needs_user = needs_user;
+                claim.report = Some(report_text(&problem, detail_key.as_deref(), is_dry_run));
+                // Nobody is there to pass it, and a challenge left waiting expires.
+                if needs_user && self.trigger == Trigger::Scheduled {
+                    self.close_tab(id);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
-fn quoted(text: &str) -> String {
-    serde_json::to_string(text).expect("strings serialize")
+fn describe(id: u64, tab: &Tab) -> Value {
+    let status = if tab.is_loaded { "complete" } else { "loading" };
+    json!({ "id": id, "windowId": id, "url": tab.url.as_str(), "status": status, "active": tab.is_shown })
 }
 
-/// Evaluated in the page; its result comes back JSON-encoded, or empty when the script threw.
-fn evaluate(window: &WebviewWindow, script: String) -> Option<String> {
-    let (sender, receiver) = mpsc::channel();
-    window
-        .eval_with_callback(script, move |raw| {
-            let _ = sender.send(raw);
-        })
-        .ok()?;
-    receiver.recv_timeout(EVAL_TIMEOUT).ok()
+fn tab_id(call: &Value) -> u64 {
+    call["tabId"].as_u64().unwrap_or(0)
 }
 
-/// background.ts's readyForNextClaim: upstream's random pause after a tab that started a checkout, its tab spacing
-/// otherwise.
-fn pause_before_next(previous_started_checkout: bool) -> Duration {
-    let upstream = &*UPSTREAM;
-    let ms = if previous_started_checkout {
-        upstream.pause_min_ms + random_u64() % (upstream.pause_max_ms - upstream.pause_min_ms + 1)
-    } else {
-        upstream.tab_spacing_ms
+/// Upstream's values only; FGCD's own are not the background's to change.
+fn extension_key(key: &str) -> Result<&str, String> {
+    if key.starts_with("local:") { Ok(key) } else { Err(format!("not a storage key: {key}")) }
+}
+
+/// What a browser's user would grant: every host on upstream's list, and notifications.
+fn is_permitted(call: &Value) -> bool {
+    let all = |name: &str, is_granted: fn(&str) -> bool| {
+        call[name].as_array().is_some_and(|asked| asked.iter().all(|item| item.as_str().is_some_and(is_granted)))
     };
-    Duration::from_millis(ms)
+    all("origins", |origin| store_host(&origin.replace('*', "")).is_some()) && all("permissions", |name| name == "notifications")
+}
+
+fn report_text(problem: &str, detail_key: Option<&str>, is_dry_run: bool) -> &'static str {
+    match (problem, detail_key) {
+        ("captcha", _) => "a captcha needs you",
+        ("action", _) => "the store's age gate or security check needs you",
+        ("unfinished", _) => "the checkout did not finish in time",
+        ("notFree", _) => "the checkout showed a price, so nothing was ordered",
+        ("network", _) => "the store did not answer",
+        ("changed", Some("healthEpicOrderUnchecked")) if is_dry_run => "stopped before ordering",
+        ("changed", Some("healthEpicOrderUnchecked")) => "stopped in the checkout: no free order to click",
+        ("changed", Some("healthEpicGetButtonMissing")) => "no Get button on the page",
+        _ => "upstream's script did not recognise the page",
+    }
+}
+
+/// "claimed: A, B; signed out: C", in the order the results first came up.
+fn summarize(results: &[(String, &'static str)]) -> String {
+    let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (title, result) in results {
+        match groups.iter_mut().find(|(known, _)| known == result) {
+            Some((_, titles)) => titles.push(title),
+            None => groups.push((result, vec![title])),
+        }
+    }
+    if groups.is_empty() {
+        return "nothing to claim".into();
+    }
+    groups.iter().map(|(result, titles)| format!("{result}: {}", titles.join(", "))).collect::<Vec<_>>().join("; ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn product_pages_on_epics_store_are_accepted() {
-        let key = |address: &str| product_key(address);
-        assert_eq!(key("https://store.epicgames.com/en-US/p/some-game"), Some("p/some-game".into()));
-        assert_eq!(key("https://store.epicgames.com/p/some-game/"), Some("p/some-game".into()));
-        assert_eq!(key("https://store.epicgames.com/de/bundle/a-bundle?lang=de#top"), Some("bundle/a-bundle".into()));
-        assert_eq!(key("https://store.epicgames.com/zh-Hans/p/game-2"), Some("p/game-2".into()));
-    }
-
-    #[test]
-    fn anything_else_is_refused() {
-        for address in [
-            "http://store.epicgames.com/en-US/p/some-game",
-            "https://www.epicgames.com/store/en-US/p/some-game",
-            "https://store.epicgames.com.evil.example/en-US/p/some-game",
-            "https://user@store.epicgames.com/en-US/p/some-game",
-            "https://store.epicgames.com:8443/en-US/p/some-game",
-            "https://store.epicgames.com/en-US/free-games",
-            "https://store.epicgames.com/en-US/p/",
-            "https://store.epicgames.com/en-US/p/some-game/home",
-            "https://store.epicgames.com/en-US/p/some%20game",
-            "https://store.epicgames.com/purchase/p/some-game",
-            "store.epicgames.com/en-US/p/some-game",
-            "",
-        ] {
-            assert_eq!(product_key(address), None, "{address}");
-        }
+    fn parse(args: &[&str]) -> Result<ClaimOptions, String> {
+        parse_args(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>())
     }
 
     #[test]
     fn claim_arguments_are_read() {
-        let args = |list: &[&str]| parse_args(&list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
-        assert_eq!(args(&[]), Ok(ClaimOptions { dry_run: false, product: None }));
-        assert_eq!(
-            args(&["https://store.epicgames.com/en-US/p/some-game", "--dry-run"]),
-            Ok(ClaimOptions { dry_run: true, product: Some("p/some-game".into()) })
-        );
-        assert!(args(&["https://example.com/p/some-game"]).is_err());
-        assert!(args(&["--dry-run", "--dry-run"]).is_err());
-        assert!(args(&["--force"]).is_err());
-        assert!(args(&["https://store.epicgames.com/en-US/p/a", "https://store.epicgames.com/en-US/p/b"]).is_err());
+        assert_eq!(parse(&[]).unwrap(), ClaimOptions { trigger: Trigger::ClaimNow, product: None });
+        assert_eq!(parse(&["--scheduled"]).unwrap().trigger, Trigger::Scheduled);
+        let options = parse(&["--dry-run", "https://store.epicgames.com/en-US/p/some-game"]).unwrap();
+        assert_eq!(options, ClaimOptions { trigger: Trigger::DryRun, product: Some("p/some-game".into()) });
+        for args in [
+            &["--nope"][..],
+            &["https://example.com/p/x"],
+            &["--dry-run", "--scheduled"],
+            &["--scheduled", "https://store.epicgames.com/p/a"],
+            &["https://store.epicgames.com/p/a", "https://store.epicgames.com/p/b"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
     }
 
     #[test]
-    fn claim_url_is_upstreams_english_product_address() {
-        assert_eq!(claim_url("p/some-game"), "https://store.epicgames.com/en-US/p/some-game?lang=en-US");
+    fn permissions_are_the_store_hosts_and_notifications() {
+        assert!(is_permitted(&json!({ "origins": ["https://www.gog.com/*"], "permissions": [] })));
+        assert!(is_permitted(&json!({ "origins": [], "permissions": ["notifications"] })));
+        assert!(!is_permitted(&json!({ "origins": ["https://www.gog.com/*", "https://evil.example/*"], "permissions": [] })));
+        assert!(!is_permitted(&json!({ "origins": [], "permissions": ["tabs"] })));
     }
 
     #[test]
-    fn listing_drops_recorded_claims_repeats_and_non_product_links() {
-        let game = |title: &str, link: &str| (title.to_string(), link.to_string());
-        let listing = split_listing(
-            vec![
-                game("A", "https://store.epicgames.com/en-US/p/a"),
-                game("A again", "https://store.epicgames.com/en-US/p/a"),
-                game("B", "https://store.epicgames.com/en-US/p/b"),
-                game("Hub", "https://store.epicgames.com/en-US/free-games"),
-                game("", "https://store.epicgames.com/en-US/bundle/c"),
-            ],
-            &["p/b".to_string(), "p/gone".to_string()],
-        );
-        assert_eq!(
-            listing,
-            Listing {
-                to_claim: vec![
-                    Game { title: "A".into(), product: "p/a".into() },
-                    Game { title: "bundle/c".into(), product: "bundle/c".into() },
-                ],
-                recorded_claimed: vec!["p/b".into()],
-                not_product_pages: 1,
-            }
-        );
+    fn the_summary_groups_games_by_result() {
+        assert_eq!(summarize(&[]), "nothing to claim");
+        let results = [("A".into(), "claimed"), ("B".into(), "signed out"), ("C".into(), "claimed")];
+        assert_eq!(summarize(&results), "claimed: A, C; signed out: B");
     }
 
     #[test]
-    fn upstreams_last_report_says_why_nothing_was_claimed() {
-        let health = |problem: &str, detail_key: &str| Action::ReportHealth {
-            problem: Some(problem.into()),
-            detail_key: Some(detail_key.into()),
-        };
-        assert_eq!(result_from_report(Some(&Action::EpicClaimSignedOut), false), GameResult::NotClaimed("signed out of Epic"));
-        assert_eq!(
-            result_from_report(Some(&health("captcha", "healthEpicCaptcha")), false),
-            GameResult::NotClaimed("the captcha was not solved")
-        );
-        let unchecked = health("changed", "healthEpicOrderUnchecked");
-        assert_eq!(result_from_report(Some(&unchecked), true), GameResult::StoppedBeforeOrder);
-        assert!(matches!(result_from_report(Some(&unchecked), false), GameResult::NotClaimed(_)));
-        assert!(matches!(result_from_report(None, false), GameResult::NotClaimed(_)));
-    }
-
-    #[test]
-    fn summary_line_says_what_was_claimed_and_why_not() {
-        let game = |title: &str| Game { title: title.into(), product: format!("p/{title}") };
-        let results = vec![
-            (game("A"), GameResult::Claimed),
-            (game("B"), GameResult::AlreadyOwned),
-            (game("C"), GameResult::NotClaimed("signed out of Epic")),
-            (game("D"), GameResult::NotClaimed("not opened: signed out of Epic")),
-        ];
-        assert_eq!(
-            summary_line(false, &results),
-            "fgcd claim: claimed: A; already owned: B; not claimed: C (signed out of Epic), D (not opened: signed out of Epic)"
-        );
-        assert_eq!(
-            summary_line(true, &[(game("A"), GameResult::StoppedBeforeOrder)]),
-            "fgcd claim --dry-run (nothing ordered): stopped before ordering: A"
-        );
-        assert_eq!(summary_line(false, &[]), "fgcd claim: nothing to claim");
-    }
-
-    #[test]
-    fn page_script_declares_the_handle_before_the_bundle() {
-        let script = page_script("BUNDLE", "_abc", "s\"ecret");
-        assert!(script.starts_with("(() => {\nconst __fgcdHandleName = \"_abc\";\nconst __fgcdSecret = \"s\\\"ecret\";\nBUNDLE\n"));
-    }
-
-    #[test]
-    fn storage_keys_from_the_page_are_logged_only_when_plain() {
-        assert_eq!(loggable_key("local:checkoutCaptures"), "local:checkoutCaptures");
-        assert_eq!(loggable_key("local:x\nforged line"), "(an unusual key)");
+    fn a_dry_runs_stop_is_no_problem() {
+        assert_eq!(report_text("changed", Some("healthEpicOrderUnchecked"), true), "stopped before ordering");
+        assert_ne!(report_text("changed", Some("healthEpicOrderUnchecked"), false), "stopped before ordering");
     }
 }
