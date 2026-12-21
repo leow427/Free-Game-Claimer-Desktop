@@ -9,9 +9,11 @@ use serde_json::{Value, json};
 use tauri::{RunEvent, Url, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Tracker, now_ms};
+use crate::claim::BADGE_KEY;
 use crate::pages;
 use crate::storage::Storage;
 use crate::store_window::{self, Handle, PageEvent};
+use crate::tray::is_switched_on;
 use crate::upstream::{Store, UPSTREAM, store_host};
 
 const WINDOW: &str = "signin";
@@ -94,6 +96,19 @@ fn turn_on(store: &Store, storage: &mut Storage) {
     }
 }
 
+/// Only a run sets upstream's "!" again, so it would stay in the tray after the sign-in it asked for. It stays while
+/// another store is signed out; the next run brings it back if something else is wrong.
+fn clear_badge(store: &Store, storage: &mut Storage) {
+    let login = |store: &Store| storage.get(&format!("local:{}", store.login_key)).as_bool();
+    let is_other_out = UPSTREAM.stores.iter().any(|other| login(other) == Some(false) && is_switched_on(other, storage));
+    if login(store) == Some(true)
+        && !is_other_out
+        && let Err(error) = storage.set(BADGE_KEY, Value::Null)
+    {
+        eprintln!("fgcd: could not clear the badge: {error}");
+    }
+}
+
 /// utils/loginUrls.ts, storeLoginUrl: Prime Gaming's on the user's own Luna site once a run found it.
 fn sign_in_url(store: &Store, storage: &Storage) -> Url {
     let regional = storage.get("local:primeGamingRegionalHost").as_str().map(|host| format!("https://{host}/claims/home"));
@@ -150,6 +165,7 @@ impl Signin {
                 Ok(SigninEvent::Closed) | Err(RecvTimeoutError::Disconnected) => break,
             }
         }
+        clear_badge(self.store, &mut self.storage);
         self.tracker.close().iter().for_each(|event| self.log.record(event));
         self.log.record(&Event::WindowClosed);
     }
@@ -202,6 +218,23 @@ mod tests {
         turn_on(store("prime"), &mut storage);
         assert_eq!(storage.get("local:primeGamingClaimGog"), true);
         assert_eq!(storage.get("local:indieGalaCheck"), &Value::Null);
+    }
+
+    #[test]
+    fn the_badge_goes_once_the_store_is_signed_in() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage.set(BADGE_KEY, json!("!")).unwrap();
+        storage.set("local:epicLoggedIn", json!(true)).unwrap();
+        storage.set("local:gogLoggedIn", json!(false)).unwrap();
+        clear_badge(store("gog"), &mut storage);
+        assert_eq!(storage.get(BADGE_KEY), "!");
+        storage.set("local:steamLoggedIn", json!(false)).unwrap();
+        clear_badge(store("epic"), &mut storage);
+        assert_eq!(storage.get(BADGE_KEY), "!", "Steam is on and signed out");
+        storage.set("local:steamLoggedIn", json!(true)).unwrap();
+        clear_badge(store("epic"), &mut storage);
+        assert_eq!(storage.get(BADGE_KEY), &Value::Null, "GOG is signed out but off");
     }
 
     #[test]

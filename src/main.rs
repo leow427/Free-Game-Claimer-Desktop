@@ -48,7 +48,7 @@ fn main() {
     match args.first().map(String::as_str) {
         None => {
             let _lock = lock(&data_dir, "tray.lock", "FGCD is already running");
-            tray::run(context, &data_dir, &log_path, open_log());
+            tray::run(context, &data_dir, open_log());
         }
         Some("claim") => match claim::parse_args(&args[1..]) {
             Ok(options) => {
@@ -64,8 +64,9 @@ fn main() {
             }
             None => usage(&format!("unknown store: {}", args[1])),
         },
-        Some("log") if args.len() == 1 => match fs::read_to_string(&log_path) {
-            Ok(log) => println!("{}\nlog: {}", attempts::summarize(&log), log_path.display()),
+        Some("log") if args.len() == 1 => match fs::read(&log_path) {
+            // A line torn in the middle of a character costs that line only.
+            Ok(log) => println!("{}\nlog: {}", attempts::summarize(&String::from_utf8_lossy(&log)), log_path.display()),
             Err(error) => fail(&format!("cannot read {}: {error}", log_path.display())),
         },
         Some(_) => usage("unexpected arguments"),

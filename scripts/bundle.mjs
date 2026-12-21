@@ -5,7 +5,7 @@
 //   frame.js            the content scripts upstream runs inside a page's frames
 //   upstream.json       upstream's values the Rust side uses
 import * as esbuild from "esbuild";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -63,11 +63,22 @@ const bundle = (entry, file, modules, mode) =>
         entryPoints: [path.join(root, "page", entry)],
         outfile: path.join(dist, file),
         format: "iife",
+        metafile: true,
         banner: { js: BANNER },
     });
 
+// The content scripts among these names in upstream's entrypoints/, by id. WXT takes <id>.content.ts, a directory
+// <id>.content/ and either without the id.
+const SCRIPT_NAME = /^(?:(.+)\.)?content(?:\.[jt]sx?)?$/;
+const scriptIds = (names) => [...new Set(names.map((name) => name.match(SCRIPT_NAME)).filter(Boolean).map(([, id = "content"]) => id))];
+
+function checkScripts(where, listed, expected) {
+    const [has, needs] = [listed, expected].map((ids) => ids.sort().join(", "));
+    if (has !== needs) throw new Error(`${where} runs the content scripts ${has}; upstream has ${needs}`);
+}
+
 // Upstream's values the Rust side needs, read from upstream's own modules so they follow it.
-async function writeUpstreamValues() {
+async function writeUpstreamValues(frameInputs) {
     const built = await esbuild.build({
         // The content scripts' stand-ins need a page, which Node is not.
         ...options(BACKGROUND_STAND_INS),
@@ -91,6 +102,13 @@ async function writeUpstreamValues() {
     });
     const module = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
     const { Platforms, contentScripts, ACCESS_GROUP_ORIGINS, togglesEnabledWith } = module;
+    const entrypoints = path.join(upstream, "entrypoints");
+    checkScripts("page/content-scripts.ts", Object.keys(contentScripts), scriptIds(await readdir(entrypoints)));
+    checkScripts(
+        "page/frame.ts",
+        scriptIds(frameInputs.map((file) => path.relative(entrypoints, path.resolve(file)).split(path.sep)[0])),
+        Object.keys(contentScripts).filter((id) => contentScripts[id].allFrames),
+    );
     const granted = new Set(Object.keys(ACCESS_GROUP_ORIGINS));
     // The switch each store has in upstream's popup, with those it turns on along with it.
     const store = (id, platform, toggle) => ({
@@ -148,6 +166,7 @@ await mkdir(dist, { recursive: true });
 await bundle("background.ts", "background.js", BACKGROUND_STAND_INS);
 await bundle("content.ts", "content.js", CONTENT_STAND_INS);
 await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
-await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
-await writeUpstreamValues();
+const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
+// Last: build.rs takes the age of upstream.json for that of all of dist/.
+await writeUpstreamValues(Object.keys(frame.metafile.inputs));
 console.log("wrote dist/");

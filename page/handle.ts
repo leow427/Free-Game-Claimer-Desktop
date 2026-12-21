@@ -2,6 +2,8 @@
 // the handle installed here; the page gets no app command to call, and no `browser` or `chrome` global.
 // Everything here runs in the page's own JavaScript world, so Rust treats all it reads as untrusted.
 
+import { toJson } from "./json";
+
 export type Registration = { id: string; matches: string[]; allFrames: boolean };
 
 // Declared by the wrapper Rust puts around this bundle. The names and secrets are new for each run.
@@ -28,13 +30,15 @@ const UNSENT_KEY = "fgcd.unsent";
 const FETCH_TIMEOUT_MS = 60_000;
 
 // Taken at document start, before the store's scripts run, so a page script swapping them later changes nothing here.
-const { stringify, parse } = JSON;
+const { parse } = JSON;
 const pageFetch = window.fetch.bind(window);
 const isTop = window === window.top;
 
 const page = crypto.randomUUID();
 const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
 const listeners: ContentListener[] = [];
+// The numbers of the messages and requests this page took: Rust sends one again when the reply to it was late.
+const taken = new Set<number>();
 const frames = new Map<string, { source: Window; origin: string }>();
 let outbox: Entry[] = [];
 let lastId = 0;
@@ -70,7 +74,7 @@ export function request(kind: string, fields: Record<string, unknown>): Promise<
 function keepUnsent(): void {
     try {
         const unsent = outbox.filter(({ kind }) => kind === "message" || kind === "storageSet");
-        if (unsent.length > 0) sessionStorage.setItem(UNSENT_KEY, stringify(unsent));
+        if (unsent.length > 0) sessionStorage.setItem(UNSENT_KEY, toJson(unsent));
     } catch {
         // The page blocks storage: lost, as a browser may lose it too.
     }
@@ -116,14 +120,14 @@ function execute(secret: string, n: number, func: (...args: unknown[]) => unknow
     if (secret !== __fgcdConfig.secret) return null;
     try {
         const result = func(...args);
-        if (!(result instanceof Promise)) return stringify({ value: result ?? null });
+        if (!(result instanceof Promise)) return toJson({ value: result ?? null });
         result.then(
             (value) => push("executed", { n, value: value ?? null }),
             (error: unknown) => push("executed", { n, error: String(error) }),
         );
-        return stringify({ pending: true });
+        return toJson({ pending: true });
     } catch (error: unknown) {
-        return stringify({ error: String(error) });
+        return toJson({ error: String(error) });
     }
 }
 
@@ -134,9 +138,14 @@ function exchange(secret: string, json: string, runScript: (id: string) => void)
     const delivered: number[] = [];
     for (const item of items) {
         if (item.kind === "answer") answer(item.answer);
-        else if (item.kind === "fetch") void fetchForBackground(item.n, item.url, item.init);
         else if (item.kind === "run") runScript(item.script);
-        else if (listeners.length > 0) {
+        else if (taken.has(item.n)) {
+            if (item.kind === "message") delivered.push(item.n);
+        } else if (item.kind === "fetch") {
+            taken.add(item.n);
+            void fetchForBackground(item.n, item.url, item.init);
+        } else if (listeners.length > 0) {
+            taken.add(item.n);
             delivered.push(item.n);
             for (const listener of listeners) {
                 try {
@@ -148,7 +157,7 @@ function exchange(secret: string, json: string, runScript: (id: string) => void)
         }
     }
     // A JSON string, so the webview hands Rust exactly what was built here.
-    return stringify({ entries: outbox, delivered });
+    return toJson({ entries: outbox, delivered });
 }
 
 const originsOf = (script: Registration): string[] => [...new Set(script.matches.map((pattern) => new URL(pattern.replace(/\*/g, "")).origin))];

@@ -7,6 +7,7 @@
 //! is upstream's.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -31,9 +32,12 @@ const BACKGROUND_PAGE: &str = "<!DOCTYPE html><meta charset=\"utf-8\"><title>FGC
 const BACKGROUND_POLICY: &str = "default-src 'none'; script-src 'self'; connect-src 'self'";
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-/// How long one evaluation in a page may take. One made while a page loads is dropped by wry.
+/// How long one evaluation in a page may take before the page is asked again.
 const EVAL_TIMEOUT: Duration = Duration::from_secs(5);
 const START_TIMEOUT: Duration = Duration::from_secs(60);
+/// The webview says nothing of a page that fails to load, so a request tab that takes this long is given up. Short,
+/// so that upstream's retries, 60 s in all, get a fresh one.
+const REQUEST_TAB_TIMEOUT: Duration = Duration::from_secs(10);
 /// A little more than page/handle.ts gives a request, so the page's own answer comes first.
 const CALL_TIMEOUT: Duration = Duration::from_secs(65);
 /// Once the background has nothing left to do, claim tabs it does not wait for (all but Epic's) get this long; a
@@ -43,8 +47,13 @@ const SHOWN_TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// More than any honest run: an Epic tab takes at most 15 minutes and there are a few.
 const RUN_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
+/// What a browser says when a page has no listener for a message; upstream then sends it again.
+const NOBODY_LISTENS: &str = "Receiving end does not exist";
+
 pub const LAST_RUN_KEY: &str = "fgcd:lastRun";
 pub const BADGE_KEY: &str = "fgcd:badge";
+const LAST_OPENED_KEY: &str = "local:lastOpened";
+const CLAIMED: &str = "claimed";
 /// The upstream version the stored values are from; none before the first run.
 const INSTALLED_KEY: &str = "fgcd:upstreamVersion";
 
@@ -117,6 +126,14 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
     let builder = builder.activate_ignoring_other_apps(false);
     let data_dir = data_dir.to_path_buf();
     let window_events = events.clone();
+    // Tauri would reload the page: the background would run twice, and a store page would have lost its claim.
+    #[cfg(target_os = "macos")]
+    let builder = {
+        let events = events.clone();
+        builder.on_web_content_process_terminate(move |webview| {
+            let _ = events.send(HostEvent::WindowGone(webview.label().into()));
+        })
+    };
     let app = builder
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -135,7 +152,8 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
             // The run's own limit needs its thread to be alive and the app to answer it.
             std::thread::spawn(|| {
                 std::thread::sleep(RUN_TIMEOUT + Duration::from_secs(5 * 60));
-                eprintln!("fgcd: the run did not end by itself");
+                // `eprintln!` panics when nobody reads stderr any more.
+                let _ = writeln!(std::io::stderr(), "fgcd: the run did not end by itself");
                 std::process::exit(1);
             });
             Ok(())
@@ -208,7 +226,12 @@ struct Claim {
 struct Tab {
     window: WebviewWindow,
     url: Url,
+    /// The address it was opened with, which names the claim: `url` follows the store's redirects.
+    opened_url: Url,
+    /// A page has come; wry drops an evaluation made before that.
+    has_page: bool,
     is_loaded: bool,
+    loading_since: Instant,
     is_shown: bool,
     /// The host it makes the background's requests to; such a tab is no tab to upstream.
     fetches_for: Option<String>,
@@ -249,6 +272,8 @@ struct Host {
     open_messages: HashMap<u64, (u64, String, u64)>,
     registered: Vec<Value>,
     fired: Vec<Alarm>,
+    /// Upstream's time of the last run it counts, as it was before this one.
+    last_opened: Value,
     last_number: u64,
     is_started: bool,
     /// Messages and storage changes.
@@ -271,6 +296,7 @@ impl Host {
         pending: Pending,
         events: Sender<HostEvent>,
     ) -> Host {
+        let last_opened = storage.get(LAST_OPENED_KEY).clone();
         Host {
             app,
             background,
@@ -280,6 +306,7 @@ impl Host {
             log,
             storage,
             pending,
+            last_opened,
             events,
             handle: Handle::new(),
             tabs: HashMap::new(),
@@ -321,6 +348,7 @@ impl Host {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
             self.expire_calls();
+            self.close_stuck_request_tabs();
             self.exchange_with_pages();
             if !self.is_started && started.elapsed() >= START_TIMEOUT {
                 self.failure = Some("upstream's background did not start".into());
@@ -364,16 +392,26 @@ impl Host {
     fn finish(mut self) -> i32 {
         let open: Vec<u64> = self.tabs.keys().copied().collect();
         open.into_iter().for_each(|id| self.close_tab(id));
-        let alarms = schedule::after_run(schedule::alarms(self.storage.get(ALARMS_KEY)), &self.fired, now_ms());
+        let alarms = schedule::alarms(self.storage.get(ALARMS_KEY));
+        // The first run counts for upstream's interval even when the user started it, as one its alarms start does.
+        let is_counted = *self.storage.get(LAST_OPENED_KEY) != self.last_opened;
+        let fired = if is_counted { alarms.clone() } else { std::mem::take(&mut self.fired) };
+        let alarms = schedule::after_run(alarms, &fired, now_ms());
         self.store(ALARMS_KEY, json!(alarms));
         let summary = match &self.failure {
             Some(failure) => format!("{}; {failure}", summarize(&self.results)),
             None => summarize(&self.results),
         };
-        self.store(LAST_RUN_KEY, json!({ "at": now_ms(), "summary": summary }));
+        // A scheduled run mostly finds nothing to claim, which would soon hide what the last one claimed.
+        let is_empty = self.results.is_empty() && self.failure.is_none();
+        if !is_empty || self.trigger != Trigger::Scheduled || self.storage.get(LAST_RUN_KEY)["claimed"] != true {
+            let has_claimed = self.failure.is_none() && self.results.iter().any(|(_, result)| *result == CLAIMED);
+            self.store(LAST_RUN_KEY, json!({ "at": now_ms(), "summary": summary, "claimed": has_claimed }));
+        }
         self.log.record(&Event::ClaimRunEnded { summary: summary.clone() });
         let mode = if self.trigger == Trigger::DryRun { " --dry-run (nothing ordered)" } else { "" };
-        println!("fgcd claim{mode}: {summary}");
+        // Not `println!`, which panics when nobody reads stdout any more.
+        let _ = writeln!(std::io::stdout(), "fgcd claim{mode}: {summary}");
         i32::from(self.failure.is_some())
     }
 
@@ -387,7 +425,7 @@ impl Host {
                 if label == BACKGROUND_WINDOW {
                     self.failure.get_or_insert("upstream's background page is gone".into());
                 }
-                // Closed by the user, or a moment ago by `close_tab`, which then finds nothing.
+                // Closed by the user, its page crashed, or `close_tab` closed it a moment ago and now finds nothing.
                 if let Some(id) = label.strip_prefix("tab-").and_then(|id| id.parse().ok()) {
                     self.close_tab(id);
                 }
@@ -546,7 +584,7 @@ impl Host {
     /// FGCD's own values.
     fn store(&mut self, key: &str, value: Value) {
         if let Err(error) = self.storage.set(key, value) {
-            eprintln!("fgcd: could not save {key}: {error}");
+            let _ = writeln!(std::io::stderr(), "fgcd: could not save {key}: {error}");
         }
     }
 
@@ -556,7 +594,7 @@ impl Host {
         }
         let text = serde_json::to_string_pretty(&self.pending).expect("the record serializes");
         if let Err(error) = write_private(&pending_path(&self.data_dir), &text) {
-            eprintln!("fgcd: could not save the pending games: {error}");
+            let _ = writeln!(std::io::stderr(), "fgcd: could not save the pending games: {error}");
         }
     }
 
@@ -647,8 +685,11 @@ impl Host {
         let window = store_window::open(&self.app, options, |_| false, on_event).map_err(|error| error.to_string())?;
         let tab = Tab {
             window,
+            opened_url: url.clone(),
             url,
+            has_page: false,
             is_loaded: false,
+            loading_since: Instant::now(),
             is_shown,
             fetches_for,
             asked_at: None,
@@ -718,7 +759,7 @@ impl Host {
     fn end_claim(&mut self, claim: Claim) {
         let is_dry_run = self.trigger == Trigger::DryRun;
         let result = if claim.is_confirmed {
-            "claimed"
+            CLAIMED
         } else if claim.is_owned {
             "already owned"
         } else {
@@ -768,12 +809,28 @@ impl Host {
         let now = Instant::now();
         let late: Vec<u64> = self.open_calls.iter().filter(|(_, call)| now >= call.deadline).map(|(n, _)| *n).collect();
         for n in late {
-            let tab = self.open_calls[&n].tab;
-            if let Some(tab) = self.tabs.get_mut(&tab) {
-                tab.queue.retain(|item| item["n"] != n);
-            }
+            // Gone when closing the tab of the one before settled it.
+            let Some(id) = self.open_calls.get(&n).map(|call| call.tab) else {
+                continue;
+            };
             self.settle_call(n, Err("the page did not answer".into()));
+            let Some(tab) = self.tabs.get_mut(&id) else {
+                continue;
+            };
+            // A request tab's own time limit is shorter, so its answers no longer come through. A store page that has
+            // not even taken a message by now hangs, and upstream would send it the same one up to 20 times.
+            let is_untaken = tab.queue.iter().chain(&tab.sent).any(|item| item["n"] == n);
+            if tab.fetches_for.is_some() || is_untaken {
+                self.close_tab(id);
+            }
         }
+    }
+
+    fn close_stuck_request_tabs(&mut self) {
+        let is_stuck =
+            |tab: &Tab| tab.fetches_for.is_some() && !tab.is_loaded && tab.loading_since.elapsed() >= REQUEST_TAB_TIMEOUT;
+        let stuck: Vec<u64> = self.tabs.iter().filter(|(_, tab)| is_stuck(tab)).map(|(id, _)| *id).collect();
+        stuck.into_iter().for_each(|id| self.close_tab(id));
     }
 
     /// The background's `fetch`: a hidden page of that very host makes the request, so it carries the store's
@@ -809,18 +866,21 @@ impl Host {
             // Sent again when the page was not listening yet.
             tab.claim.get_or_insert(claim);
         }
+        if !self.tabs[&id].has_page {
+            return respond(responder, Err(NOBODY_LISTENS.into()));
+        }
         let n = self.open_call(id, responder);
         let item = json!({ "kind": "message", "n": n, "message": call["message"] });
         self.tabs.get_mut(&id).expect("the tab is open").queue.push(item);
     }
 
     fn new_claim(&self, id: u64) -> Claim {
-        let url = &self.tabs[&id].url;
+        let url = &self.tabs[&id].opened_url;
         let host = url.host_str().unwrap_or_default();
         let store = crate::upstream::scripts_on(host).next().map_or(host.to_string(), |script| script.platform.clone());
         let key = epic_product_key(url.as_str());
         let path = key.clone().unwrap_or_else(|| format!("{host}{}", url.path()));
-        let game = self.find_game(url);
+        let game = find_game(&self.storage, url);
         let title = game.and_then(|game| game["title"].as_str()).unwrap_or(&path).to_string();
         let ends_at = game.and_then(|game| game["endDate"].as_str()).and_then(attempts::parse_utc).filter(|at| *at > 0);
         Claim {
@@ -837,22 +897,6 @@ impl Host {
             needs_user: false,
             report: None,
         }
-    }
-
-    /// The listed game a claim tab was opened for, by its address without the query.
-    fn find_game(&self, url: &Url) -> Option<&Value> {
-        let same_page = |link: &str| {
-            let key = epic_product_key(link);
-            if key.is_some() {
-                return key == epic_product_key(url.as_str());
-            }
-            Url::parse(link).is_ok_and(|link| link.host() == url.host() && link.path() == url.path())
-        };
-        ["local:epicGames", "local:steamGames", "local:gogGames", "local:indieGalaGames"]
-            .into_iter()
-            .filter_map(|key| self.storage.get(key).as_array())
-            .flatten()
-            .find(|game| game["link"].as_str().is_some_and(same_page))
     }
 
     fn start_execute(&mut self, call: &Value, responder: UriSchemeResponder) {
@@ -898,17 +942,19 @@ impl Host {
         let ids: Vec<u64> = self.tabs.keys().copied().collect();
         for id in ids {
             let tab = self.tabs.get_mut(&id).expect("nothing here closes a tab");
+            if !tab.has_page {
+                continue;
+            }
             if let Some(asked_at) = tab.asked_at {
                 if asked_at.elapsed() < EVAL_TIMEOUT {
                     continue;
                 }
-                // Never answered: the page was between two loads.
+                // The page is busy and may still take these. They keep their numbers, so it takes each only once.
                 tab.asked_at = None;
                 tab.exchanged_at = Some(Instant::now());
-                let sent = std::mem::take(&mut tab.sent);
-                self.handle_exchange(id, sent, None);
+                tab.sent.append(&mut tab.queue);
+                tab.queue = std::mem::take(&mut tab.sent);
             }
-            let tab = self.tabs.get_mut(&id).expect("nothing here closes a tab");
             if tab.exchanged_at.is_some_and(|at| at.elapsed() < POLL_INTERVAL) {
                 continue;
             }
@@ -939,7 +985,9 @@ impl Host {
         match event {
             PageEvent::Started(url) => {
                 tab.url = url;
+                tab.has_page = true;
                 tab.is_loaded = false;
+                tab.loading_since = Instant::now();
             }
             PageEvent::Loaded => {
                 tab.is_loaded = true;
@@ -971,7 +1019,7 @@ impl Host {
                 // No handle: the page is not there yet. A message then has nobody to take it, as in a browser.
                 for item in sent {
                     if item["kind"] == "message" {
-                        self.settle_call(item["n"].as_u64().unwrap_or(0), Err("Receiving end does not exist".into()));
+                        self.settle_call(item["n"].as_u64().unwrap_or(0), Err(NOBODY_LISTENS.into()));
                     } else if let Some(tab) = self.tabs.get_mut(&id) {
                         tab.queue.push(item);
                     }
@@ -987,7 +1035,7 @@ impl Host {
                     self.note_claim_sent(id);
                 }
             } else {
-                self.settle_call(n, Err("Receiving end does not exist".into()));
+                self.settle_call(n, Err(NOBODY_LISTENS.into()));
             }
         }
         let Some(tab) = self.tabs.get_mut(&id) else {
@@ -1131,6 +1179,25 @@ impl Host {
     }
 }
 
+/// The listed game a claim tab was opened for, by its address without the query. None for a page several games share,
+/// as Prime Gaming's do.
+fn find_game<'a>(storage: &'a Storage, url: &Url) -> Option<&'a Value> {
+    let same_page = |link: &str| {
+        let key = epic_product_key(link);
+        if key.is_some() {
+            return key == epic_product_key(url.as_str());
+        }
+        Url::parse(link).is_ok_and(|link| link.host() == url.host() && link.path() == url.path())
+    };
+    let mut games = ["local:epicGames", "local:steamGames", "local:gogGames", "local:indieGalaGames", "local:primeGamingGames"]
+        .into_iter()
+        .filter_map(|key| storage.get(key).as_array())
+        .flatten()
+        .filter(|game| game["link"].as_str().is_some_and(same_page));
+    let game = games.next()?;
+    games.all(|other| other["title"] == game["title"]).then_some(game)
+}
+
 fn describe(id: u64, tab: &Tab) -> Value {
     let status = if tab.is_loaded { "complete" } else { "loading" };
     json!({ "id": id, "windowId": id, "url": tab.url.as_str(), "status": status, "active": tab.is_shown })
@@ -1220,6 +1287,24 @@ mod tests {
         assert_eq!(summarize(&[]), "nothing to claim");
         let results = [("A".into(), "claimed"), ("B".into(), "signed out"), ("C".into(), "claimed")];
         assert_eq!(summarize(&results), "claimed: A, C; signed out: B");
+    }
+
+    #[test]
+    fn a_claim_is_named_after_the_one_game_on_its_page() {
+        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-claim-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        let game = |title: &str, link: &str| json!({ "title": title, "link": link });
+        storage.set("local:epicGames", json!([game("A", "https://store.epicgames.com/p/a")])).unwrap();
+        let home = "https://gaming.amazon.com/home";
+        let prime = json!([game("B", home), game("C", home), game("D", "https://luna.amazon.com/claims/d/dp/1?x=1")]);
+        storage.set("local:primeGamingGames", prime).unwrap();
+        let title = |address: &str| {
+            find_game(&storage, &Url::parse(address).unwrap()).map(|game| game["title"].as_str().unwrap().to_string())
+        };
+        assert_eq!(title("https://store.epicgames.com/en-US/p/a").as_deref(), Some("A"));
+        assert_eq!(title("https://luna.amazon.com/claims/d/dp/1").as_deref(), Some("D"));
+        assert_eq!(title(home), None);
+        assert_eq!(title("https://store.steampowered.com/app/1"), None);
     }
 
     #[test]

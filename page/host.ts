@@ -1,4 +1,6 @@
 // The background page's calls to Rust (src/claim.rs), over the app's own URL scheme. Rust answers only this page.
+import { toJson } from "./json";
+
 const nativeFetch = globalThis.fetch.bind(globalThis);
 let callsWaiting = 0;
 
@@ -7,7 +9,7 @@ export const hasCallsWaiting = (): boolean => callsWaiting > 0;
 export async function call<T = any>(op: string, args: Record<string, unknown> = {}): Promise<T> {
     callsWaiting++;
     try {
-        const response = await nativeFetch("/call", { method: "POST", body: JSON.stringify({ op, ...args }) });
+        const response = await nativeFetch("/call", { method: "POST", body: toJson({ op, ...args }) });
         const { value, error } = await response.json();
         if (error !== undefined) throw new Error(error);
         return value;
