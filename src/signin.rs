@@ -13,6 +13,7 @@ use crate::claim::BADGE_KEY;
 use crate::pages;
 use crate::storage::Storage;
 use crate::store_window::{self, Handle, PageEvent};
+use crate::tray::is_switched_on;
 use crate::upstream::{Store, UPSTREAM, store_host};
 
 const WINDOW: &str = "signin";
@@ -95,10 +96,13 @@ fn turn_on(store: &Store, storage: &mut Storage) {
     }
 }
 
-/// Only a run sets upstream's "!" again, so it would stay in the tray after the sign-in it asked for. The next run
-/// brings it back if something else is wrong.
+/// Only a run sets upstream's "!" again, so it would stay in the tray after the sign-in it asked for. It stays while
+/// another store is signed out; the next run brings it back if something else is wrong.
 fn clear_badge(store: &Store, storage: &mut Storage) {
-    if *storage.get(&format!("local:{}", store.login_key)) == true
+    let login = |store: &Store| storage.get(&format!("local:{}", store.login_key)).as_bool();
+    let is_other_out = UPSTREAM.stores.iter().any(|other| login(other) == Some(false) && is_switched_on(other, storage));
+    if login(store) == Some(true)
+        && !is_other_out
         && let Err(error) = storage.set(BADGE_KEY, Value::Null)
     {
         eprintln!("fgcd: could not clear the badge: {error}");
@@ -225,8 +229,12 @@ mod tests {
         storage.set("local:gogLoggedIn", json!(false)).unwrap();
         clear_badge(store("gog"), &mut storage);
         assert_eq!(storage.get(BADGE_KEY), "!");
+        storage.set("local:steamLoggedIn", json!(false)).unwrap();
         clear_badge(store("epic"), &mut storage);
-        assert_eq!(storage.get(BADGE_KEY), &Value::Null);
+        assert_eq!(storage.get(BADGE_KEY), "!", "Steam is on and signed out");
+        storage.set("local:steamLoggedIn", json!(true)).unwrap();
+        clear_badge(store("epic"), &mut storage);
+        assert_eq!(storage.get(BADGE_KEY), &Value::Null, "GOG is signed out but off");
     }
 
     #[test]

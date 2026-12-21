@@ -259,7 +259,7 @@ fn unreadable_view() -> View {
 }
 
 /// utils/platformToggles.ts, resolvePlatformToggles: unset, Epic and Steam are on and the others off.
-fn is_switched_on(store: &Store, storage: &Storage) -> bool {
+pub fn is_switched_on(store: &Store, storage: &Storage) -> bool {
     let toggle = storage.get(&format!("local:{}", store.toggles[0]));
     if ["epic", "steam"].contains(&store.id.as_str()) { *toggle != false } else { *toggle == true }
 }
