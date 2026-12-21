@@ -132,7 +132,8 @@ Kept throughout:
 - A log of every claim attempt and whether a captcha showed, so the rate is a number, not a guess.
 - A captcha is solved in FGCD's own window. It belongs to the checkout page in FGCD's webview, so
   solving one in another browser does nothing.
-- FGCD never raises a window by itself. One appears only when the user clicks.
+- A scheduled run never raises a window. A run the user started brings its window to the front, and keeps it
+  there, when a captcha or another check needs them (changed Dec 21 2026, see "First signed-in dry run").
 
 The flow for one game:
 
@@ -242,6 +243,20 @@ fails when upstream has a content script FGCD does not list.
 - The Windows and Linux paths have not been compiled.
 - Recovery from a failed load, a hung page and a crashed page, and that quitting an FGCD started at login leaves
   its claim run alone.
+
+## First signed-in dry run (Dec 21 2026)
+
+Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing was ordered.
+
+- **Epic had signed FGCD out about a day after the first sign-in**, with no reboot between. Why is not known; a
+  second sign-in worked. Whether that one lasts decides if unattended claims can work.
+- **Demonic Mahjong reached the free order** in about 6 s, with no captcha.
+- **The other four met a captcha.** The owner never saw its window, which opened behind the other apps, and solved
+  none. Each ended 127 to 129 s after its checkout started, which fits upstream's 120 s limit with no free order
+  read. Why the captchas went away unsolved is not known.
+- **The report hid that:** it said "stopped before ordering" for all five and counted four captchas as passed. A
+  dry run now says which of the two it was, the log keeps the checkout's known steps, and a captcha counts as
+  passed only when the free order or the claim followed.
 
 ## Decided later (Dec 20 2026)
 

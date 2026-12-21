@@ -72,7 +72,7 @@ pub struct Options<'a> {
     pub scripts: &'a [Value],
 }
 
-/// A window for FGCD's pages and stores alike: never raised over what the user is doing, never slowed while hidden.
+/// A window for FGCD's pages and stores alike: opened behind what the user is doing, never slowed while hidden.
 pub fn builder<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     WebviewWindowBuilder::new(app, label, url)
         .inner_size(1200.0, 850.0)
@@ -105,6 +105,16 @@ pub fn open(
             });
         })
         .build()
+}
+
+/// In front of every app and kept there: FGCD has no Dock icon to find a covered window by, and macOS may refuse to
+/// make an app active that the user did not just click.
+pub fn raise(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_visible_on_all_workspaces(true);
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_focus();
 }
 
 pub const SCHEME: &str = "fgcd";

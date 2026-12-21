@@ -128,8 +128,8 @@ pub enum Event {
         report: Option<String>,
     },
     ClaimRunStarted { trigger: &'static str, product: Option<String> },
-    /// A message upstream's script sent: its action and, for `reportHealth`, the problem and detail key. Never its
-    /// free-text note.
+    /// A message upstream's script sent: its action and, for `reportHealth`, the problem, the detail key and the
+    /// checkout steps FGCD knows from its note. Never the rest of that free text.
     Report {
         store: String,
         product: Option<String>,
@@ -138,6 +138,8 @@ pub enum Event {
         problem: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         detail_key: Option<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        steps: Vec<String>,
     },
     /// Something from a page that was not acted on.
     Rejected { reason: String },

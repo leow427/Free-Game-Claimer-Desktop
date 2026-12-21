@@ -1119,7 +1119,7 @@ impl Host {
         let known = |list: &[String], value: &Value| list.iter().find(|known| value == known.as_str()).cloned();
         let problem = known(&UPSTREAM.health_problems, &message["data"]["problem"]);
         let detail_key = known(&UPSTREAM.health_detail_keys, &message["data"]["detailKey"]);
-        let is_dry_run = self.trigger == Trigger::DryRun;
+        let steps = checkout_steps(message["data"]["note"].as_str().unwrap_or_default());
         let claim = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut());
         self.log.record(&Event::Report {
             store: crate::upstream::scripts_on(host).next().map_or(String::new(), |script| script.platform.clone()),
@@ -1127,6 +1127,7 @@ impl Host {
             action: action.into(),
             problem: problem.clone(),
             detail_key: detail_key.clone(),
+            steps: steps.clone(),
         });
         let Some(claim) = claim else {
             return;
@@ -1163,15 +1164,18 @@ impl Host {
                 let needs_user = problem == "captcha" || problem == "action";
                 if problem == "captcha" {
                     claim.captcha = true;
-                    claim.captcha_passed = false;
-                } else if claim.captcha && !needs_user {
-                    claim.captcha_passed = true;
                 }
+                // A captcha that is gone may have expired; only what comes after it says that it was passed.
+                let is_free_order = steps.iter().any(|step| step.starts_with(DRY_RUN_STOP));
+                claim.captcha_passed = claim.captcha && is_free_order;
                 claim.needs_user = needs_user;
-                claim.report = Some(report_text(&problem, detail_key.as_deref(), is_dry_run));
+                claim.report = Some(report_text(&problem, detail_key.as_deref(), is_free_order));
                 // Nobody is there to pass it, and a challenge left waiting expires.
                 if needs_user && self.trigger == Trigger::Scheduled {
                     self.close_tab(id);
+                } else if needs_user && let Some(tab) = self.tabs.get_mut(&id) {
+                    tab.is_shown = true;
+                    store_window::raise(&tab.window);
                 }
             }
             _ => {}
@@ -1220,14 +1224,40 @@ fn is_permitted(call: &Value) -> bool {
     all("origins", |origin| store_host(&origin.replace('*', "")).is_some()) && all("permissions", |name| name == "notifications")
 }
 
-fn report_text(problem: &str, detail_key: Option<&str>, is_dry_run: bool) -> &'static str {
+/// Upstream's step for a dry run that found the free order and left it.
+const DRY_RUN_STOP: &str = "captured, not ordered";
+
+/// The steps in a checkout's note ("Get 0s > captcha 4s; 6s in all; ..."), only those on this list.
+fn checkout_steps(note: &str) -> Vec<String> {
+    const KNOWN: [&str; 9] = [
+        "Get",
+        "captcha",
+        "captcha passed",
+        "Device not supported",
+        "brought forward",
+        "not brought forward",
+        "not clicked",
+        "paid total",
+        DRY_RUN_STOP,
+    ];
+    let steps = note.split("; ").next().unwrap_or_default().split(" > ");
+    steps
+        .filter_map(|part| {
+            let (step, time) = part.split(" ×").next()?.rsplit_once(' ')?;
+            let seconds: u32 = time.strip_suffix('s')?.parse().ok()?;
+            KNOWN.contains(&step).then(|| format!("{step} {seconds}s"))
+        })
+        .collect()
+}
+
+fn report_text(problem: &str, detail_key: Option<&str>, is_free_order: bool) -> &'static str {
     match (problem, detail_key) {
         ("captcha", _) => "a captcha needs you",
         ("action", _) => "the store's age gate or security check needs you",
         ("unfinished", _) => "the checkout did not finish in time",
         ("notFree", _) => "the checkout showed a price, so nothing was ordered",
         ("network", _) => "the store did not answer",
-        ("changed", Some("healthEpicOrderUnchecked")) if is_dry_run => "stopped before ordering",
+        ("changed", Some("healthEpicOrderUnchecked")) if is_free_order => "reached the free order, not ordered",
         ("changed", Some("healthEpicOrderUnchecked")) => "stopped in the checkout: no free order to click",
         ("changed", Some("healthEpicGetButtonMissing")) => "no Get button on the page",
         _ => "upstream's script did not recognise the page",
@@ -1308,8 +1338,16 @@ mod tests {
     }
 
     #[test]
-    fn a_dry_runs_stop_is_no_problem() {
-        assert_eq!(report_text("changed", Some("healthEpicOrderUnchecked"), true), "stopped before ordering");
-        assert_ne!(report_text("changed", Some("healthEpicOrderUnchecked"), false), "stopped before ordering");
+    fn a_dry_run_that_found_no_free_order_says_so() {
+        let text = |is_free_order| report_text("changed", Some("healthEpicOrderUnchecked"), is_free_order);
+        assert_eq!(text(true), "reached the free order, not ordered");
+        assert_eq!(text(false), "stopped in the checkout: no free order to click");
+    }
+
+    #[test]
+    fn only_known_steps_are_taken_from_a_checkouts_note() {
+        let note = "Get 0s > captcha 4s > Hello Leo 5s > Device not supported 6s ×2 > captured, not ordered 7s; 7s in all; labels: page";
+        assert_eq!(checkout_steps(note), ["Get 0s", "captcha 4s", "Device not supported 6s", "captured, not ordered 7s"]);
+        assert!(checkout_steps("captcha soon; captured, not ordered 7s").is_empty());
     }
 }

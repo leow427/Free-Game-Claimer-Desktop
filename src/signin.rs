@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use tauri::{RunEvent, Url, WebviewWindow, WindowEvent};
+use tauri::{Manager, RunEvent, Url, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Tracker, now_ms};
 use crate::claim::BADGE_KEY;
@@ -63,7 +63,6 @@ pub fn run(context: tauri::Context, store: &'static Store, log: Log, mut storage
                 let _ = pages.send(SigninEvent::Page(event));
             };
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
-            let _ = window.set_focus();
             let app = app.handle().clone();
             std::thread::spawn(move || {
                 let mut signin = Signin { store, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None };
@@ -74,7 +73,16 @@ pub fn run(context: tauri::Context, store: &'static Store, log: Log, mut storage
         })
         .build(context)
         .expect("the app starts");
-    let code = app.run_return(move |_, event| match event {
+    let code = app.run_return(move |app, event| match event {
+        // Not before: macOS ignores it while the app still launches.
+        RunEvent::Ready => {
+            if let Some(window) = app.get_webview_window(WINDOW) {
+                store_window::raise(&window);
+                // A sign-in's popup has to come over it.
+                let _ = window.set_always_on_top(false);
+                let _ = window.set_visible_on_all_workspaces(false);
+            }
+        }
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == WINDOW => {
             let _ = closed.send(SigninEvent::Closed);
         }

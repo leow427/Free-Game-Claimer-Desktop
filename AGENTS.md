@@ -38,9 +38,9 @@ an implementation detail.
 
 ## Working alongside other sessions
 
-- One writer per working tree. Use a branch and a git worktree of your own.
-- Commit on your branch. Do not push and do not merge into `main`; the owner's main session
-  reviews and merges.
+- One writer per working tree. The owner's main session works and commits on `main` directly.
+- Any other session uses a branch and a git worktree of its own, commits there and does not merge; the main
+  session reviews and merges. Nobody pushes unless the owner asks.
 - A decision or a test result that others need goes into `docs/plan.md`.
 
 ## Commands
