@@ -1,7 +1,7 @@
 # Plan for Free Game Claimer Desktop (FGCD)
 
-Written Dec 20 2026 from a read of upstream at `75e32ba` (v4.3.3). Nothing here has been tested
-against a live store yet.
+Written Dec 20 2026 from a read of upstream at `75e32ba` (v4.3.3). The design sections came before any
+test; "First test" and "Where it stands" say what has been tried live since.
 
 ## What upstream is
 
@@ -193,7 +193,7 @@ app only watched.
 
 ## Where it stands
 
-Dec 20 2026, branch `feat/host-background`. The host is complete; nothing has been claimed signed in.
+Dec 21 2026. The host is complete; no claim run has been made signed in.
 
 **How it works.** `fgcd claim` runs upstream's `background.ts` in a hidden page of FGCD's own
 (`page/background*.ts`, `page/host.ts`), served over the `fgcd:` scheme to that window only. `src/claim.rs`
@@ -213,6 +213,11 @@ saved in `storage.json`; the tray starts `claim --scheduled` when one is due, al
 went back, at least 15 minutes apart. The captcha plan above is in `src/flow.rs`. A bundled app keeps its WebKit
 session under its bundle identifier (`io.github.leow427.fgcd`), not under `fgcd`: the owner signs in again in the
 bundled app.
+
+The webview reports nothing for a page that fails to load, so a request page not loaded after 10 s is closed and
+upstream's own retry opens a fresh one. A page whose process crashes, or that takes no message for 65 s, is
+closed; for the background's own page the run fails. `cargo build` refuses a `dist/` older than its sources, and the bundling
+fails when upstream has a content script FGCD does not list.
 
 **Tried live, signed out, as `fgcd-dev` with `FGCD_DATA_DIR` set**
 
@@ -235,9 +240,21 @@ bundled app.
   Prime Gaming claims, code redeeming, the Microsoft frame and `scripting.executeScript`.
 - The tray's menu items by hand, notifications and the "user is present" check.
 - The Windows and Linux paths have not been compiled.
+- Recovery from a failed load, a hung page and a crashed page, and that quitting an FGCD started at login leaves
+  its claim run alone.
 
 ## Decided later (Dec 20 2026)
 
 - **FGCD checks every 6 hours.** It sets upstream's `claimFrequency` to every 6 hours when it is unset; upstream's
   default is daily, but its rule that a game is retried only 24 hours later can then skip a day. Confirmed by
   the owner.
+
+## Open after the review of Dec 21 2026
+
+1. **Prime Gaming is reported as a problem on every run.** Upstream's background lookup needs
+   `declarativeNetRequest` to set the request's Origin, and FGCD leaves that undefined, so upstream records a
+   problem and the tray shows "FGCD !". FGCD already makes the request from a page on that same host, so the
+   Origin should be right without the rule, and a stand-in that does nothing may be all it needs. Not tried.
+2. **A quiet run gives up at once on Epic's security check** ("Just a moment…"), which can pass by itself, and
+   counts it as one of the three quiet tries. Waiting about 30 s first would only be waiting. No such check has
+   been seen yet; the attempt log shows it as problem `action`, detail `healthEpicSecurityCheck`.

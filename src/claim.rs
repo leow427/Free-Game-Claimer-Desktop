@@ -52,6 +52,8 @@ const NOBODY_LISTENS: &str = "Receiving end does not exist";
 
 pub const LAST_RUN_KEY: &str = "fgcd:lastRun";
 pub const BADGE_KEY: &str = "fgcd:badge";
+const LAST_OPENED_KEY: &str = "local:lastOpened";
+const CLAIMED: &str = "claimed";
 /// The upstream version the stored values are from; none before the first run.
 const INSTALLED_KEY: &str = "fgcd:upstreamVersion";
 
@@ -270,6 +272,8 @@ struct Host {
     open_messages: HashMap<u64, (u64, String, u64)>,
     registered: Vec<Value>,
     fired: Vec<Alarm>,
+    /// Upstream's time of the last run it counts, as it was before this one.
+    last_opened: Value,
     last_number: u64,
     is_started: bool,
     /// Messages and storage changes.
@@ -292,6 +296,7 @@ impl Host {
         pending: Pending,
         events: Sender<HostEvent>,
     ) -> Host {
+        let last_opened = storage.get(LAST_OPENED_KEY).clone();
         Host {
             app,
             background,
@@ -301,6 +306,7 @@ impl Host {
             log,
             storage,
             pending,
+            last_opened,
             events,
             handle: Handle::new(),
             tabs: HashMap::new(),
@@ -386,14 +392,21 @@ impl Host {
     fn finish(mut self) -> i32 {
         let open: Vec<u64> = self.tabs.keys().copied().collect();
         open.into_iter().for_each(|id| self.close_tab(id));
-        let alarms = schedule::after_run(schedule::alarms(self.storage.get(ALARMS_KEY)), &self.fired, now_ms());
+        let alarms = schedule::alarms(self.storage.get(ALARMS_KEY));
+        // The first run counts for upstream's interval even when the user started it, as one its alarms start does.
+        let is_counted = *self.storage.get(LAST_OPENED_KEY) != self.last_opened;
+        let fired = if is_counted { alarms.clone() } else { std::mem::take(&mut self.fired) };
+        let alarms = schedule::after_run(alarms, &fired, now_ms());
         self.store(ALARMS_KEY, json!(alarms));
         let summary = match &self.failure {
             Some(failure) => format!("{}; {failure}", summarize(&self.results)),
             None => summarize(&self.results),
         };
-        if is_worth_showing(self.trigger, !self.results.is_empty(), self.failure.is_some(), self.storage.get(LAST_RUN_KEY)) {
-            self.store(LAST_RUN_KEY, json!({ "at": now_ms(), "summary": summary, "failed": self.failure.is_some() }));
+        // A scheduled run mostly finds nothing to claim, which would soon hide what the last one claimed.
+        let is_empty = self.results.is_empty() && self.failure.is_none();
+        if !is_empty || self.trigger != Trigger::Scheduled || self.storage.get(LAST_RUN_KEY)["claimed"] != true {
+            let has_claimed = self.failure.is_none() && self.results.iter().any(|(_, result)| *result == CLAIMED);
+            self.store(LAST_RUN_KEY, json!({ "at": now_ms(), "summary": summary, "claimed": has_claimed }));
         }
         self.log.record(&Event::ClaimRunEnded { summary: summary.clone() });
         let mode = if self.trigger == Trigger::DryRun { " --dry-run (nothing ordered)" } else { "" };
@@ -746,7 +759,7 @@ impl Host {
     fn end_claim(&mut self, claim: Claim) {
         let is_dry_run = self.trigger == Trigger::DryRun;
         let result = if claim.is_confirmed {
-            "claimed"
+            CLAIMED
         } else if claim.is_owned {
             "already owned"
         } else {
@@ -804,10 +817,10 @@ impl Host {
             let Some(tab) = self.tabs.get_mut(&id) else {
                 continue;
             };
-            tab.queue.retain(|item| item["n"] != n);
-            tab.sent.retain(|item| item["n"] != n);
-            // The page's own time limit is shorter, so its answers no longer come through.
-            if tab.fetches_for.is_some() {
+            // A request tab's own time limit is shorter, so its answers no longer come through. A store page that has
+            // not even taken a message by now hangs, and upstream would send it the same one up to 20 times.
+            let is_untaken = tab.queue.iter().chain(&tab.sent).any(|item| item["n"] == n);
+            if tab.fetches_for.is_some() || is_untaken {
                 self.close_tab(id);
             }
         }
@@ -1221,12 +1234,6 @@ fn report_text(problem: &str, detail_key: Option<&str>, is_dry_run: bool) -> &'s
     }
 }
 
-/// Whether a run's summary replaces the tray's "Last run". A scheduled run mostly finds nothing to claim, which would
-/// soon hide what the last one claimed.
-fn is_worth_showing(trigger: Trigger, has_results: bool, has_failed: bool, last: &Value) -> bool {
-    trigger != Trigger::Scheduled || has_results || has_failed || last.is_null() || last["failed"] == true
-}
-
 /// "claimed: A, B; signed out: C", in the order the results first came up.
 fn summarize(results: &[(String, &'static str)]) -> String {
     let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
@@ -1280,18 +1287,6 @@ mod tests {
         assert_eq!(summarize(&[]), "nothing to claim");
         let results = [("A".into(), "claimed"), ("B".into(), "signed out"), ("C".into(), "claimed")];
         assert_eq!(summarize(&results), "claimed: A, C; signed out: B");
-    }
-
-    #[test]
-    fn an_empty_scheduled_run_does_not_hide_the_last_result() {
-        let claimed = json!({ "at": 1, "summary": "claimed: A", "failed": false });
-        let failed = json!({ "at": 1, "summary": "nothing to claim; it failed", "failed": true });
-        assert!(!is_worth_showing(Trigger::Scheduled, false, false, &claimed));
-        assert!(is_worth_showing(Trigger::Scheduled, true, false, &claimed));
-        assert!(is_worth_showing(Trigger::Scheduled, false, true, &claimed));
-        assert!(is_worth_showing(Trigger::Scheduled, false, false, &failed));
-        assert!(is_worth_showing(Trigger::Scheduled, false, false, &Value::Null));
-        assert!(is_worth_showing(Trigger::ClaimNow, false, false, &claimed));
     }
 
     #[test]
