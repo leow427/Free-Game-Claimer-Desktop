@@ -31,9 +31,12 @@ const BACKGROUND_PAGE: &str = "<!DOCTYPE html><meta charset=\"utf-8\"><title>FGC
 const BACKGROUND_POLICY: &str = "default-src 'none'; script-src 'self'; connect-src 'self'";
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-/// How long one evaluation in a page may take. One made while a page loads is dropped by wry.
+/// How long one evaluation in a page may take before the page is asked again.
 const EVAL_TIMEOUT: Duration = Duration::from_secs(5);
 const START_TIMEOUT: Duration = Duration::from_secs(60);
+/// The webview says nothing of a page that fails to load, so a request tab that takes this long is given up. Short,
+/// so that upstream's retries, 60 s in all, get a fresh one.
+const REQUEST_TAB_TIMEOUT: Duration = Duration::from_secs(10);
 /// A little more than page/handle.ts gives a request, so the page's own answer comes first.
 const CALL_TIMEOUT: Duration = Duration::from_secs(65);
 /// Once the background has nothing left to do, claim tabs it does not wait for (all but Epic's) get this long; a
@@ -42,6 +45,9 @@ const TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const SHOWN_TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// More than any honest run: an Epic tab takes at most 15 minutes and there are a few.
 const RUN_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// What a browser says when a page has no listener for a message; upstream then sends it again.
+const NOBODY_LISTENS: &str = "Receiving end does not exist";
 
 pub const LAST_RUN_KEY: &str = "fgcd:lastRun";
 pub const BADGE_KEY: &str = "fgcd:badge";
@@ -117,6 +123,14 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
     let builder = builder.activate_ignoring_other_apps(false);
     let data_dir = data_dir.to_path_buf();
     let window_events = events.clone();
+    // Tauri would reload the page: the background would run twice, and a store page would have lost its claim.
+    #[cfg(target_os = "macos")]
+    let builder = {
+        let events = events.clone();
+        builder.on_web_content_process_terminate(move |webview| {
+            let _ = events.send(HostEvent::WindowGone(webview.label().into()));
+        })
+    };
     let app = builder
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -208,7 +222,10 @@ struct Claim {
 struct Tab {
     window: WebviewWindow,
     url: Url,
+    /// A page has come; wry drops an evaluation made before that.
+    has_page: bool,
     is_loaded: bool,
+    loading_since: Instant,
     is_shown: bool,
     /// The host it makes the background's requests to; such a tab is no tab to upstream.
     fetches_for: Option<String>,
@@ -321,6 +338,7 @@ impl Host {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
             self.expire_calls();
+            self.close_stuck_request_tabs();
             self.exchange_with_pages();
             if !self.is_started && started.elapsed() >= START_TIMEOUT {
                 self.failure = Some("upstream's background did not start".into());
@@ -387,7 +405,7 @@ impl Host {
                 if label == BACKGROUND_WINDOW {
                     self.failure.get_or_insert("upstream's background page is gone".into());
                 }
-                // Closed by the user, or a moment ago by `close_tab`, which then finds nothing.
+                // Closed by the user, its page crashed, or `close_tab` closed it a moment ago and now finds nothing.
                 if let Some(id) = label.strip_prefix("tab-").and_then(|id| id.parse().ok()) {
                     self.close_tab(id);
                 }
@@ -648,7 +666,9 @@ impl Host {
         let tab = Tab {
             window,
             url,
+            has_page: false,
             is_loaded: false,
+            loading_since: Instant::now(),
             is_shown,
             fetches_for,
             asked_at: None,
@@ -768,12 +788,28 @@ impl Host {
         let now = Instant::now();
         let late: Vec<u64> = self.open_calls.iter().filter(|(_, call)| now >= call.deadline).map(|(n, _)| *n).collect();
         for n in late {
-            let tab = self.open_calls[&n].tab;
-            if let Some(tab) = self.tabs.get_mut(&tab) {
-                tab.queue.retain(|item| item["n"] != n);
-            }
+            // Gone when closing the tab of the one before settled it.
+            let Some(id) = self.open_calls.get(&n).map(|call| call.tab) else {
+                continue;
+            };
             self.settle_call(n, Err("the page did not answer".into()));
+            let Some(tab) = self.tabs.get_mut(&id) else {
+                continue;
+            };
+            tab.queue.retain(|item| item["n"] != n);
+            tab.sent.retain(|item| item["n"] != n);
+            // The page's own time limit is shorter, so its answers no longer come through.
+            if tab.fetches_for.is_some() {
+                self.close_tab(id);
+            }
         }
+    }
+
+    fn close_stuck_request_tabs(&mut self) {
+        let is_stuck =
+            |tab: &Tab| tab.fetches_for.is_some() && !tab.is_loaded && tab.loading_since.elapsed() >= REQUEST_TAB_TIMEOUT;
+        let stuck: Vec<u64> = self.tabs.iter().filter(|(_, tab)| is_stuck(tab)).map(|(id, _)| *id).collect();
+        stuck.into_iter().for_each(|id| self.close_tab(id));
     }
 
     /// The background's `fetch`: a hidden page of that very host makes the request, so it carries the store's
@@ -808,6 +844,9 @@ impl Host {
             let tab = self.tabs.get_mut(&id).expect("the tab is open");
             // Sent again when the page was not listening yet.
             tab.claim.get_or_insert(claim);
+        }
+        if !self.tabs[&id].has_page {
+            return respond(responder, Err(NOBODY_LISTENS.into()));
         }
         let n = self.open_call(id, responder);
         let item = json!({ "kind": "message", "n": n, "message": call["message"] });
@@ -898,17 +937,19 @@ impl Host {
         let ids: Vec<u64> = self.tabs.keys().copied().collect();
         for id in ids {
             let tab = self.tabs.get_mut(&id).expect("nothing here closes a tab");
+            if !tab.has_page {
+                continue;
+            }
             if let Some(asked_at) = tab.asked_at {
                 if asked_at.elapsed() < EVAL_TIMEOUT {
                     continue;
                 }
-                // Never answered: the page was between two loads.
+                // The page is busy and may still take these. They keep their numbers, so it takes each only once.
                 tab.asked_at = None;
                 tab.exchanged_at = Some(Instant::now());
-                let sent = std::mem::take(&mut tab.sent);
-                self.handle_exchange(id, sent, None);
+                tab.sent.append(&mut tab.queue);
+                tab.queue = std::mem::take(&mut tab.sent);
             }
-            let tab = self.tabs.get_mut(&id).expect("nothing here closes a tab");
             if tab.exchanged_at.is_some_and(|at| at.elapsed() < POLL_INTERVAL) {
                 continue;
             }
@@ -939,7 +980,9 @@ impl Host {
         match event {
             PageEvent::Started(url) => {
                 tab.url = url;
+                tab.has_page = true;
                 tab.is_loaded = false;
+                tab.loading_since = Instant::now();
             }
             PageEvent::Loaded => {
                 tab.is_loaded = true;
@@ -971,7 +1014,7 @@ impl Host {
                 // No handle: the page is not there yet. A message then has nobody to take it, as in a browser.
                 for item in sent {
                     if item["kind"] == "message" {
-                        self.settle_call(item["n"].as_u64().unwrap_or(0), Err("Receiving end does not exist".into()));
+                        self.settle_call(item["n"].as_u64().unwrap_or(0), Err(NOBODY_LISTENS.into()));
                     } else if let Some(tab) = self.tabs.get_mut(&id) {
                         tab.queue.push(item);
                     }
@@ -987,7 +1030,7 @@ impl Host {
                     self.note_claim_sent(id);
                 }
             } else {
-                self.settle_call(n, Err("Receiving end does not exist".into()));
+                self.settle_call(n, Err(NOBODY_LISTENS.into()));
             }
         }
         let Some(tab) = self.tabs.get_mut(&id) else {
