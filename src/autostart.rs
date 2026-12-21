@@ -4,9 +4,10 @@
 use std::io;
 use std::path::Path;
 
-/// `id`: the app's bundle identifier, so a test build never touches the installed app's entry.
+/// `id`: the app's bundle identifier, so a test build never touches the installed app's entry. An entry that starts
+/// something else, such as this app before it was moved, is not on.
 pub fn is_on(id: &str) -> bool {
-    platform::is_on(id)
+    std::env::current_exe().is_ok_and(|exe| platform::is_on(&exe, id))
 }
 
 pub fn set(on: bool, id: &str) -> io::Result<()> {
@@ -27,8 +28,8 @@ mod platform {
     use std::fs;
     use std::path::PathBuf;
 
-    pub fn is_on(id: &str) -> bool {
-        path(id).is_some_and(|path| path.exists())
+    pub fn is_on(exe: &Path, id: &str) -> bool {
+        path(id).and_then(|path| fs::read_to_string(path).ok()).is_some_and(|text| text == entry(exe, id))
     }
 
     pub fn add(exe: &Path, id: &str) -> io::Result<()> {
@@ -45,7 +46,7 @@ mod platform {
     }
 
     #[cfg(target_os = "macos")]
-    fn path(id: &str) -> Option<PathBuf> {
+    pub fn path(id: &str) -> Option<PathBuf> {
         Some(dirs::home_dir()?.join(format!("Library/LaunchAgents/{id}.plist")))
     }
 
@@ -101,23 +102,32 @@ mod platform {
 
     const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
-    fn reg(args: &[&str]) -> io::Result<()> {
+    fn reg(args: &[&str]) -> io::Result<String> {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let output = Command::new("reg").args(args).creation_flags(CREATE_NO_WINDOW).output()?;
-        if output.status.success() { Ok(()) } else { Err(io::Error::other(String::from_utf8_lossy(&output.stderr).into_owned())) }
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        if output.status.success() { Ok(text(&output.stdout)) } else { Err(io::Error::other(text(&output.stderr))) }
     }
 
-    pub fn is_on(id: &str) -> bool {
-        reg(&["query", RUN_KEY, "/v", id]).is_ok()
+    fn entry(exe: &Path) -> String {
+        format!("\"{}\"", exe.display())
+    }
+
+    /// Searched for by its data: reg.exe prints a path in the console's code page, so it cannot be compared here.
+    pub fn is_on(exe: &Path, id: &str) -> bool {
+        reg(&["query", RUN_KEY, "/f", &entry(exe), "/d", "/e"]).is_ok_and(|found| found.contains(id))
     }
 
     pub fn add(exe: &Path, id: &str) -> io::Result<()> {
-        reg(&["add", RUN_KEY, "/v", id, "/d", &format!("\"{}\"", exe.display()), "/f"])
+        reg(&["add", RUN_KEY, "/v", id, "/d", &entry(exe), "/f"]).map(|_| ())
     }
 
     pub fn remove(id: &str) -> io::Result<()> {
-        if is_on(id) { reg(&["delete", RUN_KEY, "/v", id, "/f"]) } else { Ok(()) }
+        if reg(&["query", RUN_KEY, "/v", id]).is_err() {
+            return Ok(());
+        }
+        reg(&["delete", RUN_KEY, "/v", id, "/f"]).map(|_| ())
     }
 }
 
@@ -140,14 +150,32 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
-    /// Writes to `$HOME/Library/LaunchAgents`: run with HOME pointing at a scratch directory.
+    #[test]
+    fn on_then_off_in_a_scratch_home() {
+        let home = std::env::temp_dir().join(format!("fgcd-autostart-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "autostart::tests::on_then_off_leaves_nothing"])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && printed.contains("1 passed"), "{printed}");
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    /// Writes to `$HOME/Library/LaunchAgents`: the test above runs it with HOME pointing at a scratch directory.
     #[test]
     #[ignore]
     fn on_then_off_leaves_nothing() {
         assert!(!is_on("x.test"));
         set(true, "x.test").unwrap();
         assert!(is_on("x.test"));
-        set(false, "x.test").unwrap();
+        // What the app wrote before it was moved.
+        let path = platform::path("x.test").unwrap();
+        std::fs::write(&path, platform::entry(Path::new("/elsewhere/fgcd"), "x.test")).unwrap();
         assert!(!is_on("x.test"));
+        set(false, "x.test").unwrap();
+        assert!(!path.exists());
     }
 }
