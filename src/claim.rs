@@ -7,6 +7,7 @@
 //! is upstream's.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -149,7 +150,8 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
             // The run's own limit needs its thread to be alive and the app to answer it.
             std::thread::spawn(|| {
                 std::thread::sleep(RUN_TIMEOUT + Duration::from_secs(5 * 60));
-                eprintln!("fgcd: the run did not end by itself");
+                // `eprintln!` panics when nobody reads stderr any more.
+                let _ = writeln!(std::io::stderr(), "fgcd: the run did not end by itself");
                 std::process::exit(1);
             });
             Ok(())
@@ -222,6 +224,8 @@ struct Claim {
 struct Tab {
     window: WebviewWindow,
     url: Url,
+    /// The address it was opened with, which names the claim: `url` follows the store's redirects.
+    opened_url: Url,
     /// A page has come; wry drops an evaluation made before that.
     has_page: bool,
     is_loaded: bool,
@@ -388,10 +392,13 @@ impl Host {
             Some(failure) => format!("{}; {failure}", summarize(&self.results)),
             None => summarize(&self.results),
         };
-        self.store(LAST_RUN_KEY, json!({ "at": now_ms(), "summary": summary }));
+        if is_worth_showing(self.trigger, !self.results.is_empty(), self.failure.is_some(), self.storage.get(LAST_RUN_KEY)) {
+            self.store(LAST_RUN_KEY, json!({ "at": now_ms(), "summary": summary, "failed": self.failure.is_some() }));
+        }
         self.log.record(&Event::ClaimRunEnded { summary: summary.clone() });
         let mode = if self.trigger == Trigger::DryRun { " --dry-run (nothing ordered)" } else { "" };
-        println!("fgcd claim{mode}: {summary}");
+        // Not `println!`, which panics when nobody reads stdout any more.
+        let _ = writeln!(std::io::stdout(), "fgcd claim{mode}: {summary}");
         i32::from(self.failure.is_some())
     }
 
@@ -564,7 +571,7 @@ impl Host {
     /// FGCD's own values.
     fn store(&mut self, key: &str, value: Value) {
         if let Err(error) = self.storage.set(key, value) {
-            eprintln!("fgcd: could not save {key}: {error}");
+            let _ = writeln!(std::io::stderr(), "fgcd: could not save {key}: {error}");
         }
     }
 
@@ -574,7 +581,7 @@ impl Host {
         }
         let text = serde_json::to_string_pretty(&self.pending).expect("the record serializes");
         if let Err(error) = write_private(&pending_path(&self.data_dir), &text) {
-            eprintln!("fgcd: could not save the pending games: {error}");
+            let _ = writeln!(std::io::stderr(), "fgcd: could not save the pending games: {error}");
         }
     }
 
@@ -665,6 +672,7 @@ impl Host {
         let window = store_window::open(&self.app, options, |_| false, on_event).map_err(|error| error.to_string())?;
         let tab = Tab {
             window,
+            opened_url: url.clone(),
             url,
             has_page: false,
             is_loaded: false,
@@ -854,12 +862,12 @@ impl Host {
     }
 
     fn new_claim(&self, id: u64) -> Claim {
-        let url = &self.tabs[&id].url;
+        let url = &self.tabs[&id].opened_url;
         let host = url.host_str().unwrap_or_default();
         let store = crate::upstream::scripts_on(host).next().map_or(host.to_string(), |script| script.platform.clone());
         let key = epic_product_key(url.as_str());
         let path = key.clone().unwrap_or_else(|| format!("{host}{}", url.path()));
-        let game = self.find_game(url);
+        let game = find_game(&self.storage, url);
         let title = game.and_then(|game| game["title"].as_str()).unwrap_or(&path).to_string();
         let ends_at = game.and_then(|game| game["endDate"].as_str()).and_then(attempts::parse_utc).filter(|at| *at > 0);
         Claim {
@@ -876,22 +884,6 @@ impl Host {
             needs_user: false,
             report: None,
         }
-    }
-
-    /// The listed game a claim tab was opened for, by its address without the query.
-    fn find_game(&self, url: &Url) -> Option<&Value> {
-        let same_page = |link: &str| {
-            let key = epic_product_key(link);
-            if key.is_some() {
-                return key == epic_product_key(url.as_str());
-            }
-            Url::parse(link).is_ok_and(|link| link.host() == url.host() && link.path() == url.path())
-        };
-        ["local:epicGames", "local:steamGames", "local:gogGames", "local:indieGalaGames"]
-            .into_iter()
-            .filter_map(|key| self.storage.get(key).as_array())
-            .flatten()
-            .find(|game| game["link"].as_str().is_some_and(same_page))
     }
 
     fn start_execute(&mut self, call: &Value, responder: UriSchemeResponder) {
@@ -1174,6 +1166,25 @@ impl Host {
     }
 }
 
+/// The listed game a claim tab was opened for, by its address without the query. None for a page several games share,
+/// as Prime Gaming's do.
+fn find_game<'a>(storage: &'a Storage, url: &Url) -> Option<&'a Value> {
+    let same_page = |link: &str| {
+        let key = epic_product_key(link);
+        if key.is_some() {
+            return key == epic_product_key(url.as_str());
+        }
+        Url::parse(link).is_ok_and(|link| link.host() == url.host() && link.path() == url.path())
+    };
+    let mut games = ["local:epicGames", "local:steamGames", "local:gogGames", "local:indieGalaGames", "local:primeGamingGames"]
+        .into_iter()
+        .filter_map(|key| storage.get(key).as_array())
+        .flatten()
+        .filter(|game| game["link"].as_str().is_some_and(same_page));
+    let game = games.next()?;
+    games.all(|other| other["title"] == game["title"]).then_some(game)
+}
+
 fn describe(id: u64, tab: &Tab) -> Value {
     let status = if tab.is_loaded { "complete" } else { "loading" };
     json!({ "id": id, "windowId": id, "url": tab.url.as_str(), "status": status, "active": tab.is_shown })
@@ -1208,6 +1219,12 @@ fn report_text(problem: &str, detail_key: Option<&str>, is_dry_run: bool) -> &'s
         ("changed", Some("healthEpicGetButtonMissing")) => "no Get button on the page",
         _ => "upstream's script did not recognise the page",
     }
+}
+
+/// Whether a run's summary replaces the tray's "Last run". A scheduled run mostly finds nothing to claim, which would
+/// soon hide what the last one claimed.
+fn is_worth_showing(trigger: Trigger, has_results: bool, has_failed: bool, last: &Value) -> bool {
+    trigger != Trigger::Scheduled || has_results || has_failed || last.is_null() || last["failed"] == true
 }
 
 /// "claimed: A, B; signed out: C", in the order the results first came up.
@@ -1263,6 +1280,36 @@ mod tests {
         assert_eq!(summarize(&[]), "nothing to claim");
         let results = [("A".into(), "claimed"), ("B".into(), "signed out"), ("C".into(), "claimed")];
         assert_eq!(summarize(&results), "claimed: A, C; signed out: B");
+    }
+
+    #[test]
+    fn an_empty_scheduled_run_does_not_hide_the_last_result() {
+        let claimed = json!({ "at": 1, "summary": "claimed: A", "failed": false });
+        let failed = json!({ "at": 1, "summary": "nothing to claim; it failed", "failed": true });
+        assert!(!is_worth_showing(Trigger::Scheduled, false, false, &claimed));
+        assert!(is_worth_showing(Trigger::Scheduled, true, false, &claimed));
+        assert!(is_worth_showing(Trigger::Scheduled, false, true, &claimed));
+        assert!(is_worth_showing(Trigger::Scheduled, false, false, &failed));
+        assert!(is_worth_showing(Trigger::Scheduled, false, false, &Value::Null));
+        assert!(is_worth_showing(Trigger::ClaimNow, false, false, &claimed));
+    }
+
+    #[test]
+    fn a_claim_is_named_after_the_one_game_on_its_page() {
+        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-claim-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        let game = |title: &str, link: &str| json!({ "title": title, "link": link });
+        storage.set("local:epicGames", json!([game("A", "https://store.epicgames.com/p/a")])).unwrap();
+        let home = "https://gaming.amazon.com/home";
+        let prime = json!([game("B", home), game("C", home), game("D", "https://luna.amazon.com/claims/d/dp/1?x=1")]);
+        storage.set("local:primeGamingGames", prime).unwrap();
+        let title = |address: &str| {
+            find_game(&storage, &Url::parse(address).unwrap()).map(|game| game["title"].as_str().unwrap().to_string())
+        };
+        assert_eq!(title("https://store.epicgames.com/en-US/p/a").as_deref(), Some("A"));
+        assert_eq!(title("https://luna.amazon.com/claims/d/dp/1").as_deref(), Some("D"));
+        assert_eq!(title(home), None);
+        assert_eq!(title("https://store.steampowered.com/app/1"), None);
     }
 
     #[test]
