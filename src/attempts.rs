@@ -292,21 +292,20 @@ pub struct Summary {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Summaries {
     pub manual: Summary,
-    /// By store.
+    /// This and `dry_run` by store.
     pub auto: BTreeMap<String, Summary>,
-    pub dry_run: Summary,
+    pub dry_run: BTreeMap<String, Summary>,
 }
 
 pub fn summarize(log: &str) -> Summaries {
     let mut summaries = Summaries::default();
     for entry in log.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
         // Lines from before claim runs existed have no mode: the owner clicked.
+        // Lines from before the other stores existed name none: Epic's.
+        let store = entry["store"].as_str().unwrap_or(EPIC).to_string();
         let summary = match (entry["mode"].as_str(), entry["dry_run"] == true) {
-            (Some("auto"), true) => &mut summaries.dry_run,
-            // Lines from before the other stores existed name none: Epic's.
-            (Some("auto"), false) => {
-                summaries.auto.entry(entry["store"].as_str().unwrap_or(EPIC).to_string()).or_default()
-            }
+            (Some("auto"), true) => summaries.dry_run.entry(store).or_default(),
+            (Some("auto"), false) => summaries.auto.entry(store).or_default(),
             _ => &mut summaries.manual,
         };
         match entry["event"].as_str() {
@@ -325,7 +324,7 @@ pub fn summarize(log: &str) -> Summaries {
             _ => {}
         }
     }
-    for summary in [&mut summaries.manual, &mut summaries.dry_run].into_iter().chain(summaries.auto.values_mut()) {
+    for summary in std::iter::once(&mut summaries.manual).chain(summaries.auto.values_mut()).chain(summaries.dry_run.values_mut()) {
         summary.unfinished = summary.started.saturating_sub(summary.attempts);
     }
     summaries
@@ -345,11 +344,14 @@ impl std::fmt::Display for Summary {
 
 impl std::fmt::Display for Summaries {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        writeln!(f, "manual (the owner clicked):\n{}", self.manual)?;
+        write!(f, "manual (the owner clicked):\n{}", self.manual)?;
         for (store, summary) in &self.auto {
-            writeln!(f, "auto, {store} (fgcd claim):\n{summary}")?;
+            write!(f, "\nauto, {store} (fgcd claim):\n{summary}")?;
         }
-        write!(f, "auto dry runs (fgcd claim --dry-run, stop before ordering):\n{}", self.dry_run)
+        for (store, summary) in &self.dry_run {
+            write!(f, "\nauto dry runs, {store} (fgcd claim --dry-run, stop before ordering):\n{summary}")?;
+        }
+        Ok(())
     }
 }
 
@@ -612,10 +614,13 @@ mod tests {
         let epic = &summaries.auto[EPIC];
         assert_eq!((epic.attempts, epic.captcha, epic.claimed, epic.not_claimed, epic.unfinished), (3, 1, 2, 1, 1));
         assert_eq!(summaries.auto["Steam"].claimed, 1);
-        assert_eq!((summaries.dry_run.attempts, summaries.dry_run.captcha_passed), (1, 1));
+        assert_eq!((summaries.dry_run[EPIC].attempts, summaries.dry_run[EPIC].captcha_passed), (1, 1));
+        assert!(!summaries.dry_run.contains_key("Steam"));
         let printed = summaries.to_string();
         assert!(printed.starts_with("manual (the owner clicked):\n  attempts: 1\n"));
         assert!(printed.contains("auto, Epic Games (fgcd claim):\n  attempts: 3\n  met a captcha: 1 (passed: 0)\n"));
+        assert!(printed.contains("\nauto, Steam (fgcd claim):\n  attempts: 1\n"));
+        assert!(printed.contains("\nauto dry runs, Epic Games (fgcd claim --dry-run, stop before ordering):\n  attempts: 1\n  met a captcha: 1 (passed: 1)\n"));
     }
 
     #[test]
