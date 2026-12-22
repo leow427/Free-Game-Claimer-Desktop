@@ -276,6 +276,13 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
 - **FGCD checks every 6 hours.** It sets upstream's `claimFrequency` to every 6 hours when it is unset; upstream's
   default is daily, but its rule that a game is retried only 24 hours later can then skip a day. Confirmed by
   the owner.
+- **`fgcd log` counts by store.** Automated claims and dry runs each print attempts, captchas (and how many
+  passed) and claims per store. Only Epic's page reports a captcha today, so the other stores' captcha counts
+  read 0 rather than measure anything; dry runs are Epic-only; the totals cover the whole log, not one run.
+  Manual claims stay one count; only Epic's are tracked.
+- **Hurdle 5 has a test.** `cargo test` reads upstream's content scripts and `utils/` for the messages they send
+  the background and fails when one is not on `src/pages.rs`'s lists, so an upstream update cannot drop a claim
+  message unnoticed. It reads literal action names only; its `shortcut:` comments say what it can miss.
 
 ## Open after the review of Dec 21 2026
 

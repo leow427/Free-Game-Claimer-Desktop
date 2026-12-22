@@ -263,6 +263,96 @@ mod tests {
         assert_eq!(entry_host(&Url::parse("http://store.epicgames.com/").unwrap(), "http://store.epicgames.com/"), None);
     }
 
+    /// The actions a file sends with a literal name, and how many sends name none.
+    /// Any other `runtime.sendMessage` shape (a variable argument, a type argument) counts as unnamed.
+    /// shortcut: names come only from `runtime.sendMessage({ ... action: "x" ... })` and indiegalaWheel's
+    /// `sendToBackground("x", ...)`; a send through another wrapper shows up only as the wrapper's own unnamed send.
+    fn sent_actions(source: &str) -> (Vec<String>, usize) {
+        let quoted = |text: &str| {
+            let text = text.trim_start();
+            let quote = text.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+            text[1..].split(quote).next().map(str::to_string)
+        };
+        let (mut actions, mut unnamed) = (Vec::new(), 0);
+        for (at, _) in source.match_indices("runtime.sendMessage") {
+            let call = source[at + "runtime.sendMessage".len()..].trim_start();
+            let Some(call) = call.strip_prefix('(').map(str::trim_start).filter(|c| c.starts_with('{')) else {
+                unnamed += 1;
+                continue;
+            };
+            let call = &call[..call.find("})").unwrap_or(call.len())];
+            match call.find("action:").and_then(|at| quoted(&call[at + "action:".len()..])) {
+                Some(action) => actions.push(action),
+                None => unnamed += 1,
+            }
+        }
+        for (at, _) in source.match_indices("sendToBackground(") {
+            match quoted(&source[at + "sendToBackground(".len()..]) {
+                Some(action) => actions.push(action),
+                None if source[..at].ends_with("function ") => {}
+                None => unnamed += 1,
+            }
+        }
+        (actions, unnamed)
+    }
+
+    /// Plan hurdle 5: an upstream update that sends a message the lists above do not know fails here, not in a claim.
+    #[test]
+    fn every_message_upstreams_pages_send_is_on_a_list() {
+        const GENERIC: [&str; 3] = ["closeTab", "reportHealth", "claimConfirmed"];
+        let entrypoints = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("upstream/wxt-dev-wxt/entrypoints");
+        let read = |path: std::path::PathBuf| std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let mut unnamed = Vec::new();
+        for script in &UPSTREAM.scripts {
+            let (actions, n) = sent_actions(&read(entrypoints.join(format!("{}.content.ts", script.id))));
+            if n > 0 {
+                unnamed.push(script.id.clone());
+            }
+            // The wheel's names come only from sendToBackground's callers; none found means the helper was renamed.
+            assert!(script.id != "indiegalaWheel" || !actions.is_empty(), "indiegalaWheel's sendToBackground was not found");
+            for host in script.matches.iter().filter_map(|pattern| pattern.split('/').nth(2)) {
+                for action in &actions {
+                    assert!(GENERIC.contains(&action.as_str()) || actions_on(host).contains(&action.as_str()), "{} sends {action} on {host}", script.id);
+                }
+            }
+        }
+        // shortcut: utils/ is shared by all scripts, so its actions are held to every store's list together, not to the
+        // stores whose script imports it; subfolders of utils/ and other imported folders (hooks/) are not read, so
+        // check an upstream update's new folders by hand.
+        for file in std::fs::read_dir(entrypoints.join("utils")).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_none_or(|ext| ext != "ts") || path.to_string_lossy().ends_with(".test.ts") {
+                continue;
+            }
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            let (actions, n) = sent_actions(&read(path));
+            if n > 0 {
+                unnamed.push(name.clone());
+            }
+            for action in &actions {
+                let known = GENERIC.contains(&action.as_str()) || UPSTREAM.hosts.iter().any(|host| actions_on(host).contains(&action.as_str()));
+                assert!(known, "utils/{name} sends {action}");
+            }
+        }
+        // The wheel names its action in sendToBackground's callers; any other unnamed send needs reading by hand.
+        assert_eq!(unnamed, ["indiegalaWheel"], "a send whose action is not a literal");
+    }
+
+    #[test]
+    fn sent_actions_reads_both_call_shapes() {
+        let source = r#"await browser.runtime.sendMessage({
+                target: 'background',
+                action: 'claimFreeGames',
+                data: { games: f() },
+            });
+            browser.runtime.sendMessage({ target: "background", action, data });
+            async function sendToBackground(action: string) {}
+            await sendToBackground("wheelSpun", null);
+            browser.runtime.sendMessage(request);
+            browser.runtime.sendMessage<Reply>({ action: "typed" });"#;
+        assert_eq!(sent_actions(source), (vec!["claimFreeGames".into(), "wheelSpun".into()], 3));
+    }
+
     #[test]
     fn an_exchange_is_parsed_or_dropped() {
         let reply = r#"{"entries":[{"page":"a","id":1,"url":"https://store.epicgames.com/","kind":"message","message":{}}],"delivered":[4]}"#;
