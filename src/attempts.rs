@@ -148,6 +148,8 @@ pub enum Event {
     NeedsUser { product: String, quiet: bool },
     /// Not opened in a quiet run: its quiet retries are used up, or the next is not due.
     LeftForUser { product: String },
+    /// Not opened in a quiet run that already had an Epic checkout.
+    HeldForNextRun { product: String },
     GiveawayMissed { title: String },
     ClaimRunEnded { summary: String },
 }

@@ -138,8 +138,8 @@ Kept throughout:
 The flow for one game:
 
 1. Try quietly in a hidden window. No captcha: the game is claimed and the user hears nothing.
-2. A captcha: close the attempt and set the tray to "pending", with a "Claim now" menu item. No
-   notification.
+2. A captcha: leave the hidden page open for upstream's 10 minutes, since it may go away by itself (changed Dec 22
+   2026). If it does not, set the tray to "pending", with a menu item for that game. No notification.
 3. Retry quietly the next day, twice at most. Two captchas in a row make a third likely, and each
    failed try may raise the rate.
 4. If those fail, or less than 48 hours of the giveaway remain: one notification, at most once a
@@ -204,8 +204,8 @@ handle `page/handle.ts` installs in each store page; the address is read in the 
 `src/pages.rs` holds the fixed list of what each store's page may send and which storage keys it may read or write.
 Unsent messages survive a navigation in `sessionStorage`. The background's requests are made by a hidden page on
 the same store host (`/robots.txt`), limited to upstream's hosts, so they carry that store's cookies and need no
-CORS exception. A webview has no `declarativeNetRequest`; `browser.declarativeNetRequest` is left undefined, which is
-how upstream sees a browser without it, and it then claims Prime Gaming from its claims page.
+CORS exception. A webview has no `declarativeNetRequest`; `browser.declarativeNetRequest` is a stand-in that does nothing,
+since the one rule upstream sets is for the Origin these requests already have.
 
 A run ends when upstream reports idle (no run in progress, no open message or call for 6 s) and no store page is
 open, 5 minutes after that idle point with store pages still open (15 if one is shown), or after 2 hours. `webview.lock` keeps every claim run and sign-in window to one process per data store;
@@ -266,10 +266,19 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
 - **First run of several real claims (`fgcd claim`, Dec 22 2026):** all four remaining games claimed, and all five
   then read as owned. Demonic Mahjong, the first, met no captcha and took 11 s. Courier of the Dead, Wondering
   Heart and Bunnyhop each met one 1 to 3 s after "Get". In both runs of several games only the first met none.
-- **Those three captchas went away 122 to 123 s after "Get"**, and the claim then finished. The four unseen ones of
-  the first dry run ended at about the same time. So a captcha may go away by itself after about 2 minutes and let
-  the checkout go on; upstream's "captcha passed" step only means it is gone. Not settled: whether the owner solved
-  these three. If nobody did, a scheduled run, which closes the page at once, gives up on games it could claim.
+- **Those three captchas went away by themselves 122 to 123 s after "Get"**, and the claim then finished. The four unseen ones of
+  the first dry run ended at about the same time. The owner was away and
+  solved none; Epic sent its receipts. Upstream's "captcha passed" step only means it is gone. Why it goes is not
+  known, nor whether it also does in a hidden page, which is what a scheduled run has.
+
+## Decided Dec 22 2026, not yet seen in a signed-in scheduled run
+
+- **A scheduled run waits a captcha out** instead of closing the page at once. It only waits: nothing is clicked while
+  the captcha is up.
+- **One Epic checkout per scheduled run**, in the order of Epic's list. The other games wait for the next run, unless
+  they end within 48 hours. Upstream notes an attempt just before it opens the tab; for a game held back FGCD removes
+  that note, as upstream does for one it did not really try, or it would wait a day. "Claim now" still claims all.
+- **A captcha in a run the user started also gives a notification**, and each waiting game has its own menu item.
 
 ## Decided later (Dec 20 2026)
 
@@ -286,10 +295,8 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
 
 ## Open after the review of Dec 21 2026
 
-1. **Prime Gaming is reported as a problem on every run.** Upstream's background lookup needs
-   `declarativeNetRequest` to set the request's Origin, and FGCD leaves that undefined, so upstream records a
-   problem and the tray shows "FGCD !". FGCD already makes the request from a page on that same host, so the
-   Origin should be right without the rule, and a stand-in that does nothing may be all it needs. Not tried.
+1. **Fixed Dec 22 2026: Prime Gaming was reported as a problem on every run.** With the `declarativeNetRequest`
+   stand-in, a signed-out lookup reads Prime's offers and records the store as OK. Not tried signed in.
 2. **A quiet run gives up at once on Epic's security check** ("Just a moment…"), which can pass by itself, and
    counts it as one of the three quiet tries. Waiting about 30 s first would only be waiting. No such check has
    been seen yet; the attempt log shows it as problem `action`, detail `healthEpicSecurityCheck`.

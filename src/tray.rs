@@ -42,6 +42,8 @@ struct View {
     is_busy: bool,
     /// By store, as upstream last recorded it.
     signed_in: Vec<Option<bool>>,
+    /// Games that wait for the user: title and Epic's page.
+    waiting: Vec<(String, String)>,
     /// Codes a run could not redeem by itself: title and page.
     codes: Vec<(String, String)>,
     automatic: bool,
@@ -163,7 +165,8 @@ impl Tray {
             notify::show(TITLE, &body);
         }
         let running = self.child.as_ref().map(|child| child.what);
-        let waiting: Vec<&str> = pending.games.values().map(|game| game.title.as_str()).collect();
+        let waiting: Vec<(&str, &str)> =
+            pending.games.iter().map(|(key, game)| (key.as_str(), game.title.as_str())).collect();
         self.draw(view(&storage, running, &waiting, self.settings.automatic, self.start_at_login));
     }
 
@@ -198,6 +201,11 @@ impl Tray {
             id => {
                 if let Some(store) = id.strip_prefix("signin-") {
                     self.start(&["signin", store], "Sign-in window open", true);
+                } else if let Some(index) = id.strip_prefix("claim-") {
+                    let game = index.parse().ok().and_then(|index: usize| self.shown.as_ref()?.waiting.get(index).cloned());
+                    if let Some((_, page)) = game {
+                        self.start(&["claim", &page], CLAIMING, true);
+                    }
                 } else if let Some(code) = id.strip_prefix("code-") {
                     let code = code.parse().ok().and_then(|index: usize| self.shown.as_ref()?.codes.get(index));
                     if let Some((_, page)) = code {
@@ -264,7 +272,7 @@ pub fn is_switched_on(store: &Store, storage: &Storage) -> bool {
     if ["epic", "steam"].contains(&store.id.as_str()) { *toggle != false } else { *toggle == true }
 }
 
-fn view(storage: &Storage, running: Option<&str>, waiting: &[&str], automatic: bool, start_at_login: bool) -> View {
+fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], automatic: bool, start_at_login: bool) -> View {
     let last_run = storage.get(LAST_RUN_KEY)["summary"].as_str();
     let mut status = vec![match (running, last_run) {
         (Some(what), _) => format!("{what}…"),
@@ -272,7 +280,8 @@ fn view(storage: &Storage, running: Option<&str>, waiting: &[&str], automatic: b
         (None, None) => "No run yet".into(),
     }];
     if !waiting.is_empty() {
-        status.push(format!("Needs you, choose Claim now: {}", waiting.join(", ")));
+        let titles: Vec<&str> = waiting.iter().map(|(_, title)| *title).collect();
+        status.push(format!("Needs you: {}", titles.join(", ")));
     }
     let signed_in: Vec<Option<bool>> =
         UPSTREAM.stores.iter().map(|store| storage.get(&format!("local:{}", store.login_key)).as_bool()).collect();
@@ -307,6 +316,10 @@ fn view(storage: &Storage, running: Option<&str>, waiting: &[&str], automatic: b
         needs_user: !waiting.is_empty() || has_problem,
         is_busy: running.is_some(),
         signed_in,
+        waiting: waiting
+            .iter()
+            .map(|(key, title)| (shorten(title), format!("https://store.epicgames.com/en-US/{key}")))
+            .collect(),
         codes,
         automatic,
         start_at_login,
@@ -340,8 +353,12 @@ fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
     }
     menu = menu
         .separator()
-        .item(&MenuItemBuilder::with_id("claim", "Claim now").enabled(!view.is_busy).build(app)?)
-        .item(&sign_in.build()?);
+        .item(&MenuItemBuilder::with_id("claim", "Claim now").enabled(!view.is_busy).build(app)?);
+    for (index, (title, _)) in view.waiting.iter().enumerate() {
+        let item = MenuItemBuilder::with_id(format!("claim-{index}"), format!("Claim {title}"));
+        menu = menu.item(&item.enabled(!view.is_busy).build(app)?);
+    }
+    menu = menu.item(&sign_in.build()?);
     if !view.codes.is_empty() {
         let mut codes = SubmenuBuilder::new(app, "Codes to redeem yourself");
         for (index, (title, page)) in view.codes.iter().enumerate() {
@@ -395,15 +412,17 @@ mod tests {
         assert_eq!(idle.status, ["Last run: claimed: A"]);
         assert_eq!(idle.signed_in, [Some(true), None, Some(false), None, None]);
         assert!(!idle.needs_user && !idle.is_busy);
-        let busy = view(&storage, Some("Claiming"), &["B"], true, false);
-        assert_eq!(busy.status, ["Claiming…", "Needs you, choose Claim now: B"]);
+        let busy = view(&storage, Some("Claiming"), &[("p/b", "B")], true, false);
+        assert_eq!(busy.status, ["Claiming…", "Needs you: B"]);
+        assert_eq!(busy.waiting, [("B".into(), "https://store.epicgames.com/en-US/p/b".into())]);
+        assert_eq!(crate::upstream::epic_product_key(&busy.waiting[0].1).as_deref(), Some("p/b"));
         assert!(busy.needs_user && busy.is_busy);
         assert_eq!(shorten(&"é".repeat(200)).chars().count(), MAX_STATUS_CHARS + 1);
     }
 
     #[test]
     fn the_menu_says_why_a_store_needs_the_user() {
-        let status = |values: &[(&str, Value)], waiting: &[&str]| {
+        let status = |values: &[(&str, Value)], waiting: &[(&str, &str)]| {
             let view = view(&storage(values), None, waiting, true, false);
             assert!(view.needs_user);
             view.status[1..].to_vec()
@@ -421,7 +440,7 @@ mod tests {
         assert_eq!(status(&signed_out, &[]), ["Signed out, choose Sign in: Epic Games, IndieGala"]);
         let only_badge = [badge];
         assert_eq!(status(&only_badge, &[]), ["The last run met a problem with a store"]);
-        assert_eq!(status(&only_badge, &["B"]), ["Needs you, choose Claim now: B"]);
+        assert_eq!(status(&only_badge, &[("p/b", "B")]), ["Needs you: B"]);
     }
 
     #[test]

@@ -5,8 +5,8 @@ Epic Games, Steam, GOG, IndieGala and Prime Gaming. It needs no browser extensio
 left open, so it works for Safari users too. macOS first; the Windows and Linux code paths exist
 but have not been built or tried.
 
-**Status: early.** Every store's run has been tried signed out only; no game has been claimed
-by FGCD yet. [docs/plan.md](docs/plan.md) has what is tested and what is not.
+**Status: early.** On macOS, FGCD has claimed five Epic games in runs started by hand. Automatic runs
+and the other stores have been tried signed out only. [docs/plan.md](docs/plan.md) has what is tested and what is not.
 
 ## Based on Free Game Claimer
 
@@ -24,9 +24,10 @@ The tray menu has a sign-in window for each store, Claim now, the last run's res
 waits for you, Claim automatically (every 6 hours, upstream's schedule) and Start at login.
 Sign in to each store you want once, in FGCD's own window; FGCD never sees the password.
 
-A captcha is never solved for you. A scheduled run leaves the game for later; FGCD tells you,
-at most once a day and only while you are at the computer, and Claim now shows the store's
-page so you can solve it there.
+A captcha is never solved for you. Epic's can go away by itself after about two minutes, so an
+automatic run waits for that, and it starts one Epic checkout per run unless a giveaway ends soon. A game that
+still needs you gets its own item in the menu, which shows the store's page so you can solve the captcha there.
+FGCD tells you at most once a day, and only while you are at the computer.
 
 ## Build
 

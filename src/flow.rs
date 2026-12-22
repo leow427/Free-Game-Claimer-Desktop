@@ -16,6 +16,10 @@ const NOTICE_EVERY_MS: u64 = 24 * HOUR_MS;
 /// A game with no known end is dropped this long after its last attempt.
 const FORGET_AFTER_MS: u64 = 14 * 24 * HOUR_MS;
 
+pub fn ends_soon(ends_at: Option<u64>, now: u64) -> bool {
+    ends_at.is_some_and(|ends_at| ends_at > now && ends_at - now < ENDS_SOON_MS)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PendingGame {
     pub title: String,
@@ -80,9 +84,8 @@ impl Pending {
         self.games
             .values()
             .filter(|game| {
-                let ends_soon = game.ends_at.is_some_and(|ends_at| ends_at > now && ends_at - now < ENDS_SOON_MS);
                 let is_over = game.ends_at.is_some_and(|ends_at| ends_at <= now);
-                !is_over && (ends_soon || game.quiet_attempts >= MAX_QUIET_ATTEMPTS)
+                !is_over && (ends_soon(game.ends_at, now) || game.quiet_attempts >= MAX_QUIET_ATTEMPTS)
             })
             .map(|game| game.title.as_str())
             .collect()
@@ -108,7 +111,7 @@ pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u6
         pending.missed.iter().filter(|(key, _)| !told.missed.contains(key)).collect();
     let mut lines = Vec::new();
     if !urgent.is_empty() {
-        lines.push(format!("{} needs you to pass a check. Choose Claim now in FGCD's menu.", urgent.join(", ")));
+        lines.push(format!("{} needs you to pass a check. Choose it in FGCD's menu.", urgent.join(", ")));
     }
     if !untold.is_empty() {
         let titles: Vec<&str> = untold.iter().map(|(_, (title, _))| title.as_str()).collect();

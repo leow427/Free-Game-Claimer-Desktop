@@ -17,7 +17,7 @@ use tauri::http::{Request, Response, header};
 use tauri::{AppHandle, RunEvent, Url, UriSchemeResponder, UserAttentionType, WebviewUrl, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Mode, Outcome, now_ms};
-use crate::flow::Pending;
+use crate::flow::{self, Pending};
 use crate::notify;
 use crate::pages::{self, Entry};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
@@ -52,6 +52,8 @@ const NOBODY_LISTENS: &str = "Receiving end does not exist";
 
 pub const LAST_RUN_KEY: &str = "fgcd:lastRun";
 pub const BADGE_KEY: &str = "fgcd:badge";
+/// When upstream last tried each Epic game, by its link.
+const EPIC_ATTEMPTS_KEY: &str = "local:epicClaimAttempts";
 const LAST_OPENED_KEY: &str = "local:lastOpened";
 const CLAIMED: &str = "claimed";
 /// The upstream version the stored values are from; none before the first run.
@@ -279,6 +281,7 @@ struct Host {
     /// Messages and storage changes.
     sent_to_background: u64,
     idle_since: Option<Instant>,
+    had_epic_checkout: bool,
     /// Claim tabs that ended: title and how.
     results: Vec<(String, &'static str)>,
     failure: Option<String>,
@@ -318,6 +321,7 @@ impl Host {
             is_started: false,
             sent_to_background: 0,
             idle_since: None,
+            had_epic_checkout: false,
             results: Vec::new(),
             failure: None,
         }
@@ -647,6 +651,17 @@ impl Host {
             self.log.record(&Event::LeftForUser { product: key.clone() });
             return Err("left for the user".into());
         }
+        // Epic showed a captcha on nearly every checkout but a run's first (docs/plan.md).
+        if let Some(key) = key.as_ref().filter(|_| self.trigger == Trigger::Scheduled && self.had_epic_checkout) {
+            let ends_at = Url::parse(address).ok().and_then(|url| end_of(find_game(&self.storage, &url)?));
+            if !flow::ends_soon(ends_at, now_ms()) {
+                // Upstream noted the attempt just before it asked for the tab, and would wait a day to try again.
+                let attempts = without_attempt(self.storage.get(EPIC_ATTEMPTS_KEY), key);
+                self.store_for_page(EPIC_ATTEMPTS_KEY, attempts)?;
+                self.log.record(&Event::HeldForNextRun { product: key.clone() });
+                return Err("held for the next run".into());
+            }
+        }
         // Only Epic's checkout may need the user, and it is slowed while hidden.
         let is_shown = self.trigger != Trigger::Scheduled && key.is_some();
         let scripts: Vec<Value> = UPSTREAM
@@ -882,7 +897,7 @@ impl Host {
         let path = key.clone().unwrap_or_else(|| format!("{host}{}", url.path()));
         let game = find_game(&self.storage, url);
         let title = game.and_then(|game| game["title"].as_str()).unwrap_or(&path).to_string();
-        let ends_at = game.and_then(|game| game["endDate"].as_str()).and_then(attempts::parse_utc).filter(|at| *at > 0);
+        let ends_at = game.and_then(end_of);
         Claim {
             store,
             title,
@@ -1109,6 +1124,7 @@ impl Host {
         if let Some(claim) = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut()).filter(|claim| claim.started_at.is_none()) {
             claim.started_at = Some(attempts::format_utc(now_ms()));
             let event = Event::CheckoutStarted { mode: Mode::Auto, dry_run, store: claim.store.clone(), path: claim.path.clone() };
+            self.had_epic_checkout |= claim.store == attempts::EPIC;
             self.log.record(&event);
         }
     }
@@ -1170,12 +1186,17 @@ impl Host {
                 claim.captcha_passed = claim.captcha && is_free_order;
                 claim.needs_user = needs_user;
                 claim.report = Some(report_text(&problem, detail_key.as_deref(), is_free_order));
-                // Nobody is there to pass it, and a challenge left waiting expires.
+                let title = claim.title.clone();
                 if needs_user && self.trigger == Trigger::Scheduled {
-                    self.close_tab(id);
+                    // A captcha may go away by itself (docs/plan.md): upstream waits 10 minutes, then closes the page.
+                    if problem != "captcha" {
+                        self.close_tab(id);
+                    }
                 } else if needs_user && let Some(tab) = self.tabs.get_mut(&id) {
                     tab.is_shown = true;
                     store_window::raise(&tab.window);
+                    let what = if problem == "captcha" { "a captcha" } else { "a check" };
+                    notify::show("FGCD needs you", &format!("{title}: the store shows {what}. Its window is in front."));
                 }
             }
             _ => {}
@@ -1200,6 +1221,19 @@ fn find_game<'a>(storage: &'a Storage, url: &Url) -> Option<&'a Value> {
         .filter(|game| game["link"].as_str().is_some_and(same_page));
     let game = games.next()?;
     games.all(|other| other["title"] == game["title"]).then_some(game)
+}
+
+fn end_of(game: &Value) -> Option<u64> {
+    game["endDate"].as_str().and_then(attempts::parse_utc).filter(|at| *at > 0)
+}
+
+/// Upstream's `forgetEpicClaimAttempt`, which it uses itself for a game that was not really tried.
+fn without_attempt(attempts: &Value, key: &str) -> Value {
+    let mut attempts = attempts.clone();
+    if let Some(attempts) = attempts.as_object_mut() {
+        attempts.retain(|link, _| epic_product_key(link).as_deref() != Some(key));
+    }
+    attempts
 }
 
 fn describe(id: u64, tab: &Tab) -> Value {
@@ -1335,6 +1369,17 @@ mod tests {
         assert_eq!(title("https://luna.amazon.com/claims/d/dp/1").as_deref(), Some("D"));
         assert_eq!(title(home), None);
         assert_eq!(title("https://store.steampowered.com/app/1"), None);
+    }
+
+    #[test]
+    fn a_game_held_for_the_next_run_was_not_tried() {
+        let attempts = json!({
+            "https://store.epicgames.com/en-US/p/a": "2026-12-22T00:00:00.000Z",
+            "https://store.epicgames.com/en-US/p/b": "2026-12-22T00:01:00.000Z",
+        });
+        let left = json!({ "https://store.epicgames.com/en-US/p/a": "2026-12-22T00:00:00.000Z" });
+        assert_eq!(without_attempt(&attempts, "p/b"), left);
+        assert_eq!(without_attempt(&Value::Null, "p/b"), Value::Null);
     }
 
     #[test]

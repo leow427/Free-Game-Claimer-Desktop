@@ -36,12 +36,14 @@ fgcd claim --dry-run                          # Epic only, stops before each ord
 - **Claim now** and **an Epic address** show every Epic claim page from the start, since a
   hidden checkout is slowed and may need you (a captcha, Epic's checks), without raising it over
   what you are doing. When it does need you, its window comes to the front of every app and stays there until that
-  game is done. The script waits up to 10 minutes; solve it in that window and the claim finishes by itself. An address is accepted only for a game in
-  Epic's current free list.
+  game is done, and a notification says so. The script waits up to 10 minutes; solve it in that window and the claim
+  finishes by itself. An address is accepted only for a game in Epic's current free list.
 - **Scheduled** runs show nothing. They run only when upstream's alarms are due (every 6 hours,
   and after sleep or a clock change), at least 15 minutes apart. A game that needs you is left
   for you: FGCD tries it quietly at most 3 times, 20 hours apart, and tells you once a day while
-  you are at the computer, sooner when the giveaway ends within 48 hours.
+  you are at the computer, sooner when the giveaway ends within 48 hours. A captcha gets upstream's 10 minutes
+  to go away by itself first. After one Epic checkout the run leaves the other Epic games for the next run, except
+  those that end within 48 hours.
 - **Dry run** uses upstream's capture mode: the script clicks "Get", goes through Epic's real
   checkout and stops before the order button. Nothing is ordered and nothing from the run is
   saved, but a captcha can still show. A game that worked reads "reached the free order, not ordered".
