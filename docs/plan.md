@@ -242,7 +242,7 @@ fails when upstream has a content script FGCD does not list.
 - Signed in: a scheduled run, Steam, GOG, IndieGala and
   Prime Gaming claims, code redeeming, the Microsoft frame and `scripting.executeScript`.
 - The tray's menu items by hand, notifications and the "user is present" check.
-- The Windows and Linux paths have not been compiled.
+- FGCD on Windows and Linux: it is compiled and its tests run there, no more (see "Windows and Linux").
 - Recovery from a failed load, a hung page and a crashed page, and that quitting an FGCD started at login leaves
   its claim run alone.
 
@@ -333,11 +333,20 @@ The owner asked for a window that looks like the extension, as light and fast as
 - **It opens when the user starts FGCD and from the tray's "Open FGCD".** Start at login passes `--login` and opens
   nothing. An entry written by an earlier build lacks the flag; switch Start at login off and on once.
 - **"Auto-claim" and the tray's "Claim automatically" are one setting**, upstream's `local:active`. Switching it on
-  starts a scheduled run, in which upstream decides whether one is due.
-- **A schedule change runs upstream's own `initializeAlarms`** in the window (`schedule.js`, loaded only then).
-- **`storage.json` has several writers now:** each write takes `storage.lock`, re-reads the file and changes one key.
-  A claim run passes the window's changes on to upstream's background.
-- **Links:** Log in opens FGCD's sign-in window. Donate, Contact, problem reports and the GitHub link go to FGCD's
+  starts a scheduled run, in which upstream decides whether one is due. While something else runs, that check waits.
+- **A schedule change runs upstream's own `initializeAlarms`** in the window (`schedule.js`, loaded only then), and
+  "Notify about new games" its `handleNotifySwitch`. A chosen hour counts only under "Once a day"; it stays stored
+  under the others, where it once made FGCD's checks early and upstream skip them.
+- **`storage.json` has several writers now:** each write takes `storage.lock`, re-reads the file and changes one key,
+  starting from what is in the file (`Storage::update`). A claim run passes the window's changes on to upstream's
+  background.
+- **Before the first run** the page is given the welcome card and "Every 6 hours" without storing them.
+- **"Signed out" and the "!" in the tray come from the login keys of the stores that are on,** not from the badge, which
+  upstream's popup clears when it opens. The badge still stands for other problems. Prime Gaming's page does not say who
+  is signed in unless a run asks, so its state is unknown after its sign-in window closes.
+- **A card's Claim is answered with an error once no claim run is going,** so that upstream's button is free again.
+- **Links:** Log in opens FGCD's sign-in window, also when clicked during a run: the tray opens each one asked for when
+  the run has ended. Donate, Contact, problem reports and the GitHub link go to FGCD's
   developer and repository, not upstream's (the owner's decision). Other https links open in the default browser.
 - **Left out:** upstream's sign-in recheck when the popup opens (`recheckLogins`), which would need a webview for
   each store; and upstream's translations, since the rest of FGCD is English only.
@@ -355,3 +364,15 @@ run started by the real tray with the window open.
 - The window in a bundled app (Dock icon, reopening from the Dock), and on Windows and Linux.
 - Donate leads to GitHub Sponsors, which is not set up for the account yet, and problem reports need the repository
   to be public. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
+
+## Windows and Linux (Dec 22 2026)
+
+`.github/workflows/checks.yml` runs the four commands on both, for pull requests, code pushes to `main` and pushes to
+`ci/**`; macOS is built locally. Both build and pass the tests. Nobody has run the app there. What is known to differ:
+
+- The webview's data follows the bundle identifier there, not the program's name, so a renamed test copy would open the
+  owner's sessions. With `FGCD_DATA_DIR` set FGCD changes its identifier, which gives it sessions of its own.
+- The setting that keeps a hidden window from being slowed works on macOS only, so a hidden checkout may stall.
+- On Linux the main window has a webview folder of its own, since two processes on one cookie file could lose a sign-in.
+- The Windows tray cannot show "FGCD !"; a waiting captcha shows only in the menu and the notification.
+- No installer format is chosen for either, and `fgcd log` probably prints nothing in a Windows release build.

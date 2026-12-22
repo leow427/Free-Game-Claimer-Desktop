@@ -45,7 +45,8 @@ Nothing below matters much until these hold.
 
 ## 4. Later
 
-- [ ] Windows and Linux: compile them for the first time, then try each on a real machine.
+- [ ] Windows and Linux: try each on a real machine. Both build and pass the tests on GitHub; plan.md lists what is known
+  to differ, a hidden checkout that may stall first of all.
 - [ ] Languages other than English.
 - [ ] The smaller limits marked `shortcut:` in the code.
 
