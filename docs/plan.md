@@ -437,6 +437,12 @@ user each time. Public projects report 8-hour cookies for Epic without it and 30
 fits the sign-in that was lost after a day. The sign-in window and the welcome card ask to tick it. If Epic signs FGCD
 out again, open its sign-in window first: the account may still be remembered there.
 
+**Epic signed FGCD out again within 16 hours.** The last proof of a sign-in is the claim that ended on Dec 22 at 01:15; the
+scheduled run at 17:02 was told "signed out". The run at 09:26 opened no Epic page, and `local:epicLoggedIn` still said
+`true` until 17:02: it holds what the last Epic page showed, not whether the session is alive. Whether "Remember me" was
+ticked is not known. The run at 17:02 also showed that Epic's product page loads and answers in a hidden window, 6 s after
+the start, and that a signed-out game keeps its try.
+
 ## Windows and Linux (Dec 22 2026)
 
 `.github/workflows/checks.yml` runs the four commands on both, for pull requests, code pushes to `main` and pushes to

@@ -8,7 +8,8 @@ Most important first. Decisions and test results stay in [plan.md](plan.md); a f
 Nothing below matters much until these hold.
 
 - [ ] **One unattended claim.** A scheduled run, signed in, in a hidden window. All five claims so far were in visible
-  windows, in runs started by hand. First try: Dec 22 2026, 17:02.
+  windows, in runs started by hand. First try, Dec 22 2026 at 17:02: Epic was signed out, nothing was claimed. Next: once
+  the **owner** has signed in.
 - [ ] **Does Epic's checkout stall in a hidden window?** Nothing animates there and timers are slow (measured, see plan.md,
   which also says how to read the log). If it stalls, decide about the transparent window (**owner**).
 - [ ] **Do captchas go away in a hidden window too?** In visible ones, three went away unsolved after about two minutes and
@@ -22,8 +23,9 @@ Nothing below matters much until these hold.
   will probably meet a captcha (**owner**).
 - [ ] **First signed-in Steam claim** (**owner** signs in). Everything up to the sign-in works, see "Steam" in plan.md. Then
   check a day later that Steam still knows the user.
-- [ ] **Does Epic's sign-in last?** It was lost once after about a day. FGCD does not lose cookies as it ends (measured), so
-  probably "Remember me" was not ticked. Tick it (**owner**), watch it for a week, and through a restart of the Mac.
+- [ ] **Does Epic's sign-in last?** It was lost twice, the second time within 16 hours. FGCD does not lose cookies
+  as it ends (measured), so probably "Remember me" was not ticked. Tick it (**owner**), watch it for a week, and through a
+  restart of the Mac.
 
 ## 2. Make it the app the owner uses every day
 
