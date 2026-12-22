@@ -365,6 +365,16 @@ run started by the real tray with the window open.
 - Donate leads to GitHub Sponsors, which is not set up for the account yet, and problem reports need the repository
   to be public. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
 
+## The first signed-in Steam claim (Dec 22 2026)
+
+- **The sign-in holds from one process to the next.** After the owner signed in, `local:steamLoggedIn` was removed and a normal
+  run started: its background request found Steam signed in, with no Steam page opened. Whether that is still so after Steam's
+  one-day web token has run out is not known; see "Steam, tested signed out" for what to do if not.
+- **Upstream's script claimed a free add-on**, World of Warships Starter Pack: Ishizuchi, in 2.4 s with no captcha. The run was
+  started by hand with `claim --listed`, since upstream lists games and not DLC; the entry was put into `local:steamGames` by
+  hand. "Claimed" means that Steam answered OK; that the account has it is for the owner to confirm.
+- Not tried: a full game from Steam's own list, a scheduled run that claims on Steam, the age check.
+
 ## What a hidden window changes (measured Dec 22 2026)
 
 macOS 27, Tauri 2.13.1, a local page with iframes, on a quiet Mac. A window that is never shown, which is what a scheduled
@@ -436,8 +446,7 @@ It was one checkout, 18 hours after the last. To make the check due, `local:last
 
 - "Sign in with Google" opened a small window that stayed grey (`popup` in the log, origin `www.epicgames.com`). The
   cause is not looked into; the owner said it can wait.
-- The owner did not find a "Remember me" box in the first window. Whether Epic's page has one is not known, though FGCD's
-  texts ask to tick it.
+- The owner did not see the "Remember me" box in the first window, and ticked it when signing in again.
 - **Epic may renew a sign-in by itself.** Told "signed out" at 17:02, FGCD's sign-in window showed the store signed in 7 to
   9 s after Epic's sign-in page opened, twice (18:55 and 19:09). Too fast to type a password, but the owner has not
   confirmed that nothing was clicked, and one window in between stayed on the sign-in page. If it holds, FGCD

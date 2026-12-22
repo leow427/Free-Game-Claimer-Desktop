@@ -18,11 +18,12 @@ Nothing below matters much until these hold.
   check waited out.
 - [ ] **Decide about Claim now with several Epic games.** It still starts them a minute or so apart, so all but the first
   will probably meet a captcha (**owner**).
-- [ ] **First signed-in Steam claim** (**owner** signs in). Everything up to the sign-in works, see "Steam" in plan.md. Then
-  check a day later that Steam still knows the user.
+- [ ] **Does Steam's sign-in last?** A free add-on was claimed on Dec 22 2026, see plan.md. Check from Dec 23 2026, 19:20, that a
+  run still finds Steam signed in; if not, the change is described in plan.md.
+- [ ] **A scheduled Steam claim of a full game**, once Steam gives one away.
 - [ ] **Does Epic's sign-in last?** It was lost twice, the second time within 16 hours. FGCD does not lose cookies
-  as it ends (measured), so probably "Remember me" was not ticked. The **owner** did not find that box; find out whether the
-  page has one. Watch the sign-in of Dec 22 2026, 19:11, for a week, and through a restart of the Mac.
+  as it ends (measured), so probably "Remember me" was not ticked. It was on Dec 22 2026, 19:11.
+  Watch that sign-in for a week, and through a restart of the Mac.
 - [ ] **Can FGCD renew Epic's sign-in by itself?** Epic's sign-in page seemed to do it without a password, see "The first
   unattended claim" in plan.md. That would come closest to signing in only once.
 
