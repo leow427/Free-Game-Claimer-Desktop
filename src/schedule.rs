@@ -3,7 +3,9 @@
 //! whether there is anything to do. Times are Unix milliseconds.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+
+use crate::storage::Storage;
 
 pub const ALARMS_KEY: &str = "fgcd:alarms";
 const MINUTE_MS: u64 = 60_000;
@@ -35,6 +37,28 @@ impl Alarm {
 
 pub fn alarms(stored: &Value) -> Vec<Alarm> {
     serde_json::from_value(stored.clone()).unwrap_or_default()
+}
+
+/// The stored alarms with `alarm` in place of the one of its name.
+pub fn with_alarm(storage: &Storage, alarm: Alarm) -> Value {
+    let mut alarms = others(storage, &alarm.name);
+    alarms.push(alarm);
+    json!(alarms)
+}
+
+pub fn without_alarm(storage: &Storage, name: &str) -> Value {
+    json!(others(storage, name))
+}
+
+fn others(storage: &Storage, name: &str) -> Vec<Alarm> {
+    alarms(storage.get(ALARMS_KEY)).into_iter().filter(|alarm| alarm.name != name).collect()
+}
+
+/// "Once a day at": upstream looks every hour, on the hour. Its `hasClaimHour`: an hour chosen earlier stays stored
+/// under the other schedules and means nothing there; no schedule stored is once a day.
+pub fn is_on_the_hour(storage: &Storage) -> bool {
+    let is_daily = storage.get("local:claimFrequency").as_str().is_none_or(|frequency| ["", "daily"].contains(&frequency));
+    is_daily && storage.get("local:claimHour").as_u64().is_some_and(|hour| hour < 24)
 }
 
 /// After the run the due alarms started. Each of upstream's alarms makes the same check and its interval counts from
@@ -69,7 +93,6 @@ pub fn is_run_due(alarms: &[Alarm], at_start_only: bool, last_start: Option<u64>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     const HOUR: u64 = 60 * MINUTE_MS;
     const NOW: u64 = 1_800_000_000_000;
@@ -128,6 +151,57 @@ mod tests {
         let look = alarm("checkFreeGames", NOW, Some(60.0));
         let left = after_run(vec![look.clone()], std::slice::from_ref(&look), true, NOW + 2 * HOUR + MINUTE_MS);
         assert_eq!(left, [alarm("checkFreeGames", NOW + 3 * HOUR, Some(60.0))]);
+    }
+
+    fn storage(frequency: Value, hour: Value) -> Storage {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage.set("local:claimFrequency", frequency).unwrap();
+        storage.set("local:claimHour", hour).unwrap();
+        storage
+    }
+
+    #[test]
+    fn a_chosen_hour_counts_only_once_a_day() {
+        for frequency in [json!("daily"), Value::Null] {
+            assert!(is_on_the_hour(&storage(frequency.clone(), json!(18))));
+            for hour in [Value::Null, json!(24), json!("18")] {
+                assert!(!is_on_the_hour(&storage(frequency.clone(), hour)));
+            }
+        }
+        for frequency in ["hourly", "every_6_hours", "every_12_hours", "browser_start"] {
+            assert!(!is_on_the_hour(&storage(json!(frequency), json!(18))), "{frequency}");
+        }
+    }
+
+    #[test]
+    fn a_left_over_hour_skips_no_check() {
+        for (frequency, hours) in [("hourly", 1), ("every_6_hours", 6), ("every_12_hours", 12)] {
+            let storage = storage(json!(frequency), json!(18));
+            let mut check = alarm("checkFreeGames", NOW, Some(hours as f64 * 60.0));
+            for _ in 0..5 {
+                // The tray starts the run a little late, and upstream notes the time once its page is there.
+                let last_opened = check.scheduled_time as u64 + 7_000;
+                let ended = last_opened + 2 * MINUTE_MS;
+                let left = after_run(vec![check.clone()], std::slice::from_ref(&check), is_on_the_hour(&storage), ended);
+                check = left[0].clone();
+                assert!(check.scheduled_time as u64 - last_opened >= hours * HOUR, "{frequency}: upstream would skip it");
+            }
+        }
+    }
+
+    #[test]
+    fn setting_or_clearing_an_alarm_leaves_the_others() {
+        let mut storage = storage(Value::Null, Value::Null);
+        for at in [NOW, NOW + HOUR] {
+            for name in ["checkFreeGames", "firstClaim"] {
+                storage.update(ALARMS_KEY, |stored| with_alarm(stored, alarm(name, at, None))).unwrap();
+            }
+        }
+        let first = alarm("firstClaim", NOW + HOUR, None);
+        assert_eq!(alarms(storage.get(ALARMS_KEY)), [alarm("checkFreeGames", NOW + HOUR, None), first.clone()]);
+        storage.update(ALARMS_KEY, |stored| without_alarm(stored, "checkFreeGames")).unwrap();
+        assert_eq!(alarms(storage.get(ALARMS_KEY)), [first]);
     }
 
     #[test]

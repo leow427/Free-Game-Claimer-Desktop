@@ -59,7 +59,7 @@ const LAST_EPIC_CHECKOUT_KEY: &str = "fgcd:lastEpicCheckout";
 const LAST_OPENED_KEY: &str = "local:lastOpened";
 const CLAIMED: &str = "claimed";
 /// The upstream version the stored values are from; none before the first run.
-const INSTALLED_KEY: &str = "fgcd:upstreamVersion";
+pub const INSTALLED_KEY: &str = "fgcd:upstreamVersion";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Trigger {
@@ -415,14 +415,14 @@ impl Host {
     fn finish(mut self) -> i32 {
         let open: Vec<u64> = self.tabs.keys().copied().collect();
         open.into_iter().for_each(|id| self.close_tab(id));
-        let alarms = schedule::alarms(self.storage.get(ALARMS_KEY));
         // The first run counts for upstream's interval even when the user started it, as one its alarms start does.
         let is_counted = *self.storage.get(LAST_OPENED_KEY) != self.last_opened;
-        let fired = if is_counted { alarms.clone() } else { std::mem::take(&mut self.fired) };
-        // "Once a day at": upstream looks every hour, on the hour.
-        let is_on_the_hour = self.storage.get("local:claimHour").is_number();
-        let alarms = schedule::after_run(alarms, &fired, is_on_the_hour, now_ms());
-        self.store(ALARMS_KEY, json!(alarms));
+        let fired = std::mem::take(&mut self.fired);
+        self.update_alarms(|storage| {
+            let alarms = schedule::alarms(storage.get(ALARMS_KEY));
+            let fired = if is_counted { alarms.clone() } else { fired };
+            json!(schedule::after_run(alarms, &fired, schedule::is_on_the_hour(storage), now_ms()))
+        });
         let summary = match &self.failure {
             Some(failure) => format!("{}; {failure}", summarize(&self.results)),
             None => summarize(&self.results),
@@ -506,9 +506,7 @@ impl Host {
             "hasPermission" => Ok(json!(is_permitted(call))),
             "alarmCreate" => {
                 let alarm: Alarm = serde_json::from_value(call["alarm"].clone()).map_err(|error| error.to_string())?;
-                let mut alarms = self.alarms_without(&alarm.name);
-                alarms.push(alarm);
-                self.store(ALARMS_KEY, json!(alarms));
+                self.update_alarms(|storage| schedule::with_alarm(storage, alarm));
                 Ok(Value::Null)
             }
             "alarmGet" => {
@@ -516,8 +514,8 @@ impl Host {
                 Ok(json!(schedule::alarms(self.storage.get(ALARMS_KEY)).into_iter().find(|alarm| alarm.name == name)))
             }
             "alarmClear" => {
-                let alarms = self.alarms_without(text("name")?);
-                self.store(ALARMS_KEY, json!(alarms));
+                let name = text("name")?;
+                self.update_alarms(|storage| schedule::without_alarm(storage, name));
                 Ok(json!(true))
             }
             "registeredScripts" => Ok(json!(self.registered)),
@@ -592,10 +590,6 @@ impl Host {
         json!({ "installed": installed, "message": message, "alarms": self.fired, "startup": is_scheduled })
     }
 
-    fn alarms_without(&self, name: &str) -> Vec<Alarm> {
-        schedule::alarms(self.storage.get(ALARMS_KEY)).into_iter().filter(|alarm| alarm.name != name).collect()
-    }
-
     /// A value the background or a page wrote, announced to the background as a browser does.
     fn store_for_page(&mut self, key: &str, value: Value) -> Result<Value, String> {
         let old = self.storage.set(key, value.clone()).map_err(|error| error.to_string())?;
@@ -622,7 +616,16 @@ impl Host {
 
     /// FGCD's own values.
     fn store(&mut self, key: &str, value: Value) {
-        if let Err(error) = self.storage.set(key, value) {
+        self.update(key, |_| value);
+    }
+
+    /// The main window sets them too.
+    fn update_alarms(&mut self, change: impl FnOnce(&Storage) -> Value) {
+        self.update(ALARMS_KEY, change);
+    }
+
+    fn update(&mut self, key: &str, change: impl FnOnce(&Storage) -> Value) {
+        if let Err(error) = self.storage.update(key, change) {
             let _ = writeln!(std::io::stderr(), "fgcd: could not save {key}: {error}");
         }
     }
@@ -1295,7 +1298,7 @@ pub fn extension_key(key: &str) -> Result<&str, String> {
 }
 
 /// What a browser's user would grant: every host on upstream's list, and notifications.
-fn is_permitted(call: &Value) -> bool {
+pub fn is_permitted(call: &Value) -> bool {
     let all = |name: &str, is_granted: fn(&str) -> bool| {
         call[name].as_array().is_some_and(|asked| asked.iter().all(|item| item.as_str().is_some_and(is_granted)))
     };

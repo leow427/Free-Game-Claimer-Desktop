@@ -14,7 +14,7 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, RunEvent};
 
 use crate::attempts::{Event, Log, now_ms};
-use crate::claim::{BADGE_KEY, LAST_RUN_KEY, read_pending};
+use crate::claim::{BADGE_KEY, INSTALLED_KEY, LAST_RUN_KEY, read_pending};
 use crate::flow::{self, Told};
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{Storage, write_private};
@@ -30,6 +30,7 @@ const ACTIVE_KEY: &str = "local:active";
 const MAX_STATUS_CHARS: usize = 90;
 const TITLE: &str = "Free Game Claimer Desktop";
 const CLAIMING: &str = "Claiming";
+const SIGN_IN: &str = "Sign-in window open";
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 struct Settings {
@@ -108,6 +109,7 @@ struct Tray {
     settings: Settings,
     start_at_login: bool,
     child: Option<Running>,
+    waiting: Waiting,
     clicks: Sender<String>,
     window: Option<Window>,
     last_scheduled: Option<u64>,
@@ -117,9 +119,25 @@ struct Tray {
 
 struct Running {
     process: Child,
+    args: Vec<String>,
     what: &'static str,
     /// By the user, who is told when it fails; a scheduled run stays quiet.
     is_clicked: bool,
+}
+
+/// What the main window asked for while a process ran, for when that ends.
+#[derive(Debug, Default)]
+struct Waiting {
+    /// The last click on a store's sign-in.
+    sign_in: Option<String>,
+    is_check: bool,
+}
+
+impl Waiting {
+    /// The next click to do: the sign-in, which the check then follows.
+    fn next(&mut self) -> Option<String> {
+        self.sign_in.take().or_else(|| std::mem::take(&mut self.is_check).then(|| "check".into()))
+    }
 }
 
 /// The main window's process. It closes when this end of its pipe does, so when the tray app quits.
@@ -152,6 +170,7 @@ impl Tray {
             settings,
             start_at_login,
             child: None,
+            waiting: Waiting::default(),
             clicks,
             window: None,
             last_scheduled: None,
@@ -182,6 +201,12 @@ impl Tray {
             self.child = None;
         }
         self.update_window();
+        if self.child.is_none()
+            && let Some(id) = self.waiting.next()
+        {
+            self.click(&id);
+            self.update_window();
+        }
         // The file is read again at the next tick, since it may only be being replaced; no run is started without it.
         let storage = match Storage::open(self.data_dir.join("storage.json")) {
             Ok(storage) => storage,
@@ -240,6 +265,7 @@ impl Tray {
             // The main window's buttons and switches.
             "retry-epic" => self.start(&["claim", "--epic"], CLAIMING, true),
             // Upstream then decides whether a check is due.
+            "check" if self.child.is_some() => self.waiting.is_check = true,
             "check" => self.start_scheduled(),
             "automatic" => {
                 let is_active = self.shown.as_ref().is_some_and(|view| view.automatic);
@@ -258,7 +284,7 @@ impl Tray {
             }
             id => {
                 if let Some(store) = id.strip_prefix("signin-") {
-                    self.start(&["signin", store], "Sign-in window open", true);
+                    self.sign_in(store);
                 } else if let Some((platform, link)) = id.strip_prefix("listed ").and_then(|game| game.rsplit_once(' ')) {
                     self.start(&["claim", "--listed", platform, link], CLAIMING, true);
                 } else if let Some(index) = id.strip_prefix("claim-") {
@@ -276,16 +302,37 @@ impl Tray {
         }
         // The click has flipped a check mark by itself; draw it from what is so.
         self.shown = None;
+        // The window hears after each of its clicks what became of it.
+        if let Some(window) = &mut self.window {
+            window.told = None;
+        }
+    }
+
+    fn sign_in(&mut self, store: &str) {
+        let args = ["signin", store];
+        match &self.child {
+            None => self.start(&args, SIGN_IN, true),
+            Some(child) if child.args == args => notify::show(TITLE, "That sign-in window is already open."),
+            Some(child) => {
+                let ending = if child.what == SIGN_IN { "the open one is closed" } else { "the current run is over" };
+                notify::show(TITLE, &format!("The sign-in window will open when {ending}."));
+                self.waiting.sign_in = Some(format!("signin-{store}"));
+            }
+        }
     }
 
     fn start_scheduled(&mut self) {
         if self.child.is_none() {
             self.last_scheduled = Some(now_ms());
-            self.start(&["claim", "--scheduled"], CLAIMING, false);
+            // Upstream claims nothing in its first run.
+            let is_first = Storage::open(self.data_dir.join("storage.json")).is_ok_and(|storage| storage.get(INSTALLED_KEY).is_null());
+            self.start(&["claim", "--scheduled"], if is_first { "Looking up the games" } else { CLAIMING }, false);
         }
     }
 
     fn open_window(&mut self) {
+        // It may just have been closed.
+        self.update_window();
         if let Some(window) = &mut self.window {
             return window.tell(window::SHOW);
         }
@@ -318,7 +365,8 @@ impl Tray {
             return;
         }
         let what = self.child.as_ref().map(|child| child.what);
-        let state = State { is_busy: what.is_some(), is_claiming: what == Some(CLAIMING) };
+        // The first look-up too, or upstream's popup would offer a claim that is then refused.
+        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(|what| what != SIGN_IN) };
         if window.told != Some(state) {
             window.tell(&serde_json::to_string(&state).expect("the state serializes"));
             window.told = Some(state);
@@ -338,7 +386,10 @@ impl Tray {
             command.args(args).spawn()
         });
         match spawned {
-            Ok(process) => self.child = Some(Running { process, what, is_clicked }),
+            Ok(process) => {
+                let args = args.iter().map(|arg| arg.to_string()).collect();
+                self.child = Some(Running { process, args, what, is_clicked });
+            }
             Err(error) => {
                 eprintln!("fgcd: cannot start {args:?}: {error}");
                 if is_clicked {
@@ -392,19 +443,20 @@ fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], auto
     }
     let signed_in: Vec<Option<bool>> =
         UPSTREAM.stores.iter().map(|store| storage.get(&format!("local:{}", store.login_key)).as_bool()).collect();
+    // Not from the badge, which the main window clears when it opens.
+    let signed_out: Vec<&str> = UPSTREAM
+        .stores
+        .iter()
+        .zip(&signed_in)
+        .filter(|(store, signed_in)| **signed_in == Some(false) && is_switched_on(store, storage))
+        .map(|(store, _)| store.platform.as_str())
+        .collect();
     // utils/runResult.ts, storeNeedsYou: a store that is on is signed out, or its check or claim met a problem.
     let has_problem = *storage.get(BADGE_KEY) == "!";
-    if has_problem {
-        let stores = UPSTREAM.stores.iter().zip(&signed_in);
-        let signed_out: Vec<&str> = stores
-            .filter(|(store, signed_in)| **signed_in == Some(false) && is_switched_on(store, storage))
-            .map(|(store, _)| store.platform.as_str())
-            .collect();
-        if !signed_out.is_empty() {
-            status.push(format!("Signed out, choose Sign in: {}", signed_out.join(", ")));
-        } else if waiting.is_empty() {
-            status.push("The last run met a problem with a store".into());
-        }
+    if !signed_out.is_empty() {
+        status.push(format!("Signed out, choose Sign in: {}", signed_out.join(", ")));
+    } else if has_problem && waiting.is_empty() {
+        status.push("The last run met a problem with a store".into());
     }
     let codes: Vec<(String, String)> = storage
         .get("local:pendingRedemptions")
@@ -420,7 +472,7 @@ fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], auto
     View {
         status: status.iter().map(|line| shorten(line)).collect(),
         is_unreadable: false,
-        needs_user: !waiting.is_empty() || has_problem,
+        needs_user: !waiting.is_empty() || !signed_out.is_empty() || has_problem,
         is_busy: running.is_some(),
         signed_in,
         waiting: waiting
@@ -539,7 +591,6 @@ mod tests {
         };
         let badge = (BADGE_KEY, json!("!"));
         let signed_out = [
-            badge.clone(),
             ("local:epicLoggedIn", json!(false)),
             ("local:steamLoggedIn", json!(false)),
             ("local:steamCheck", json!(false)),
@@ -559,7 +610,18 @@ mod tests {
         assert!(failure_notice(CLAIMING, Some(EXIT_BUSY)).unwrap().contains("already open"));
         assert!(failure_notice(CLAIMING, Some(1)).unwrap().contains("Last run"));
         assert!(failure_notice(CLAIMING, None).unwrap().contains("unexpectedly"));
-        assert!(failure_notice("Sign-in window open", Some(1)).unwrap().contains("sign-in"));
+        assert!(failure_notice(SIGN_IN, Some(1)).unwrap().contains("sign-in"));
+    }
+
+    #[test]
+    fn a_waiting_sign_in_comes_before_a_waiting_check() {
+        let mut waiting = Waiting::default();
+        assert_eq!(waiting.next(), None);
+        waiting.sign_in = Some("signin-epic".into());
+        waiting.is_check = true;
+        waiting.sign_in = Some("signin-gog".into());
+        let done: Vec<String> = std::iter::from_fn(|| waiting.next()).collect();
+        assert_eq!(done, ["signin-gog", "check"]);
     }
 
     #[test]

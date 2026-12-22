@@ -26,6 +26,11 @@ const getItem = async (key: string): Promise<any> => values.get(key) ?? null;
 async function setItem(key: string, value: unknown): Promise<void> {
     show(key, value ?? null);
     await call("storageSet", { key, value: value ?? null });
+    // Upstream's background watches this switch. In a claim run it is there and does it.
+    if (key === "local:notifyNewGames" && values.get("local:isClaiming") !== true) {
+        const schedule = "/schedule.js";
+        await (await import(schedule)).handleNotifySwitch(value === true);
+    }
 }
 
 export const storage = {

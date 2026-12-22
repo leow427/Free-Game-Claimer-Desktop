@@ -24,7 +24,7 @@ const TEXTS: Record<string, string> = {
     sponsorCardButton: "Donate",
     sponsorPillTooltip: "Support FGCD's development",
     welcomeText:
-        "It claims free games with your own store accounts. Choose Log in next to each store you use and sign in once, in the window that opens. FGCD never sees your password.",
+        "It claims free games with your own store accounts. Epic and Steam are already on; tick the box of any other store you use. Then choose Log in next to each one and sign in once, in the window that opens. FGCD never sees your password, and it keeps running in the menu bar after you close this window.",
 };
 
 export function withWindowTexts(catalog: Record<string, Entry>): Record<string, Entry> {

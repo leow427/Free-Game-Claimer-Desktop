@@ -82,9 +82,16 @@ impl Storage {
 
     /// WXT's `setItem`: null removes. Gives the value it replaced, or none when nothing changed.
     pub fn set(&mut self, key: &str, value: Value) -> io::Result<Option<Value>> {
+        self.update(key, |_| value)
+    }
+
+    /// The same for a value made from what is stored: `change` sees the file as it is, and no other process writes
+    /// in between.
+    pub fn update(&mut self, key: &str, change: impl FnOnce(&Storage) -> Value) -> io::Result<Option<Value>> {
         // Released when dropped.
         let _lock = self.path.as_deref().map(lock).transpose()?;
         self.read()?;
+        let value = change(self);
         if *self.get(key) == value {
             return Ok(None);
         }
@@ -194,6 +201,25 @@ mod tests {
         assert!(!writer.is_finished() && !path.exists());
         drop(held);
         assert_eq!(writer.join().unwrap(), Some(Value::Null));
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn an_update_starts_from_what_another_process_just_wrote() {
+        let path = scratch_path("update");
+        let mut run = Storage::open(path.clone()).unwrap();
+        let mut window = Storage::open(path.clone()).unwrap();
+        let add = |storage: &mut Storage, name: &str| {
+            storage.update("fgcd:alarms", |stored| {
+                let mut names = stored.get("fgcd:alarms").as_array().cloned().unwrap_or_default();
+                names.push(json!(name));
+                json!(names)
+            })
+        };
+        add(&mut run, "a").unwrap();
+        add(&mut window, "b").unwrap();
+        add(&mut run, "c").unwrap();
+        assert_eq!(run.get("fgcd:alarms"), &json!(["a", "b", "c"]));
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

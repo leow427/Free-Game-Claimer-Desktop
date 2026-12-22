@@ -15,7 +15,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
 use tauri::{Manager, RunEvent, Theme, UriSchemeResponder, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::claim::{BADGE_KEY, extension_key, respond};
+use crate::claim::{BADGE_KEY, INSTALLED_KEY, extension_key, is_permitted, respond};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
 use crate::storage::{Storage, write_private};
@@ -89,6 +89,7 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
             let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("FGCD's own address is valid");
+            let first_values = page_values(&storage);
             let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(address))
                 .title(TITLE)
                 .inner_size(360.0, 600.0)
@@ -96,7 +97,7 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
                 .theme(Some(Theme::Dark))
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
-                .initialization_script(format!("const __fgcdStorage = {};", json!(page_values(&storage))))
+                .initialization_script(format!("const __fgcdStorage = {};", json!(first_values)))
                 .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost"))
                 .on_page_load(move |_, payload| {
                     if payload.event() == PageLoadEvent::Finished {
@@ -108,7 +109,8 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             let builder = builder.data_directory(app.path().app_local_data_dir()?.join("window"));
             let window = builder.build()?;
             listen_to_tray(window.clone(), events);
-            let main = MainWindow { window, storage, state: State::default(), is_loaded: false };
+            let first_keys = first_values.into_iter().map(|(key, _)| key).collect();
+            let main = MainWindow { window, storage, first_keys, state: State::default(), is_loaded: false, claims: Vec::new() };
             std::thread::spawn(move || main.run(&received));
             Ok(())
         })
@@ -145,17 +147,28 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
     });
 }
 
-/// What the page starts with: the extension's values, not FGCD's own.
+/// The page's values: the extension's, not FGCD's own. Until the first run has stored them, it gets what that run
+/// will store: the welcome card and FGCD's schedule, not upstream's.
 fn page_values(storage: &Storage) -> Map<String, Value> {
     let is_shown = |key: &str| key.starts_with("local:") && key != IS_CLAIMING_KEY;
-    storage.values().iter().filter(|(key, _)| is_shown(key)).map(|(key, value)| (key.clone(), value.clone())).collect()
+    let shown = storage.values().iter().filter(|(key, _)| is_shown(key));
+    let mut values: Map<String, Value> = shown.map(|(key, value)| (key.clone(), value.clone())).collect();
+    if storage.get(INSTALLED_KEY).is_null() {
+        values.entry("local:welcomePending").or_insert(json!(true));
+        values.entry("local:claimFrequency").or_insert(json!(UPSTREAM.claim_frequency));
+    }
+    values
 }
 
 struct MainWindow {
     window: WebviewWindow,
     storage: Storage,
+    /// Of the values the page starts with, also when it is loaded again.
+    first_keys: Vec<String>,
     state: State,
     is_loaded: bool,
+    /// Clicks on a card's Claim, answered when no claim run is going (any more).
+    claims: Vec<UriSchemeResponder>,
 }
 
 impl MainWindow {
@@ -164,15 +177,24 @@ impl MainWindow {
             match received.recv_timeout(REFRESH_INTERVAL) {
                 Ok(WindowEvent::Call(call, responder)) => {
                     let result = self.answer(&call);
-                    respond(responder, result);
+                    if call["op"] == "claimListedGame" && result.is_ok() {
+                        self.claims.push(responder);
+                    } else {
+                        respond(responder, result);
+                    }
                 }
                 Ok(WindowEvent::Loaded) => {
                     self.is_loaded = true;
+                    self.show_all();
                     self.show_state();
                 }
                 Ok(WindowEvent::Tray(state)) => {
                     self.state = state;
                     self.show_state();
+                    if !state.is_claiming {
+                        // Upstream's card then frees its button; one that was claimed has none any more.
+                        self.claims.drain(..).for_each(|responder| respond(responder, Err("the run is over".into())));
+                    }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -193,6 +215,14 @@ impl MainWindow {
         }
     }
 
+    /// Loaded again, the page has the values it first started with.
+    fn show_all(&mut self) {
+        let _ = self.storage.refresh();
+        let mut values: Map<String, Value> = self.first_keys.iter().map(|key| (key.clone(), Value::Null)).collect();
+        values.extend(page_values(&self.storage));
+        self.tell_page(&values);
+    }
+
     fn show_changes(&mut self) {
         // Those from before the page could take them wait in `storage`.
         if self.is_loaded {
@@ -209,23 +239,23 @@ impl MainWindow {
         match text("op")? {
             "storageGet" => {
                 self.show_changes();
-                Ok(self.storage.get(extension_key(text("key")?)?).clone())
+                Ok(page_values(&self.storage).remove(extension_key(text("key")?)?).unwrap_or_default())
             }
             "storageSet" => self.store(extension_key(text("key")?)?, call["value"].clone()),
             "badge" => self.store(BADGE_KEY, json!(text("text")?)),
             "alarmGet" => {
                 let name = text("name")?;
-                Ok(json!(self.alarms().into_iter().find(|alarm| alarm.name == name)))
+                Ok(json!(schedule::alarms(self.storage.get(ALARMS_KEY)).into_iter().find(|alarm| alarm.name == name)))
             }
             "alarmCreate" => {
                 let alarm: Alarm = serde_json::from_value(call["alarm"].clone()).map_err(|error| error.to_string())?;
-                let others = self.alarms().into_iter().filter(|other| other.name != alarm.name);
-                self.store(ALARMS_KEY, json!(others.chain([alarm.clone()]).collect::<Vec<_>>()))
+                self.update(ALARMS_KEY, |storage| schedule::with_alarm(storage, alarm))
             }
             "alarmClear" => {
                 let name = text("name")?;
-                self.store(ALARMS_KEY, json!(self.alarms().into_iter().filter(|alarm| alarm.name != name).collect::<Vec<_>>()))
+                self.update(ALARMS_KEY, |storage| schedule::without_alarm(storage, name))
             }
+            "hasPermission" => Ok(json!(is_permitted(call))),
             "claim" => self.ask_tray("claim"),
             "retryEpicClaim" => self.ask_tray("retry-epic"),
             "claimListedGame" => {
@@ -238,10 +268,10 @@ impl MainWindow {
             // The tray sees the new alarms by itself.
             "updateFrequency" => Ok(Value::Null),
             // Switched on, a check that is due starts at once, not only at the next alarm.
-            "updateActive" if *self.storage.get("local:active") != false && !self.state.is_busy => self.ask_tray("check"),
+            "updateActive" if *self.storage.get("local:active") != false => tell_tray("check"),
             "updateActive" => Ok(Value::Null),
             "open" => match destination(text("url")?, &self.storage).ok_or("not a web address")? {
-                Destination::SignIn(store) => self.ask_tray(&format!("signin-{store}")),
+                Destination::SignIn(store) => tell_tray(&format!("signin-{store}")),
                 Destination::Browser(url) => {
                     tray::open_in_browser(&url);
                     Ok(Value::Null)
@@ -252,22 +282,27 @@ impl MainWindow {
         }
     }
 
-    fn alarms(&self) -> Vec<Alarm> {
-        schedule::alarms(self.storage.get(ALARMS_KEY))
+    fn store(&mut self, key: &str, value: Value) -> Result<Value, String> {
+        self.update(key, |_| value)
     }
 
-    fn store(&mut self, key: &str, value: Value) -> Result<Value, String> {
-        self.storage.set(key, value).map(|_| Value::Null).map_err(|error| error.to_string())
+    fn update(&mut self, key: &str, change: impl FnOnce(&Storage) -> Value) -> Result<Value, String> {
+        self.storage.update(key, change).map(|_| Value::Null).map_err(|error| error.to_string())
     }
 
     fn ask_tray(&self, click: &str) -> Result<Value, String> {
         if self.state.is_busy {
-            notify::show(TITLE, "A claim run or a sign-in window is already open.");
+            notify::show(TITLE, "FGCD is busy with a run or a sign-in window. Try again when it is done.");
             return Err("busy".into());
         }
-        let mut output = std::io::stdout();
-        writeln!(output, "{click}").and_then(|()| output.flush()).map(|()| Value::Null).map_err(|error| error.to_string())
+        tell_tray(click)
     }
+}
+
+/// The tray keeps a sign-in or a check that comes while it is busy for later.
+fn tell_tray(click: &str) -> Result<Value, String> {
+    let mut output = std::io::stdout();
+    writeln!(output, "{click}").and_then(|()| output.flush()).map(|()| Value::Null).map_err(|error| error.to_string())
 }
 
 /// A line to the tray is one click.
@@ -379,8 +414,26 @@ mod tests {
     fn the_page_gets_the_extensions_values_only() {
         let mut storage = storage();
         storage.set(ALARMS_KEY, json!([])).unwrap();
+        storage.set(INSTALLED_KEY, json!("4.3.3")).unwrap();
         storage.set(IS_CLAIMING_KEY, json!(true)).unwrap();
         storage.set("local:counter", json!(3)).unwrap();
         assert_eq!(page_values(&storage), Map::from_iter([("local:counter".to_string(), json!(3))]));
+    }
+
+    #[test]
+    fn before_the_first_run_the_page_gets_the_welcome_and_fgcds_schedule() {
+        let mut storage = storage();
+        let shown = |storage: &Storage| {
+            let values = page_values(storage);
+            (values.get("local:welcomePending").cloned(), values.get("local:claimFrequency").cloned())
+        };
+        assert_eq!(shown(&storage), (Some(json!(true)), Some(json!("every_6_hours"))));
+        assert!(storage.values().is_empty(), "it is not stored");
+        storage.set("local:welcomePending", json!(false)).unwrap();
+        storage.set("local:claimFrequency", json!("hourly")).unwrap();
+        assert_eq!(shown(&storage), (Some(json!(false)), Some(json!("hourly"))), "the user's choice stays");
+        storage.set("local:welcomePending", Value::Null).unwrap();
+        storage.set(INSTALLED_KEY, json!("4.3.3")).unwrap();
+        assert_eq!(shown(&storage), (None, Some(json!("hourly"))));
     }
 }
