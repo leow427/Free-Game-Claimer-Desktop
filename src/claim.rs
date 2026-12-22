@@ -1467,7 +1467,7 @@ mod tests {
         let mut keys: Vec<String> = Vec::new();
         for file in sources {
             let source = std::fs::read_to_string(file.unwrap().path()).unwrap();
-            let code = source.split("#[cfg(test)]\nmod tests").next().unwrap();
+            let code = source.split("\nmod tests").next().unwrap();
             keys.extend(code.split("\"local:").skip(1).filter_map(|rest| rest.split('"').next()).map(String::from));
         }
         keys.retain(|key| !key.is_empty() && !key.contains('{'));
