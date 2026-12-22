@@ -372,7 +372,7 @@ run started by the real tray with the window open.
   one-day web token has run out is not known; see "Steam, tested signed out" for what to do if not.
 - **Upstream's script claimed a free add-on**, World of Warships Starter Pack: Ishizuchi, in 2.4 s with no captcha. The run was
   started by hand with `claim --listed`, since upstream lists games and not DLC; the entry was put into `local:steamGames` by
-  hand. "Claimed" means that Steam answered OK; that the account has it is for the owner to confirm.
+  hand. The owner then saw it in their Steam library.
 - Not tried: a full game from Steam's own list, a scheduled run that claims on Steam, the age check.
 
 ## What a hidden window changes (measured Dec 22 2026)
