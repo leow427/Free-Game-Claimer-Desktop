@@ -2,11 +2,12 @@
 
 Free Game Claimer Desktop (FGCD) is a background app with a tray icon that claims free games from
 Epic Games, Steam, GOG, IndieGala and Prime Gaming. It needs no browser extension and no browser
-left open, so it works for Safari users too. macOS first; the Windows and Linux code paths exist
-but have not been built or tried.
+left open, so it works for Safari users too. macOS first; it also builds and passes its tests on Windows and Linux,
+but nobody has run it there yet.
 
-**Status: early.** On macOS, FGCD has claimed five Epic games in runs started by hand. Automatic runs
-and the other stores have been tried signed out only. [docs/plan.md](docs/plan.md) has what is tested and what is not.
+**Status: early.** On macOS, FGCD has claimed six Epic games, one of them in an automatic run in the background, and a free
+add-on on Steam. GOG, IndieGala and Prime Gaming have been tried signed out only. There is no release to download yet.
+[docs/todo.md](docs/todo.md) says what is missing, [docs/plan.md](docs/plan.md) what is tested.
 
 ## Based on Free Game Claimer
 
@@ -26,7 +27,8 @@ login, FGCD opens no window.
 
 The tray menu also has a sign-in window for each store, Claim now, the last run's result and what
 waits for you, Claim automatically (every 6 hours unless you change it in the window) and Start at login.
-Sign in to each store you want once, in FGCD's own window; FGCD never sees the password.
+Sign in to each store you want in FGCD's own window and tick "Remember me" where the store has it, or it soon forgets
+you. How long a sign-in lasts is up to the store. FGCD never sees the password.
 
 A captcha is never solved for you. Epic's can go away by itself after about two minutes, so an
 automatic run waits for that, and it keeps Epic checkouts 3 hours apart unless a giveaway ends soon. A game that

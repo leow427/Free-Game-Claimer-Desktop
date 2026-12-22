@@ -1,7 +1,8 @@
 # Plan for Free Game Claimer Desktop (FGCD)
 
 Written Dec 20 2026 from a read of upstream at `75e32ba` (v4.3.3). The design sections came before any
-test; "First test" and "Where it stands" say what has been tried live since.
+test; "First test" and "Where it stands" say what has been tried live since. What is left to do, the open questions and
+the traps already found are in [todo.md](todo.md).
 
 ## What upstream is
 
@@ -32,7 +33,7 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
    the window is hidden. Claiming with HTTP requests alone is not an option for Epic.
 3. **Hidden pages get throttled.** Firefox and Edge slow a background tab's checkout for minutes
    (upstream #386), and upstream works around it by selecting the tab. A hidden FGCD window will
-   meet the same thing.
+   meet the same thing. (Measured since: it is slowed, and the first hidden Epic claim worked all the same.)
 4. **The store-page code barely touches the extension API.** Outside `background.ts`, nearly every
    extension call is `browser.runtime.sendMessage` (33 uses) or `runtime.onMessage`. The content
    scripts could run unchanged in any engine that provides those two functions.
@@ -90,22 +91,24 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
 - **Light means no webview between runs.** The process that waits is Rust only; a webview exists
   while a claim runs or a window is open.
 
-## Read in Tauri 2.13's source, not yet run
+## Read in Tauri 2.13's source before the first test
 
-- Background throttling can be switched off for a webview on macOS 14 and later. Windows and
-  Linux have no such switch, so a hidden window there may need to be shown to finish a checkout.
+- Background throttling can be switched off for a webview on macOS 14 and later. Tried since: it does not give a hidden
+  page animations or quick timers, see "What a hidden window changes". Windows and Linux have no such switch.
 - Rust can evaluate a script in a store page and read the result back, so a page's state can be
   read without giving the page any way to call into FGCD.
 - For a store page to send messages to Rust (what `runtime.sendMessage` needs), each allowed
   address has to be listed in a capability. Epic's own scripts on that page could then send the
-  same messages, so Rust has to treat every one as untrusted.
+  same messages, so Rust has to treat every one as untrusted. FGCD does without: Rust polls the pages instead.
 
-## Still open
+## Open at the start
 
-1. **Can the webview claim at all?** Unknown until tested: whether Epic serves an embedded
-   webview, whether "Sign in with Google" and passkeys work in one, and how often a captcha shows.
-2. **Does the captcha plan below work?** Quiet retries could themselves raise the captcha rate.
+1. **Can the webview claim at all?** Yes, on Epic and Steam. "Sign in with Google" does not work yet, and passkeys are not
+   tried.
+2. **Does the captcha plan below work?** Still open. Quiet retries could themselves raise the captcha rate.
    The attempt log decides whether the plan stays.
+
+Today's open questions are in [todo.md](todo.md#open-questions).
 
 ## Captcha
 
@@ -171,8 +174,8 @@ app only watched.
 
 - **Sign-in works with email, password and a two-step code.** No captcha showed.
 - **"Sign in with Google" did nothing.** It opens a popup, which the webview dropped. The test app
-  now allows popups; Google has not been tried again, and its policy is to refuse sign-in from
-  embedded webviews. If it does, an account that only uses Google needs an Epic password set.
+  now allows popups; tried again on Dec 22 2026, the popup opened and stayed grey. Google's policy is to refuse sign-in
+  from embedded webviews. If that is why, an account that only uses Google needs an Epic password set.
 - **The session lasts** through closing and reopening the window, and through killing the app and
   starting it again. A reboot is not tested yet.
 - **A claim went through: 1 attempt, 0 captchas, 1 claimed** (Graveyard Keeper). Epic offered the
@@ -189,14 +192,15 @@ app only watched.
   may have to be a process of its own that exits when it is done.
 - **Where sessions are stored.** An unbundled `cargo run` binary keeps them under the process
   name (`~/Library/WebKit/fgcd`, `~/Library/HTTPStorages/fgcd.binarycookies`). A bundled app
-  should use the identifier instead (not checked), so a sign-in made with `cargo run` will not
-  carry over to an installed build.
+  uses the identifier instead, so a sign-in made with `cargo run` does not carry over to an
+  installed build.
 - **The reading script runs in the page's own JavaScript world**, so Epic's scripts could see it
   or change what it reads. Whether Tauri can run it in a separate world is not looked into.
 
 ## Where it stands
 
-Dec 22 2026. The host is complete and has claimed five Epic games signed in (see "First signed-in dry run").
+Dec 22 2026. The host is complete. Signed in, it has claimed six Epic games, the last one unattended in a hidden window (see
+"The first unattended claim"), and a free add-on on Steam (see "The first signed-in Steam claim").
 
 **How it works.** `fgcd claim` runs upstream's `background.ts` in a hidden page of FGCD's own
 (`page/background*.ts`, `page/host.ts`), served over the `fgcd:` scheme to that window only. `src/claim.rs`
@@ -239,11 +243,11 @@ fails when upstream has a content script FGCD does not list.
 
 **Not verified**
 
-- Signed in: a scheduled run, Steam, GOG, IndieGala and
-  Prime Gaming claims, code redeeming, the Microsoft frame and `scripting.executeScript`.
+- Signed in: GOG, IndieGala and Prime Gaming claims, code redeeming, the Microsoft frame, and a full game on Steam.
+- A claim while the display is locked or asleep, and a check that was missed while the Mac slept.
 - The tray's menu items by hand, notifications and the "user is present" check.
 - FGCD on Windows and Linux: it is compiled and its tests run there, no more (see "Windows and Linux").
-- Recovery from a failed load, a hung page and a crashed page, and that quitting an FGCD started at login leaves
+- Recovery from a crashed page, and that quitting an FGCD started at login leaves
   its claim run alone.
 
 ## First signed-in dry run (Dec 21 2026)
@@ -273,9 +277,10 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
   solved none; Epic sent its receipts. Upstream's "captcha passed" step only means it is gone. Why it goes is not
   known, nor whether it also does in a hidden page, which is what a scheduled run has.
 
-## Decided Dec 22 2026, not yet seen in a signed-in scheduled run
+## Decided Dec 22 2026 for scheduled runs
 
-None of this has been seen in a live run yet; unit tests cover the decisions only.
+Unit tests cover these decisions. The first scheduled claim met no captcha and had no other checkout near it, so none of
+them has been needed live yet.
 
 - **A scheduled run waits a captcha out** instead of closing the page at once. It only waits: nothing is clicked while
   the captcha is up. Epic's security check ("Just a moment…") gets the same: upstream waits up to 10 minutes, then
@@ -297,7 +302,8 @@ None of this has been seen in a live run yet; unit tests cover the decisions onl
   checkouts close together look like the trigger, rather than the number of tries. **Not proven:** both of those 2
   were the same game, Demonic Mahjong, a 24-hour giveaway, and the others have dates that look like publishers' sales,
   so the kind of game may matter instead. `fgcd log` now counts captchas by the time since the checkout before
-  started, with 3 hours as the line: 8 of 11 below it, the 72-minute one included, and 0 of 1 above.
+  started, with 3 hours as the line: 8 of 11 below it, the 72-minute one included, and 0 of 2 above. The second one above,
+  Dungeon Clawler, was a 24-hour giveaway too, so it does not settle which of the two it is.
 - **A captcha in a run the user started also gives a notification**, and each waiting game has its own menu item.
 
 ## Decided later (Dec 20 2026)
@@ -388,10 +394,10 @@ run has:
 
 Windows that are covered, outside every screen, or transparent behind the others behave like the hidden one.
 
-**Whether this stalls Epic's checkout is not known.** Upstream's scripts wait for no animation, but Epic's or the captcha's
-own code may. Upstream's "bring the stalled checkout forward" does nothing in a scheduled run.
+**It did not stall Epic's checkout** in the one hidden claim so far, which took 12 s. What a captcha does in a hidden window
+is not known: upstream's scripts wait for no animation, but the captcha's own code may. Upstream's "bring the stalled checkout forward" does nothing in a scheduled run.
 
-**A way out, not built, the owner's decision:** a transparent window behind everything with WebKit's occlusion check
+**A way out if it ever does, not built, the owner's decision:** a transparent window behind everything with WebKit's occlusion check
 switched off behaved like a visible one in every test, and shows nothing. It uses a private WebKit call
 (`_setWindowOcclusionDetectionEnabled:`), and the page then reports "visible" while nobody sees it, which is close to the
 rule against working around bot checks. Not tried with a locked or sleeping display. Only worth it if hidden claims stall.
@@ -425,15 +431,15 @@ with local stand-ins, lost a claim that works otherwise. Tried live: Train Simul
 `page_not_reached`, except for a game that links only to a store's front page. A claim that ends without a report while its
 store is signed out says "signed out". In both cases Steam's games are tried again in the next run, not a day later.
 
-**Open: does Steam's sign-in survive between runs?** Public sources: Steam's web token lasts about a day, and Steam's own
+**Open: does Steam's sign-in outlast a day?** It holds from one run to the next. Public sources: Steam's web token lasts about a day, and Steam's own
 pages renew it through login.steampowered.com from a longer-lived cookie. FGCD asks for the list and the owned games from
 `/robots.txt`, which may not renew it. If a signed-in run a day later finds Steam signed out, start that page at
 `https://login.steampowered.com/jwt/refresh?redir=https%3A%2F%2Fstore.steampowered.com%2Frobots.txt`; tried signed out only,
 where it ends on `/robots.txt`.
 
 **Limits of upstream.** It lists games, not DLC. Its "claimed" for Steam means that Steam answered OK, not that the license
-was seen. `local:epicCheck: false` does not stop the request for Epic's list. Not tested: the sign-in, the age check, a
-signed-in claim.
+was seen. `local:epicCheck: false` does not stop the request for Epic's list. The age check is not tested. The sign-in and a
+claim worked later the same day, see "The first signed-in Steam claim".
 
 ## The first unattended claim (Dec 22 2026)
 
@@ -467,8 +473,8 @@ out again, open its sign-in window first: the account may still be remembered th
 
 **Epic signed FGCD out again within 16 hours.** The last proof of a sign-in is the claim that ended on Dec 22 at 01:15; the
 scheduled run at 17:02 was told "signed out". The run at 09:26 opened no Epic page, and `local:epicLoggedIn` still said
-`true` until 17:02: it holds what the last Epic page showed, not whether the session is alive. Whether "Remember me" was
-ticked is not known. The run at 17:02 also showed that Epic's product page loads and answers in a hidden window, 6 s after
+`true` until 17:02: it holds what the last Epic page showed, not whether the session is alive. "Remember me" was probably not
+ticked: the owner first saw the box that evening, and ticked it when signing in at 19:11. The run at 17:02 also showed that Epic's product page loads and answers in a hidden window, 6 s after
 the start, and that a signed-out game keeps its try.
 
 ## Windows and Linux (Dec 22 2026)

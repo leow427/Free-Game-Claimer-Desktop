@@ -2,7 +2,8 @@
 
 FGCD is a desktop app that claims free games from game stores without a browser extension. It
 hosts the code of the browser extension in `upstream/` instead of rewriting it. Read
-`docs/plan.md` before anything else: it holds every decision and what has been tested.
+`docs/plan.md` before anything else: it holds every decision and what has been tested. `docs/todo.md` has what is left to do,
+the open questions, and the traps already found ("Worth knowing").
 
 ## What is ported to Rust and what is not
 
@@ -40,8 +41,10 @@ an implementation detail.
 
 - One writer per working tree. The owner's main session works and commits on `main` directly.
 - Any other session uses a branch and a git worktree of its own, commits there and does not merge; the main
-  session reviews and merges. Nobody pushes unless the owner asks.
-- A decision or a test result that others need goes into `docs/plan.md`.
+  session reviews and merges, and then pushes `main` (the owner's standing wish, Dec 22 2026). Nobody else pushes, and
+  releases, force-pushes and making the repository public need the owner's word each time.
+- A decision or a test result that others need goes into `docs/plan.md`. An answered question is crossed out in
+  `docs/todo.md`, and a trap that cost time goes under "Worth knowing" there.
 
 ## Commands
 

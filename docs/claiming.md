@@ -26,7 +26,9 @@ cargo build
 
 Sign in once to each store you want, from the tray (Sign in → store) or `fgcd signin <store>`
 (`epic`, `steam`, `gog`, `indiegala`, `prime`). Opening a store's sign-in turns that store on in
-upstream's settings. Close the window when done; the claim runs use the same session.
+upstream's settings. Tick "Remember me", since a store may otherwise forget you within hours. Once the store shows your
+account, wait a few seconds and close the window; the claim runs use the same session. "Sign in with Google" does not work
+yet.
 
 ## The kinds of run
 
@@ -54,6 +56,16 @@ fgcd claim --dry-run                          # Epic only, stops before each ord
 - **Dry run** uses upstream's capture mode: the script clicks "Get", goes through Epic's real
   checkout and stops before the order button. Nothing is ordered and nothing from the run is
   saved, but a captcha can still show. A game that worked reads "reached the free order, not ordered".
+
+## Making a check due now
+
+A scheduled run looks for games only when the interval has passed since the last one, and one that ended "signed out" counts.
+Claim now does not wait, but it shows its windows. To see a scheduled run at once, on a development copy:
+
+1. Quit FGCD, so that nothing else writes the file, and keep a copy of `storage.json` from the data directory.
+2. In `storage.json`, set `local:lastOpened` to a time longer ago than the interval, and `scheduledTime` of `checkFreeGames` in
+   `fgcd:alarms` to a time that has passed (milliseconds).
+3. Start FGCD. The tray starts the run within seconds.
 
 ## What is logged
 

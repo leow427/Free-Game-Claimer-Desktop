@@ -1,5 +1,8 @@
 # First test: can the macOS webview hold an Epic sign-in and claim a game?
 
+**Done on Dec 20 2026: it can.** The results are in [plan.md](plan.md#first-test-results-so-far). This is kept as the test to
+repeat if FGCD ever needs its fallback engine; `cargo run` on `main` starts the real app, not this one.
+
 The `spike/webview-epic` build is a tray item and one Epic window, nothing else. It clicks nothing:
 you do every step by hand. While the window is open it reads the page once a second and logs what
 it sees to `~/Library/Application Support/io.github.leow427.fgcd/attempts.jsonl` (the path is
