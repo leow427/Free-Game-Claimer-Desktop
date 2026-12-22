@@ -12,7 +12,7 @@ A finished item is deleted. An answered question is crossed out and keeps its an
 |---|---|---|
 | Epic | 6: five in runs started by hand, one unattended in a hidden window | see that the sign-in lasts |
 | Steam | 1 free add-on, in a run started by hand | a full game, in a scheduled run |
-| IndieGala | 8 freebies, in runs started by hand | a scheduled run, and the wheel |
+| IndieGala | 8 freebies and a spin of the wheel, in runs started by hand | a scheduled run |
 | GOG, Prime Gaming | none, tried signed out only | sign in, then a first claim |
 
 **FGCD is finished when** a stranger can download it, open it without a warning, sign in to their stores and then hear from
@@ -40,8 +40,8 @@ Claim now and scheduled runs include it from then on.
 
 - [ ] **IndieGala's freebies in a scheduled run.** Eight were claimed on Dec 22 2026 in runs started by hand, one game each; a
   run that claims several itself is not seen yet.
-- [ ] **IndieGala's wheel.** Signing in to IndieGala turns it on, so the next scheduled run spins it unless the user turns it
-  off. Not tried yet.
+- [ ] **Say what the wheel won.** It works, but a run that only spun it ends with "nothing to claim". The prize is in
+  `storage.json` under `local:indieGalaWheelLastPrize`.
 - [ ] **GOG.** Sign in now, but a claim has to wait: on Dec 22 2026 its homepage had no giveaway. Until then a run can only
   show that the sign-in is seen.
 - [ ] **Prime Gaming,** with its codes redeemed at GOG, Microsoft and Legacy Games. The most parts, so last.
