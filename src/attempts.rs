@@ -156,6 +156,7 @@ pub enum Event {
     PageNotReached { store: String, path: String },
     /// Epic's sign-in page was opened hidden, to sign the user in by itself.
     RenewalStarted { store: String },
+    /// `renewed`: Epic did it, not the user in the claim's window meanwhile.
     RenewalEnded { store: String, renewed: bool },
     GiveawayMissed { title: String },
     ClaimRunEnded { summary: String },

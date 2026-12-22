@@ -430,17 +430,17 @@ fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], auto
     }
     let signed_in: Vec<Option<bool>> =
         UPSTREAM.stores.iter().map(|store| storage.get(&format!("local:{}", store.login_key)).as_bool()).collect();
-    // Not from the badge, which the main window clears when it opens. Not during a run, which may renew Epic's sign-in
-    // and keeps the user from signing in anyway.
+    // utils/runResult.ts, storeNeedsYou: a store that is on is signed out, or its check or claim met a problem.
+    let has_problem = *storage.get(BADGE_KEY) == "!";
+    // Not from the badge alone, which the main window clears when it opens. During a run, whose badge is "…" until it
+    // tells a problem, only then: before that it may still renew Epic's sign-in.
     let signed_out: Vec<&str> = UPSTREAM
         .stores
         .iter()
         .zip(&signed_in)
-        .filter(|(store, signed_in)| running.is_none() && **signed_in == Some(false) && is_switched_on(store, storage))
+        .filter(|(store, signed_in)| (running.is_none() || has_problem) && **signed_in == Some(false) && is_switched_on(store, storage))
         .map(|(store, _)| store.platform.as_str())
         .collect();
-    // utils/runResult.ts, storeNeedsYou: a store that is on is signed out, or its check or claim met a problem.
-    let has_problem = *storage.get(BADGE_KEY) == "!";
     if !signed_out.is_empty() {
         status.push(format!("Signed out, choose Sign in: {}", signed_out.join(", ")));
     } else if has_problem && waiting.is_empty() {
@@ -593,13 +593,18 @@ mod tests {
     }
 
     #[test]
-    fn signed_out_is_not_said_during_a_run() {
-        let storage = storage(&[("local:epicLoggedIn", json!(false))]);
+    fn signed_out_is_said_during_a_run_once_it_told_a_problem() {
+        let mut storage = storage(&[("local:epicLoggedIn", json!(false))]);
         assert!(view(&storage, None, &[], true, false).needs_user);
+        storage.set(BADGE_KEY, json!("…")).unwrap();
         let busy = view(&storage, Some(CLAIMING), &[], true, false);
         assert_eq!(busy.status, ["Claiming…"]);
         assert_eq!(busy.signed_in[0], Some(false));
         assert!(!busy.needs_user);
+        storage.set(BADGE_KEY, json!("!")).unwrap();
+        let told = view(&storage, Some(CLAIMING), &[], true, false);
+        assert_eq!(told.status, ["Claiming…", "Signed out, choose Sign in: Epic Games"]);
+        assert!(told.needs_user);
     }
 
     #[test]
