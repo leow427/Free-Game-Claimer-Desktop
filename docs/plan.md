@@ -122,13 +122,14 @@ What upstream does (Epic only, `epic.content.ts`, `utils/claimPacing.ts`):
 What FGCD will not do: solving services, automatic solvers, or disguising the webview as
 something else. They defeat the check the store put there and put the user's account at risk.
 
-FGCD's plan, decided Dec 20 2026 as something to try. None of it is measured yet, and the numbers
-(two retries, 48 hours, once a day) are starting guesses to tune from the attempt log.
+FGCD's plan, decided Dec 20 2026 as something to try. The numbers (two retries, 3 hours, 48 hours, once a day)
+are guesses to tune from the attempt log; what it says so far is under "Decided Dec 22 2026".
 
 Kept throughout:
 
 - One profile for good, so the store sees the same returning device every time.
-- Upstream's one-at-a-time pacing.
+- Upstream's one-at-a-time pacing, and in scheduled runs 3 hours between Epic checkouts where the giveaway's end
+  allows it.
 - A log of every claim attempt and whether a captcha showed, so the rate is a number, not a guess.
 - A captcha is solved in FGCD's own window. It belongs to the checkout page in FGCD's webview, so
   solving one in another browser does nothing.
@@ -139,9 +140,10 @@ The flow for one game:
 
 1. Try quietly in a hidden window. No captcha: the game is claimed and the user hears nothing.
 2. A captcha: leave the hidden page open for upstream's 10 minutes, since it may go away by itself (changed Dec 22
-   2026). If it does not, set the tray to "pending", with a menu item for that game. No notification.
-3. Retry quietly the next day, twice at most. Two captchas in a row make a third likely, and each
-   failed try may raise the rate.
+   2026). Epic's security check gets the same wait. If it does not, set the tray to "pending", with a menu item for
+   that game. No notification.
+3. Retry quietly the next day, or 3 hours later when the giveaway ends within a day of the last try; twice at most.
+   Two captchas in a row make a third likely, and each failed try may raise the rate.
 4. If those fail, or less than 48 hours of the giveaway remain: one notification, at most once a
    day, timed for when the user is at the computer (after unlock or wake). The tray state stays,
    since a notification can be missed or blocked.
@@ -273,11 +275,28 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
 
 ## Decided Dec 22 2026, not yet seen in a signed-in scheduled run
 
+None of this has been seen in a live run yet; unit tests cover the decisions only.
+
 - **A scheduled run waits a captcha out** instead of closing the page at once. It only waits: nothing is clicked while
-  the captcha is up.
-- **One Epic checkout per scheduled run**, in the order of Epic's list. The other games wait for the next run, unless
-  they end within 48 hours. Upstream notes an attempt just before it opens the tab; for a game held back FGCD removes
-  that note, as upstream does for one it did not really try, or it would wait a day. "Claim now" still claims all.
+  the captcha is up. Epic's security check ("Just a moment…") gets the same: upstream waits up to 10 minutes, then
+  closes the page, and the game counts as needing the user. Epic's age or PIN gate still closes at once.
+- **Scheduled runs keep Epic checkouts 3 hours apart**, across runs and whatever started the last one. A game is held
+  for a later run while the last checkout is closer than that and two more checks fit before the giveaway ends, by the
+  interval set in the window (`browser_start` counts as a day). Otherwise it goes now: a last chance is worth a
+  captcha. So does a game with no known end, which could otherwise be held for good behind one that fails every day.
+  Upstream notes an attempt just before it opens the tab; for a game held back FGCD removes that note, as upstream
+  does for one it did not really try, or it would wait a day. "Claim now" still claims all.
+  Known limit: a computer that is off or asleep at the next checks can miss a game that was held.
+- **A giveaway that ends within a day of the last try is tried again after 3 hours**, not 20, as upstream does. Epic's
+  holiday giveaways last 24 hours: with checks every 6 hours the first one past 20 hours came after the end, so such a
+  game had one quiet try in all. The cap of three stays.
+- **Why 3 hours.** The log has 11 Epic checkouts made by the script on Dec 21 and 22 (one that was no real checkout
+  left out). Of 9 that started 0.7 to 29 minutes after the end of the one before, 8 met a captcha; the ninth came 40 s
+  after the owner had solved one for the same game. Of 2 that started 72 minutes and about a day after, none did. So
+  checkouts close together look like the trigger, rather than the number of tries. **Not proven:** both of those 2
+  were the same game, Demonic Mahjong, a 24-hour giveaway, and the others have dates that look like publishers' sales,
+  so the kind of game may matter instead. `fgcd log` now counts captchas by the time since the checkout before
+  started.
 - **A captcha in a run the user started also gives a notification**, and each waiting game has its own menu item.
 
 ## Decided later (Dec 20 2026)
@@ -297,8 +316,8 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
 
 1. **Fixed Dec 22 2026: Prime Gaming was reported as a problem on every run.** With the `declarativeNetRequest`
    stand-in, a signed-out lookup reads Prime's offers and records the store as OK. Not tried signed in.
-2. **A quiet run gives up at once on Epic's security check** ("Just a moment…"), which can pass by itself, and
-   counts it as one of the three quiet tries. Waiting about 30 s first would only be waiting. No such check has
+2. **Changed Dec 22 2026: a quiet run gave up at once on Epic's security check** ("Just a moment…"), which can pass
+   by itself. It now waits as for a captcha; one that does not pass still counts as a quiet try. No such check has
    been seen yet; the attempt log shows it as problem `action`, detail `healthEpicSecurityCheck`.
 
 ## Main window (Dec 22 2026)

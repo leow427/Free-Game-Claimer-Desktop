@@ -29,7 +29,7 @@ waits for you, Claim automatically (every 6 hours unless you change it in the wi
 Sign in to each store you want once, in FGCD's own window; FGCD never sees the password.
 
 A captcha is never solved for you. Epic's can go away by itself after about two minutes, so an
-automatic run waits for that, and it starts one Epic checkout per run unless a giveaway ends soon. A game that
+automatic run waits for that, and it keeps Epic checkouts 3 hours apart unless a giveaway ends soon. A game that
 still needs you gets its own item in the menu, which shows the store's page so you can solve the captcha there.
 FGCD tells you at most once a day, and only while you are at the computer.
 

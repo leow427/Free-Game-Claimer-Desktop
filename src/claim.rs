@@ -54,6 +54,8 @@ pub const LAST_RUN_KEY: &str = "fgcd:lastRun";
 pub const BADGE_KEY: &str = "fgcd:badge";
 /// When upstream last tried each Epic game, by its link.
 const EPIC_ATTEMPTS_KEY: &str = "local:epicClaimAttempts";
+/// When the last Epic checkout started, whatever started its run.
+const LAST_EPIC_CHECKOUT_KEY: &str = "fgcd:lastEpicCheckout";
 const LAST_OPENED_KEY: &str = "local:lastOpened";
 const CLAIMED: &str = "claimed";
 /// The upstream version the stored values are from; none before the first run.
@@ -298,7 +300,6 @@ struct Host {
     /// Messages and storage changes.
     sent_to_background: u64,
     idle_since: Option<Instant>,
-    had_epic_checkout: bool,
     /// Claim tabs that ended: title and how.
     results: Vec<(String, &'static str)>,
     failure: Option<String>,
@@ -339,7 +340,6 @@ impl Host {
             is_started: false,
             sent_to_background: 0,
             idle_since: None,
-            had_epic_checkout: false,
             results: Vec::new(),
             failure: None,
         }
@@ -686,10 +686,11 @@ impl Host {
             self.log.record(&Event::LeftForUser { product: key.clone() });
             return Err("left for the user".into());
         }
-        // Epic showed a captcha on nearly every checkout but a run's first (docs/plan.md).
-        if let Some(key) = key.as_ref().filter(|_| self.trigger == Trigger::Scheduled && self.had_epic_checkout) {
+        if let Some(key) = key.as_ref().filter(|_| self.trigger == Trigger::Scheduled) {
             let ends_at = Url::parse(address).ok().and_then(|url| end_of(find_game(&self.storage, &url)?));
-            if !flow::ends_soon(ends_at, now_ms()) {
+            let last_checkout = self.storage.get(LAST_EPIC_CHECKOUT_KEY).as_u64();
+            let claim_frequency = self.storage.get("local:claimFrequency").as_str().unwrap_or_default();
+            if flow::is_held(last_checkout, ends_at, claim_frequency, now_ms()) {
                 // Upstream noted the attempt just before it asked for the tab, and would wait a day to try again.
                 let attempts = without_attempt(self.storage.get(EPIC_ATTEMPTS_KEY), key);
                 self.store_for_page(EPIC_ATTEMPTS_KEY, attempts)?;
@@ -1157,10 +1158,14 @@ impl Host {
     fn start_attempt(&mut self, id: u64) {
         let dry_run = self.trigger == Trigger::DryRun;
         if let Some(claim) = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut()).filter(|claim| claim.started_at.is_none()) {
-            claim.started_at = Some(attempts::format_utc(now_ms()));
+            let now = now_ms();
+            claim.started_at = Some(attempts::format_utc(now));
             let event = Event::CheckoutStarted { mode: Mode::Auto, dry_run, store: claim.store.clone(), path: claim.path.clone() };
-            self.had_epic_checkout |= claim.store == attempts::EPIC;
+            let is_epic = claim.store == attempts::EPIC;
             self.log.record(&event);
+            if is_epic {
+                self.store(LAST_EPIC_CHECKOUT_KEY, json!(now));
+            }
         }
     }
 
@@ -1183,6 +1188,10 @@ impl Host {
         let Some(claim) = claim else {
             return;
         };
+        // The check passed, and the page behind it settled the claim.
+        if action.starts_with("epicClaim") {
+            claim.needs_user = false;
+        }
         match action {
             "epicCheckoutStarted" => self.start_attempt(id),
             "claimConfirmed" => {
@@ -1223,8 +1232,8 @@ impl Host {
                 claim.report = Some(report_text(&problem, detail_key.as_deref(), is_free_order));
                 let title = claim.title.clone();
                 if needs_user && self.trigger == Trigger::Scheduled {
-                    // A captcha may go away by itself (docs/plan.md): upstream waits 10 minutes, then closes the page.
-                    if problem != "captcha" {
+                    // Upstream waits 10 minutes, then closes the page.
+                    if !may_pass_by_itself(&problem, detail_key.as_deref()) {
                         self.close_tab(id);
                     }
                 } else if needs_user && let Some(tab) = self.tabs.get_mut(&id) {
@@ -1317,6 +1326,11 @@ fn checkout_steps(note: &str) -> Vec<String> {
             KNOWN.contains(&step).then(|| format!("{step} {seconds}s"))
         })
         .collect()
+}
+
+/// A captcha or Cloudflare's check (docs/plan.md). Epic's gate, an age or a PIN, is only the user's to pass.
+fn may_pass_by_itself(problem: &str, detail_key: Option<&str>) -> bool {
+    matches!((problem, detail_key), ("captcha", _) | ("action", Some("healthEpicSecurityCheck")))
 }
 
 fn report_text(problem: &str, detail_key: Option<&str>, is_free_order: bool) -> &'static str {
@@ -1420,6 +1434,16 @@ mod tests {
         let left = json!({ "https://store.epicgames.com/en-US/p/a": "2026-12-22T00:00:00.000Z" });
         assert_eq!(without_attempt(&attempts, "p/b"), left);
         assert_eq!(without_attempt(&Value::Null, "p/b"), Value::Null);
+    }
+
+    #[test]
+    fn a_quiet_run_waits_only_for_a_check_that_may_pass_by_itself() {
+        assert!(may_pass_by_itself("captcha", None));
+        assert!(may_pass_by_itself("action", Some("healthEpicSecurityCheck")));
+        assert!(!may_pass_by_itself("action", Some("healthEpicGate")));
+        assert!(!may_pass_by_itself("action", None));
+        // The names are upstream's, and an unknown one is dropped before it gets here.
+        assert!(UPSTREAM.health_detail_keys.iter().any(|key| key == "healthEpicSecurityCheck"));
     }
 
     #[test]

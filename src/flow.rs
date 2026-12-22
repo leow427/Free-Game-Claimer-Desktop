@@ -11,6 +11,10 @@ const HOUR_MS: u64 = 60 * 60 * 1000;
 const MAX_QUIET_ATTEMPTS: u32 = 3;
 /// "The next day", with room for a run that comes a little earlier than the one before.
 const QUIET_RETRY_AFTER_MS: u64 = 20 * HOUR_MS;
+/// For a giveaway that ends within a day of the last attempt. As upstream's `epicRetryIntervalMs`.
+const SHORT_RETRY_AFTER_MS: u64 = 3 * HOUR_MS;
+/// Epic checkouts closer together than this nearly all met a captcha (docs/plan.md).
+pub const CHECKOUT_SPACING_MS: u64 = 3 * HOUR_MS;
 const ENDS_SOON_MS: u64 = 48 * HOUR_MS;
 const NOTICE_EVERY_MS: u64 = 24 * HOUR_MS;
 /// A game with no known end is dropped this long after its last attempt.
@@ -18,6 +22,23 @@ const FORGET_AFTER_MS: u64 = 14 * 24 * HOUR_MS;
 
 pub fn ends_soon(ends_at: Option<u64>, now: u64) -> bool {
     ends_at.is_some_and(|ends_at| ends_at > now && ends_at - now < ENDS_SOON_MS)
+}
+
+/// Whether a scheduled run leaves an Epic game for a later one, to keep it apart from the last checkout. Only while two
+/// more checks fit before its end: a last chance is worth a captcha. With no known end, any chance may be the last.
+/// `claim_frequency`: upstream's setting.
+// shortcut: takes the computer to be on at the next check, ask for more room when the log shows a held game missed.
+pub fn is_held(last_checkout: Option<u64>, ends_at: Option<u64>, claim_frequency: &str, now: u64) -> bool {
+    // enums/claimFrequency.ts
+    let check_every = match claim_frequency {
+        "hourly" => HOUR_MS,
+        "every_6_hours" => 6 * HOUR_MS,
+        "every_12_hours" => 12 * HOUR_MS,
+        _ => 24 * HOUR_MS,
+    };
+    // A time ahead of now means the clock was set back.
+    let is_close = last_checkout.is_some_and(|at| at <= now && now - at < CHECKOUT_SPACING_MS);
+    is_close && ends_at.is_some_and(|ends_at| ends_at > now + 2 * check_every)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -57,9 +78,11 @@ impl Pending {
 
     pub fn may_try_quietly(&self, key: &str, now: u64) -> bool {
         self.games.get(key).is_none_or(|game| {
+            let is_short = game.ends_at.is_some_and(|at| at.saturating_sub(game.last_attempt_at) < 24 * HOUR_MS);
+            let retry_after = if is_short { SHORT_RETRY_AFTER_MS } else { QUIET_RETRY_AFTER_MS };
             // A time ahead of now means the clock was set back.
-            let is_next_day = now < game.last_attempt_at || now - game.last_attempt_at >= QUIET_RETRY_AFTER_MS;
-            game.quiet_attempts < MAX_QUIET_ATTEMPTS && is_next_day
+            let is_rested = now < game.last_attempt_at || now - game.last_attempt_at >= retry_after;
+            game.quiet_attempts < MAX_QUIET_ATTEMPTS && is_rested
         })
     }
 
@@ -150,6 +173,47 @@ mod tests {
         assert!(pending_after(2, None).may_try_quietly(KEY, NOW + 2 * DAY));
         assert!(!pending_after(3, None).may_try_quietly(KEY, NOW + 30 * DAY));
         assert!(pending_after(3, None).may_try_quietly("p/another", NOW));
+    }
+
+    #[test]
+    fn a_giveaway_that_ends_within_a_day_is_retried_after_three_hours() {
+        let pending = pending_after(1, Some(NOW + DAY - 1));
+        assert!(!pending.may_try_quietly(KEY, NOW + 3 * HOUR_MS - 1));
+        assert!(pending.may_try_quietly(KEY, NOW + 3 * HOUR_MS));
+        assert!(!pending_after(1, Some(NOW + DAY)).may_try_quietly(KEY, NOW + 3 * HOUR_MS));
+        let mut spent = pending_after(1, Some(NOW + DAY - 1));
+        spent.needs_user(KEY, "Some Game", None, true, NOW + 3 * HOUR_MS);
+        spent.needs_user(KEY, "Some Game", None, true, NOW + 6 * HOUR_MS);
+        assert!(!spent.may_try_quietly(KEY, NOW + 12 * HOUR_MS), "three quiet tries at most");
+    }
+
+    #[test]
+    fn a_game_is_held_only_close_to_the_last_checkout() {
+        let is_held_after = |last_checkout| is_held(last_checkout, Some(NOW + 6 * DAY), "every_6_hours", NOW);
+        assert!(!is_held_after(None));
+        assert!(is_held_after(Some(NOW)));
+        assert!(is_held_after(Some(NOW - 3 * HOUR_MS + 1)));
+        assert!(!is_held_after(Some(NOW - 3 * HOUR_MS)));
+        assert!(!is_held_after(Some(NOW + 1)), "the clock was set back");
+    }
+
+    #[test]
+    fn a_game_is_held_only_while_two_more_checks_fit() {
+        let checks = [
+            ("hourly", 1),
+            ("every_6_hours", 6),
+            ("every_12_hours", 12),
+            ("daily", 24),
+            ("browser_start", 24),
+            ("", 24),
+        ];
+        for (frequency, hours) in checks {
+            let is_held_until = |ends_at| is_held(Some(NOW), ends_at, frequency, NOW);
+            let two_checks = NOW + 2 * hours * HOUR_MS;
+            assert!(is_held_until(Some(two_checks + 1)), "{frequency}");
+            assert!(!is_held_until(Some(two_checks)), "{frequency}");
+            assert!(!is_held_until(None), "{frequency}: it could be held for good");
+        }
     }
 
     #[test]
