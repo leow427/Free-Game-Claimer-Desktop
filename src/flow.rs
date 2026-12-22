@@ -20,25 +20,24 @@ const NOTICE_EVERY_MS: u64 = 24 * HOUR_MS;
 /// A game with no known end is dropped this long after its last attempt.
 const FORGET_AFTER_MS: u64 = 14 * 24 * HOUR_MS;
 
-pub fn ends_soon(ends_at: Option<u64>, now: u64) -> bool {
+fn ends_soon(ends_at: Option<u64>, now: u64) -> bool {
     ends_at.is_some_and(|ends_at| ends_at > now && ends_at - now < ENDS_SOON_MS)
 }
 
-/// Whether a scheduled run leaves an Epic game for a later one, to keep it apart from the last checkout. Only while two
-/// more checks fit before its end: a last chance is worth a captcha. With no known end, any chance may be the last.
+/// Whether a scheduled run leaves an Epic game for a later one, to keep it apart from the last checkout. Only with room
+/// for two more checks before its end: a last chance is worth a captcha. With no known end, any chance may be the last.
 /// `claim_frequency`: upstream's setting.
-// shortcut: takes the computer to be on at the next check, ask for more room when the log shows a held game missed.
+// shortcut: a computer off for longer than the room misses a held game, ask for more when the log shows one missed.
 pub fn is_held(last_checkout: Option<u64>, ends_at: Option<u64>, claim_frequency: &str, now: u64) -> bool {
-    // enums/claimFrequency.ts
-    let check_every = match claim_frequency {
-        "hourly" => HOUR_MS,
-        "every_6_hours" => 6 * HOUR_MS,
-        "every_12_hours" => 12 * HOUR_MS,
-        _ => 24 * HOUR_MS,
+    // Two checks of enums/claimFrequency.ts, but for hourly ones enough that a night asleep fits.
+    let room = match claim_frequency {
+        "hourly" | "every_6_hours" => 12 * HOUR_MS,
+        "every_12_hours" => 24 * HOUR_MS,
+        _ => 48 * HOUR_MS,
     };
     // A time ahead of now means the clock was set back.
     let is_close = last_checkout.is_some_and(|at| at <= now && now - at < CHECKOUT_SPACING_MS);
-    is_close && ends_at.is_some_and(|ends_at| ends_at > now + 2 * check_every)
+    is_close && ends_at.is_some_and(|ends_at| ends_at > now + room)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -198,20 +197,20 @@ mod tests {
     }
 
     #[test]
-    fn a_game_is_held_only_while_two_more_checks_fit() {
-        let checks = [
-            ("hourly", 1),
-            ("every_6_hours", 6),
-            ("every_12_hours", 12),
-            ("daily", 24),
-            ("browser_start", 24),
-            ("", 24),
+    fn a_game_is_held_only_with_room_for_two_more_checks() {
+        let rooms = [
+            ("hourly", 12),
+            ("every_6_hours", 12),
+            ("every_12_hours", 24),
+            ("daily", 48),
+            ("browser_start", 48),
+            ("", 48),
         ];
-        for (frequency, hours) in checks {
+        for (frequency, hours) in rooms {
             let is_held_until = |ends_at| is_held(Some(NOW), ends_at, frequency, NOW);
-            let two_checks = NOW + 2 * hours * HOUR_MS;
-            assert!(is_held_until(Some(two_checks + 1)), "{frequency}");
-            assert!(!is_held_until(Some(two_checks)), "{frequency}");
+            let room = NOW + hours * HOUR_MS;
+            assert!(is_held_until(Some(room + 1)), "{frequency}");
+            assert!(!is_held_until(Some(room)), "{frequency}");
             assert!(!is_held_until(None), "{frequency}: it could be held for good");
         }
     }

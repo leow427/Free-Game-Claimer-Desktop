@@ -282,11 +282,12 @@ None of this has been seen in a live run yet; unit tests cover the decisions onl
   closes the page, and the game counts as needing the user. Epic's age or PIN gate still closes at once.
 - **Scheduled runs keep Epic checkouts 3 hours apart**, across runs and whatever started the last one. A game is held
   for a later run while the last checkout is closer than that and two more checks fit before the giveaway ends, by the
-  interval set in the window (`browser_start` counts as a day). Otherwise it goes now: a last chance is worth a
-  captcha. So does a game with no known end, which could otherwise be held for good behind one that fails every day.
+  interval set in the window (`browser_start` counts as a day; hourly checks also ask for 12 hours, so that a night
+  asleep fits). Otherwise it goes now: a last chance is worth a captcha. So does a game with no known end, which could
+  otherwise be held for good behind one that fails every day.
   Upstream notes an attempt just before it opens the tab; for a game held back FGCD removes that note, as upstream
   does for one it did not really try, or it would wait a day. "Claim now" still claims all.
-  Known limit: a computer that is off or asleep at the next checks can miss a game that was held.
+  Known limit: a computer that stays off or asleep for longer than that can miss a game that was held.
 - **A giveaway that ends within a day of the last try is tried again after 3 hours**, not 20, as upstream does. Epic's
   holiday giveaways last 24 hours: with checks every 6 hours the first one past 20 hours came after the end, so such a
   game had one quiet try in all. The cap of three stays.
@@ -296,7 +297,7 @@ None of this has been seen in a live run yet; unit tests cover the decisions onl
   checkouts close together look like the trigger, rather than the number of tries. **Not proven:** both of those 2
   were the same game, Demonic Mahjong, a 24-hour giveaway, and the others have dates that look like publishers' sales,
   so the kind of game may matter instead. `fgcd log` now counts captchas by the time since the checkout before
-  started.
+  started, with 3 hours as the line: 8 of 11 below it, the 72-minute one included, and 0 of 1 above.
 - **A captcha in a run the user started also gives a notification**, and each waiting game has its own menu item.
 
 ## Decided later (Dec 20 2026)

@@ -49,8 +49,8 @@ fgcd claim --dry-run                          # Epic only, stops before each ord
   for you: FGCD tries it quietly at most 3 times, 20 hours apart (3 when the giveaway ends within a day of the last
   try), and tells you once a day while you are at the computer, sooner when the giveaway ends within 48 hours. A
   captcha or Epic's security check gets upstream's 10 minutes to go away by itself first. For 3 hours after an Epic
-  checkout, whichever run made it, the other Epic games wait for a later run, except those that end before two more
-  checks or have no known end.
+  checkout, whichever run made it, the other Epic games wait for a later run, except those with no known end and those
+  that end before two more checks (within 12 hours at the default 6, or at hourly checks).
 - **Dry run** uses upstream's capture mode: the script clicks "Get", goes through Epic's real
   checkout and stops before the order button. Nothing is ordered and nothing from the run is
   saved, but a captcha can still show. A game that worked reads "reached the free order, not ordered".
