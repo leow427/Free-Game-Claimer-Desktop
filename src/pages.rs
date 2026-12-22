@@ -25,6 +25,8 @@ pub struct Reply {
     pub entries: Vec<Entry>,
     /// Messages from the background that a listener took.
     pub delivered: Vec<u64>,
+    /// The document is parsed, so upstream's scripts run.
+    pub parsed: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -379,7 +381,7 @@ mod tests {
 
     #[test]
     fn an_exchange_is_parsed_or_dropped() {
-        let reply = r#"{"entries":[{"page":"a","id":1,"url":"https://store.epicgames.com/","kind":"message","message":{}}],"delivered":[4]}"#;
+        let reply = r#"{"entries":[{"page":"a","id":1,"url":"https://store.epicgames.com/","kind":"message","message":{}}],"delivered":[4],"parsed":true}"#;
         let raw = serde_json::to_string(&("https://store.epicgames.com/", Some(reply))).unwrap();
         let reply = parse_exchange(&raw, MAX_STORE_BYTES).unwrap().reply.unwrap();
         assert_eq!((reply.entries[0].id, reply.delivered), (1, vec![4]));

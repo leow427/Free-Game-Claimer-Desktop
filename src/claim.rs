@@ -34,6 +34,8 @@ const BACKGROUND_POLICY: &str = "default-src 'none'; script-src 'self'; connect-
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// How long one evaluation in a page may take before the page is asked again.
 const EVAL_TIMEOUT: Duration = Duration::from_secs(5);
+/// A video in a hidden page can keep it from ever finishing, and upstream gives a page up after 60 s.
+const PARSED_PAGE_TIMEOUT: Duration = Duration::from_secs(20);
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 /// The webview says nothing of a page that fails to load, so a request tab that takes this long is given up. Short,
 /// so that upstream's retries, 60 s in all, get a fresh one.
@@ -56,8 +58,13 @@ pub const BADGE_KEY: &str = "fgcd:badge";
 const EPIC_ATTEMPTS_KEY: &str = "local:epicClaimAttempts";
 /// When the last Epic checkout started, whatever started its run.
 const LAST_EPIC_CHECKOUT_KEY: &str = "fgcd:lastEpicCheckout";
+/// When upstream last tried each Steam game, by its link.
+const STEAM_ATTEMPTS_KEY: &str = "local:steamClaimAttempts";
+const STEAM: &str = "Steam";
 const LAST_OPENED_KEY: &str = "local:lastOpened";
 const CLAIMED: &str = "claimed";
+const SIGNED_OUT: &str = "signed out";
+const NOT_REACHED: &str = "not tried, its page did not load or answer";
 /// The upstream version the stored values are from; none before the first run.
 pub const INSTALLED_KEY: &str = "fgcd:upstreamVersion";
 
@@ -234,6 +241,10 @@ struct Claim {
     key: Option<String>,
     ends_at: Option<u64>,
     path: String,
+    /// The page took upstream's message to claim.
+    is_told: bool,
+    /// Steam may have got the request that adds the game, and has not answered that nobody is signed in.
+    may_be_ordered: bool,
     started_at: Option<String>,
     captcha: bool,
     captcha_passed: bool,
@@ -251,6 +262,8 @@ struct Tab {
     /// A page has come; wry drops an evaluation made before that.
     has_page: bool,
     is_loaded: bool,
+    /// The page in it now has answered that its document is parsed.
+    is_parsed: bool,
     loading_since: Instant,
     is_shown: bool,
     /// The host it makes the background's requests to; such a tab is no tab to upstream.
@@ -259,6 +272,8 @@ struct Tab {
     asked_at: Option<Instant>,
     /// The number of the last exchange, so a reply that comes after its timeout is not taken for the next one's.
     asked: u64,
+    /// `asked` as this page started: an answer up to that number may be the page's before it.
+    asked_before_page: u64,
     /// The last exchange ended then; the next waits `POLL_INTERVAL`.
     exchanged_at: Option<Instant>,
     sent: Vec<Value>,
@@ -295,6 +310,8 @@ struct Host {
     fired: Vec<Alarm>,
     /// Upstream's time of the last run it counts, as it was before this one.
     last_opened: Value,
+    /// Steam's attempts as they were before this run.
+    steam_attempts: Value,
     last_number: u64,
     is_started: bool,
     /// Messages and storage changes.
@@ -318,6 +335,7 @@ impl Host {
         events: Sender<HostEvent>,
     ) -> Host {
         let last_opened = storage.get(LAST_OPENED_KEY).clone();
+        let steam_attempts = storage.get(STEAM_ATTEMPTS_KEY).clone();
         Host {
             app,
             background,
@@ -329,6 +347,7 @@ impl Host {
             storage,
             pending,
             last_opened,
+            steam_attempts,
             events,
             handle: Handle::new(),
             tabs: HashMap::new(),
@@ -710,6 +729,11 @@ impl Host {
             .map(|script| script.registration())
             .collect();
         let id = self.open_window(address, &format!("Free Game Claimer Desktop: {host}"), is_shown, &scripts, None)?;
+        // Before upstream's message, which a page that does not load never gets.
+        if is_claim_page(&self.storage, &self.tabs[&id].opened_url) {
+            let claim = self.new_claim(id);
+            self.tabs.get_mut(&id).expect("the tab is open").claim = Some(claim);
+        }
         self.describe_tab(&json!({ "tabId": id }))
     }
 
@@ -743,11 +767,13 @@ impl Host {
             url,
             has_page: false,
             is_loaded: false,
+            is_parsed: false,
             loading_since: Instant::now(),
             is_shown,
             fetches_for,
             asked_at: None,
             asked: 0,
+            asked_before_page: 0,
             exchanged_at: None,
             sent: Vec::new(),
             queue: Vec::new(),
@@ -806,19 +832,40 @@ impl Host {
             self.settle_call(n, Err("the tab was closed".into()));
         }
         if let Some(claim) = tab.claim {
-            self.end_claim(claim);
+            self.end_claim(claim, &tab.opened_url);
         }
     }
 
-    fn end_claim(&mut self, claim: Claim) {
+    fn end_claim(&mut self, claim: Claim, opened_url: &Url) {
         let is_dry_run = self.trigger == Trigger::DryRun;
+        let is_signed_out = || {
+            let store = UPSTREAM.stores.iter().find(|store| store.platform == claim.store);
+            store.is_some_and(|store| *self.storage.get(&format!("local:{}", store.login_key)) == false)
+        };
         let result = if claim.is_confirmed {
             CLAIMED
         } else if claim.is_owned {
             "already owned"
+        } else if let Some(report) = claim.report {
+            report
+        } else if !claim.is_told {
+            NOT_REACHED
+        } else if is_signed_out() {
+            SIGNED_OUT
         } else {
-            claim.report.unwrap_or("its page ended without a report")
+            "its page ended without a report"
         };
+        if result == NOT_REACHED {
+            self.log.record(&Event::PageNotReached { store: claim.store.clone(), path: claim.path.clone() });
+        }
+        // Upstream noted the attempt before it opened the tab, and would wait a day to try again. No loop: runs are at
+        // least 15 minutes apart, and a scheduled one opens no Steam tab while the store is signed out.
+        if claim.store == STEAM && !claim.may_be_ordered && [NOT_REACHED, SIGNED_OUT].contains(&result) {
+            let attempts = with_earlier_attempt(self.storage.get(STEAM_ATTEMPTS_KEY), &self.steam_attempts, opened_url);
+            if let Err(error) = self.store_for_page(STEAM_ATTEMPTS_KEY, attempts) {
+                let _ = writeln!(std::io::stderr(), "fgcd: could not save {STEAM_ATTEMPTS_KEY}: {error}");
+            }
+        }
         if let Some(checkout_at) = claim.started_at {
             self.log.record(&Event::AttemptEnded {
                 mode: Mode::Auto,
@@ -894,7 +941,8 @@ impl Host {
             return respond(responder, Err("not a store's address".into()));
         };
         let open = self.tabs.iter().find(|(_, tab)| tab.fetches_for.as_deref() == Some(&host)).map(|(id, _)| *id);
-        // A page every site has or answers with a short error page, with no scripts of the store's.
+        // A page that is small on most sites, with no scripts of the store's. IndieGala answers it with a page of its
+        // own, scripts included.
         let tab = match open {
             Some(id) => Ok(id),
             None => self.open_window(&format!("https://{host}/robots.txt"), "FGCD", false, &[], Some(host)),
@@ -943,6 +991,8 @@ impl Host {
             key,
             ends_at,
             path,
+            is_told: false,
+            may_be_ordered: false,
             started_at: None,
             captcha: false,
             captcha_passed: false,
@@ -1041,6 +1091,8 @@ impl Host {
                 tab.url = url;
                 tab.has_page = true;
                 tab.is_loaded = false;
+                tab.is_parsed = false;
+                tab.asked_before_page = tab.asked;
                 tab.loading_since = Instant::now();
             }
             PageEvent::Loaded => {
@@ -1063,7 +1115,10 @@ impl Host {
         tab.exchanged_at = Some(Instant::now());
         let sent = std::mem::take(&mut tab.sent);
         let max_bytes = if tab.fetches_for.is_some() { pages::MAX_FETCH_BYTES } else { pages::MAX_STORE_BYTES };
-        self.handle_exchange(id, sent, pages::parse_exchange(raw, max_bytes));
+        let exchange = pages::parse_exchange(raw, max_bytes);
+        let reply = exchange.as_ref().and_then(|exchange| exchange.reply.as_ref());
+        tab.is_parsed |= number > tab.asked_before_page && reply.is_some_and(|reply| reply.parsed);
+        self.handle_exchange(id, sent, exchange);
     }
 
     fn handle_exchange(&mut self, id: u64, sent: Vec<Value>, exchange: Option<pages::Exchange>) {
@@ -1108,6 +1163,12 @@ impl Host {
         if entry.kind == "fetched" || entry.kind == "executed" {
             // Only a call made to this very tab can be answered by it.
             if self.open_calls.get(&entry.n).is_some_and(|call| call.tab == id) {
+                // addFreeLicenseInMainWorld: Steam sent the request on to its sign-in page.
+                if entry.value == "signed-out"
+                    && let Some(claim) = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut())
+                {
+                    claim.may_be_ordered = false;
+                }
                 self.settle_call(entry.n, entry.error.map_or(Ok(entry.value), Err));
             }
             return;
@@ -1152,8 +1213,11 @@ impl Host {
     // The attempt log and the captcha flow, read from what the content scripts report
 
     fn note_claim_sent(&mut self, id: u64) {
-        let is_epic = self.tabs.get(&id).and_then(|tab| tab.claim.as_ref()).is_some_and(|claim| claim.store == attempts::EPIC);
-        if !is_epic {
+        let Some(claim) = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut()) else {
+            return;
+        };
+        claim.is_told = true;
+        if claim.store != attempts::EPIC {
             self.start_attempt(id);
         }
     }
@@ -1209,7 +1273,8 @@ impl Host {
                     self.pending.settle(&key);
                 }
             }
-            "epicClaimSignedOut" | "wheelSignedOut" => claim.report = Some("signed out"),
+            "steamAddFreeLicense" => claim.may_be_ordered = true,
+            "epicClaimSignedOut" | "wheelSignedOut" => claim.report = Some(SIGNED_OUT),
             "epicClaimNoProductPage" => claim.report = Some("Epic showed no product page"),
             "epicClaimPageError" => claim.report = Some("Epic showed its content-unavailable page"),
             "epicClaimNotFree" => claim.report = Some("the checkout showed a price, so nothing was ordered"),
@@ -1217,7 +1282,7 @@ impl Host {
             "steamClaimNoFreeOffer" => claim.report = Some("Steam shows no free offer"),
             "indieGalaClaimResult" => match message["data"]["outcome"].as_str() {
                 Some("claimed" | "already-claimed") => claim.is_owned = true,
-                Some("signed-out" | "unauthorized") => claim.report = Some("signed out"),
+                Some("signed-out" | "unauthorized") => claim.report = Some(SIGNED_OUT),
                 _ => claim.report = Some("IndieGala did not add it"),
             },
             "reportHealth" => {
@@ -1270,6 +1335,13 @@ fn find_game<'a>(storage: &'a Storage, url: &Url) -> Option<&'a Value> {
     games.all(|other| other["title"] == game["title"]).then_some(game)
 }
 
+/// Whether upstream opens this address to claim: it does not say so with the tab. A listed game's own page is opened for
+/// nothing else, but a store's front page, which a game without a page of its own links to, also for the list.
+fn is_claim_page(storage: &Storage, url: &Url) -> bool {
+    let is_front_page = url.path() == "/" || url.path().ends_with("/home");
+    epic_product_key(url.as_str()).is_some() || !is_front_page && find_game(storage, url).is_some()
+}
+
 fn end_of(game: &Value) -> Option<u64> {
     game["endDate"].as_str().and_then(attempts::parse_utc).filter(|at| *at > 0)
 }
@@ -1283,8 +1355,29 @@ fn without_attempt(attempts: &Value, key: &str) -> Value {
     attempts
 }
 
+/// The attempt at the game of this address as it was before the run: an earlier one may have reached Steam, and still
+/// counts.
+fn with_earlier_attempt(attempts: &Value, before: &Value, url: &Url) -> Value {
+    let mut attempts = attempts.clone();
+    if let Some(attempts) = attempts.as_object_mut() {
+        attempts.retain(|link, at| {
+            let is_this = Url::parse(link).is_ok_and(|link| link == *url);
+            if is_this {
+                *at = before[link.as_str()].clone();
+            }
+            !is_this || at.is_string()
+        });
+    }
+    attempts
+}
+
+/// Upstream's scripts need only the parsed document, so a page that never finishes counts as loaded after a while.
+fn is_complete(is_loaded: bool, is_parsed: bool, loading_for: Duration) -> bool {
+    is_loaded || is_parsed && loading_for >= PARSED_PAGE_TIMEOUT
+}
+
 fn describe(id: u64, tab: &Tab) -> Value {
-    let status = if tab.is_loaded { "complete" } else { "loading" };
+    let status = if is_complete(tab.is_loaded, tab.is_parsed, tab.loading_since.elapsed()) { "complete" } else { "loading" };
     json!({ "id": id, "windowId": id, "url": tab.url.as_str(), "status": status, "active": tab.is_shown })
 }
 
@@ -1440,6 +1533,49 @@ mod tests {
     }
 
     #[test]
+    fn a_page_that_never_finishes_counts_as_loaded_once_parsed() {
+        let [early, late] = [PARSED_PAGE_TIMEOUT / 2, PARSED_PAGE_TIMEOUT];
+        assert!(is_complete(true, false, Duration::ZERO), "a page that finishes does not wait");
+        assert!(is_complete(false, true, late));
+        assert!(!is_complete(false, true, early));
+        assert!(!is_complete(false, false, late * 10), "it has not answered, or is still being read");
+    }
+
+    #[test]
+    fn a_listed_games_own_page_is_opened_to_claim() {
+        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-claim-page-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        let game = |link: &str| json!([{ "title": "A", "link": link }]);
+        storage.set("local:steamGames", game("https://store.steampowered.com/app/1/A/?snr=1")).unwrap();
+        storage.set("local:gogGames", game("https://www.gog.com/")).unwrap();
+        storage.set("local:primeGamingGames", game("https://luna.amazon.com/claims/home")).unwrap();
+        let is_claim = |address: &str| is_claim_page(&storage, &Url::parse(address).unwrap());
+        assert!(is_claim("https://store.steampowered.com/app/1/A/?snr=1"));
+        assert!(is_claim("https://store.epicgames.com/en-US/p/a?lang=en-US"));
+        for other in [
+            "https://store.steampowered.com/search/?maxprice=free",
+            "https://store.steampowered.com/account/registerkey?key=A",
+            "https://www.gog.com/",
+            "https://luna.amazon.com/claims/home",
+        ] {
+            assert!(!is_claim(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_steam_game_that_was_not_tried_gets_its_earlier_attempt_back() {
+        let [a, b] = ["https://store.steampowered.com/app/1/A/?snr=1", "https://store.steampowered.com/app/2/B/"];
+        let url = Url::parse(a).unwrap();
+        let now = json!({ a: "2026-12-22T12:00:00.000Z", b: "2026-12-22T12:00:00.000Z" });
+        let left = json!({ b: "2026-12-22T12:00:00.000Z" });
+        assert_eq!(with_earlier_attempt(&now, &Value::Null, &url), left);
+        assert_eq!(with_earlier_attempt(&now, &json!({ b: "2026-12-20T12:00:00.000Z" }), &url), left);
+        let earlier = with_earlier_attempt(&now, &json!({ a: "2026-12-22T09:00:00.000Z" }), &url);
+        assert_eq!(earlier, json!({ a: "2026-12-22T09:00:00.000Z", b: "2026-12-22T12:00:00.000Z" }));
+        assert_eq!(with_earlier_attempt(&Value::Null, &Value::Null, &url), Value::Null);
+    }
+
+    #[test]
     fn a_quiet_run_waits_only_for_a_check_that_may_pass_by_itself() {
         assert!(may_pass_by_itself("captcha", None));
         assert!(may_pass_by_itself("action", Some("healthEpicSecurityCheck")));
@@ -1485,6 +1621,9 @@ mod tests {
             r#"request.action === "retryEpicClaim")"#,
             r#"request.action === "claimListedGame")"#,
             r#""claimGames")"#,
+            // How a Steam claim that ordered nothing is told from one that may have.
+            r#"request.action === "steamAddFreeLicense")"#,
+            r#".pathname.startsWith("/login")) return "signed-out""#,
             // The fields read from the pages' messages and from the listed games.
             "request.data?.freeGames",
             "request.data?.problem",

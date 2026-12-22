@@ -152,6 +152,8 @@ pub enum Event {
     LeftForUser { product: String },
     /// Not opened in a quiet run: too close to the last Epic checkout.
     HeldForNextRun { product: String },
+    /// Its claim page closed before upstream's script there was told to claim.
+    PageNotReached { store: String, path: String },
     GiveawayMissed { title: String },
     ClaimRunEnded { summary: String },
 }

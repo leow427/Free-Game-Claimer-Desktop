@@ -59,7 +59,7 @@ fgcd claim --dry-run                          # Epic only, stops before each ord
 
 `attempts.jsonl` in the data directory (`fgcd log` summarises it): when a run starts and ends
 and why, each message a store page sent by action name, refused messages, shown windows, games
-left for you and missed giveaways. Addresses are logged without their query string; nothing
+left for you, claim pages that did not load or answer, and missed giveaways. Addresses are logged without their query string; nothing
 that identifies an account is kept. Upstream's own activity log is in `storage.json` under
 `local:activityLog`.
 

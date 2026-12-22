@@ -43,6 +43,8 @@ const frames = new Map<string, { source: Window; origin: string }>();
 let outbox: Entry[] = [];
 let lastId = 0;
 let isLeaving = false;
+// Upstream's scripts start then.
+let isParsed = false;
 // Where a frame's copy finds the page's copy.
 let topOrigins: string[] = [];
 
@@ -157,10 +159,16 @@ function exchange(secret: string, json: string, runScript: (id: string) => void)
         }
     }
     // A JSON string, so the webview hands Rust exactly what was built here.
-    return toJson({ entries: outbox, delivered });
+    return toJson({ entries: outbox, delivered, parsed: isParsed });
 }
 
 const originsOf = (script: Registration): string[] => [...new Set(script.matches.map((pattern) => new URL(pattern.replace(/\*/g, "")).origin))];
+
+// The document has been parsed, and its deferred scripts have run.
+export function whenParsed(run: () => void): void {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run, { once: true });
+    else run();
+}
 
 export function installHandle(runScript: (id: string) => void): void {
     if (!isTop) {
@@ -171,6 +179,9 @@ export function installHandle(runScript: (id: string) => void): void {
         return;
     }
     outbox = takeUnsent();
+    whenParsed(() => {
+        isParsed = true;
+    });
     window.addEventListener("pagehide", () => {
         isLeaving = true;
         keepUnsent();
