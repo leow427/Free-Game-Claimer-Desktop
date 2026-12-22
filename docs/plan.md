@@ -365,6 +365,18 @@ run started by the real tray with the window open.
 - Donate leads to GitHub Sponsors, which is not set up for the account yet, and problem reports need the repository
   to be public. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
 
+## Do sign-ins last? (measured Dec 22 2026)
+
+**Cookies survive the way FGCD ends** (macOS 27, Tauri 2.13.1, unbundled, a local server). 712 runs ended as a claim run
+or a sign-in window does, by a direct exit or by SIGKILL, 0 to 10 s after a cookie was set. The next process, started at
+once, always had the newest persistent cookie, on a busy Mac and on a quiet one. WebKit writes cookies 1 to 5 s late, but
+its network helper saves them when the app goes away. So the end of a run stays as it is.
+
+**Cookies without an expiry date never survive a run.** A store that uses one unless "Remember me" is ticked forgets the
+user each time. Public projects report 8-hour cookies for Epic without it and 30-day ones with it (not verified), which
+fits the sign-in that was lost after a day. The sign-in window and the welcome card ask to tick it. If Epic signs FGCD
+out again, open its sign-in window first: the account may still be remembered there.
+
 ## Windows and Linux (Dec 22 2026)
 
 `.github/workflows/checks.yml` runs the four commands on both, for pull requests, code pushes to `main` and pushes to

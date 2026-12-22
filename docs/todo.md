@@ -18,8 +18,8 @@ Nothing below matters much until these hold.
   check waited out.
 - [ ] **Decide about Claim now with several Epic games.** It still starts them a minute or so apart, so all but the first
   will probably meet a captcha (**owner**).
-- [ ] **Does Epic's sign-in last?** It was lost once after about a day, for no known reason. Watch it for a week, and
-  through a restart of the Mac.
+- [ ] **Does Epic's sign-in last?** It was lost once after about a day. FGCD does not lose cookies as it ends (measured), so
+  probably "Remember me" was not ticked. Tick it (**owner**), watch it for a week, and through a restart of the Mac.
 
 ## 2. Make it the app the owner uses every day
 

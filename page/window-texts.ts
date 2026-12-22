@@ -26,7 +26,7 @@ const TEXTS: Record<string, string> = {
     // Also shown during the look-up right after the install, which claims nothing.
     welcomeFirstClaimRunning: "FGCD is checking the stores…",
     welcomeText:
-        "It claims free games with your own store accounts. Epic and Steam are already on; tick the box of any other store you use. Then choose Log in next to each one and sign in once, in the window that opens. FGCD never sees your password, and it keeps running in the menu bar after you close this window.",
+        "It claims free games with your own store accounts. Epic and Steam are already on; tick the box of any other store you use. Then choose Log in next to each one and sign in once, in the window that opens; tick Remember me, or the store may soon sign you out. FGCD never sees your password, and it keeps running in the menu bar after you close this window.",
 };
 
 export function withWindowTexts(catalog: Record<string, Entry>): Record<string, Entry> {

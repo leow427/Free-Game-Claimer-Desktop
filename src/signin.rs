@@ -48,7 +48,8 @@ pub fn run(context: tauri::Context, store: &'static Store, log: Log, mut storage
                 .collect();
             let options = store_window::Options {
                 label: WINDOW,
-                title: &format!("Free Game Claimer Desktop: sign in to {}", store.platform),
+                // Without it some stores forget the user within a day.
+                title: &format!("Sign in to {} and tick \"Remember me\" (Free Game Claimer Desktop)", store.platform),
                 url,
                 is_visible: true,
                 is_dry_run: false,
