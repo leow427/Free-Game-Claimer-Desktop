@@ -245,7 +245,7 @@ fails when upstream has a content script FGCD does not list.
 
 **Not verified**
 
-- Signed in: GOG, IndieGala and Prime Gaming claims, code redeeming, the Microsoft frame, and a full game on Steam.
+- Signed in: GOG and Prime Gaming claims, IndieGala's wheel, code redeeming, the Microsoft frame, and a full game on Steam.
 - A claim while the display is locked or asleep, and a check that was missed while the Mac slept.
 - The tray's menu items by hand, notifications and the "user is present" check.
 - FGCD on Windows and Linux: it is compiled and its tests run there, no more (see "Windows and Linux").
@@ -416,6 +416,12 @@ under `local:activityLog`):
 | `epicClaimSignedOut` | signed out |
 
 "Not brought forward" alone proves nothing: every hidden checkout still open after 30 s gets it.
+
+## The first IndieGala claims (Dec 22 2026)
+
+Signed in by the owner, the development build claimed all 8 listed freebies with `fgcd claim --listed IndieGala <link>`, one
+run each. IndieGala answered each one as newly added; no captcha showed. The owner's library was not looked at.
+Claim now was not used, since it also spins the wheel, which signing in to IndieGala had turned on.
 
 ## Steam, tested signed out (Dec 22 2026)
 
