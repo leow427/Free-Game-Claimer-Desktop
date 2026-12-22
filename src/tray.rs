@@ -430,12 +430,13 @@ fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], auto
     }
     let signed_in: Vec<Option<bool>> =
         UPSTREAM.stores.iter().map(|store| storage.get(&format!("local:{}", store.login_key)).as_bool()).collect();
-    // Not from the badge, which the main window clears when it opens.
+    // Not from the badge, which the main window clears when it opens. Not during a run, which may renew Epic's sign-in
+    // and keeps the user from signing in anyway.
     let signed_out: Vec<&str> = UPSTREAM
         .stores
         .iter()
         .zip(&signed_in)
-        .filter(|(store, signed_in)| **signed_in == Some(false) && is_switched_on(store, storage))
+        .filter(|(store, signed_in)| running.is_none() && **signed_in == Some(false) && is_switched_on(store, storage))
         .map(|(store, _)| store.platform.as_str())
         .collect();
     // utils/runResult.ts, storeNeedsYou: a store that is on is signed out, or its check or claim met a problem.
@@ -589,6 +590,16 @@ mod tests {
         let only_badge = [badge];
         assert_eq!(status(&only_badge, &[]), ["The last run met a problem with a store"]);
         assert_eq!(status(&only_badge, &[("p/b", "B")]), ["Needs you: B"]);
+    }
+
+    #[test]
+    fn signed_out_is_not_said_during_a_run() {
+        let storage = storage(&[("local:epicLoggedIn", json!(false))]);
+        assert!(view(&storage, None, &[], true, false).needs_user);
+        let busy = view(&storage, Some(CLAIMING), &[], true, false);
+        assert_eq!(busy.status, ["Claiming…"]);
+        assert_eq!(busy.signed_in[0], Some(false));
+        assert!(!busy.needs_user);
     }
 
     #[test]
