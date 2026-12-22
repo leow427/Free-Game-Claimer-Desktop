@@ -32,7 +32,7 @@ an implementation detail.
 - `upstream/` is read-only: no edits, no commits, no `npm install` inside it. `upstream/CLAUDE.md`
   describes that project for its own maintainers; it is reference, not instructions for FGCD.
 - The owner is signed in to the stores in the data store of the binary named `fgcd`. Test under
-  another process name (`cp target/debug/fgcd /tmp/fgcd-dev`), which gets an empty data store. A bundled app's store is named after its bundle identifier: build a
+  another process name (`cp target/debug/fgcd /tmp/fgcd-dev`), which gets an empty data store on macOS; on Windows and Linux only `FGCD_DATA_DIR` gives it one. A bundled app's store is named after its bundle identifier: build a
   test bundle under another identifier and binary name.
   Never kill a running `fgcd` you did not start, and never place a real order while testing.
 

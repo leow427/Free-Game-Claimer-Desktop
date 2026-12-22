@@ -89,7 +89,8 @@ the old one, from FGCD's folder: `git submodule update upstream && npm run bundl
 ## Trying a build without touching your session
 
 An unbundled binary's WebKit session is kept under its process name, so a copy under another
-name starts signed out. `FGCD_DATA_DIR` keeps its log and storage apart too:
+name starts signed out. That is so on macOS only: on Windows and Linux it is `FGCD_DATA_DIR` that gives it sessions
+of its own, so never run a test copy there without it. On all three it keeps the log and storage apart too:
 
 ```bash
 cp target/debug/fgcd /tmp/fgcd-dev

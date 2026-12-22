@@ -489,8 +489,9 @@ pub fn open_in_browser(page: &str) {
     #[cfg(target_os = "windows")]
     let command = Command::new("rundll32").args(["url.dll,FileProtocolHandler", page]).status();
     #[cfg(target_os = "linux")]
-    // Not waited for: where it starts the browser itself, it ends with the browser.
-    let command = Command::new("xdg-open").arg(page).spawn();
+    // Not waited for: where it starts the browser itself, it ends with the browser. That one must not write to the
+    // tray's pipe, which the main window has as its output.
+    let command = Command::new("xdg-open").arg(page).stdin(Stdio::null()).stdout(Stdio::null()).spawn();
     if let Err(error) = command {
         eprintln!("fgcd: cannot open the browser: {error}");
     }

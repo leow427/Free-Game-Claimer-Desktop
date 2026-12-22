@@ -47,4 +47,5 @@ jobs:
       - run: npm ci && npm run bundle
       - run: cargo build
       - run: cargo test
-      - run: cargo clippy --all-targets
+      # Without the flag it ends well in spite of its warnings.
+      - run: cargo clippy --all-targets -- -D warnings

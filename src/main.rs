@@ -33,9 +33,14 @@ const EXIT_USAGE: i32 = 2;
 const EXIT_BUSY: i32 = 3;
 
 fn main() {
-    let context = tauri::generate_context!();
+    let mut context = tauri::generate_context!();
     // FGCD_DATA_DIR keeps a test build's log and storage apart from the owner's.
-    let data_dir = std::env::var_os("FGCD_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| {
+    let test_dir = std::env::var_os("FGCD_DATA_DIR").map(PathBuf::from);
+    // The store sessions follow the program's name on macOS, but this identifier elsewhere.
+    if cfg!(not(target_os = "macos")) && test_dir.is_some() {
+        context.config_mut().identifier.push_str(".test");
+    }
+    let data_dir = test_dir.unwrap_or_else(|| {
         dirs::data_dir().expect("the user's data directory is known").join(&context.config().identifier)
     });
     let log_path = data_dir.join("attempts.jsonl");
