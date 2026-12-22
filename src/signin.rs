@@ -37,8 +37,9 @@ pub fn run(context: tauri::Context, store: &'static Store, log: Log, mut storage
     let closed = events.clone();
     let app = tauri::Builder::default()
         .setup(move |app| {
+            // The Dock icon is the way back to a window that got covered or minimized.
             #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            app.set_activation_policy(tauri::ActivationPolicy::Regular);
             let handle = Handle::new();
             let scripts: Vec<Value> = UPSTREAM
                 .scripts
