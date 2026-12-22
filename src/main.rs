@@ -12,6 +12,7 @@ mod storage;
 mod store_window;
 mod tray;
 mod upstream;
+mod window;
 
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
@@ -20,7 +21,7 @@ use attempts::Log;
 use storage::Storage;
 use upstream::UPSTREAM;
 
-const USAGE: &str = "usage: fgcd                           run the tray app
+const USAGE: &str = "usage: fgcd [--login]                 run the tray app and open the main window; --login: the tray only
        fgcd claim [--dry-run] [URL]  claim the free games of every store that is on, or the one Epic product page at
                                      URL, and exit; --dry-run is Epic only and stops before each order
        fgcd claim --scheduled        the same without showing a window, if upstream's schedule says it is time
@@ -46,9 +47,9 @@ fn main() {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        None => {
+        first if first.is_none_or(|first| first == autostart::LOGIN_FLAG) && args.len() < 2 => {
             let _lock = lock(&data_dir, "tray.lock", "FGCD is already running");
-            tray::run(context, &data_dir, open_log());
+            tray::run(context, &data_dir, open_log(), first.is_some());
         }
         Some("claim") => match claim::parse_args(&args[1..]) {
             Ok(options) => {
@@ -64,16 +65,18 @@ fn main() {
             }
             None => usage(&format!("unknown store: {}", args[1])),
         },
+        // The tray's, which it talks to over its standard input and output.
+        Some("window") if args.len() == 1 => window::run(context, open_storage()),
         Some("log") if args.len() == 1 => match fs::read(&log_path) {
             // A line torn in the middle of a character costs that line only.
             Ok(log) => println!("{}\nlog: {}", attempts::summarize(&String::from_utf8_lossy(&log)), log_path.display()),
             Err(error) => fail(&format!("cannot read {}: {error}", log_path.display())),
         },
-        Some(_) => usage("unexpected arguments"),
+        _ => usage("unexpected arguments"),
     }
 }
 
-/// Only one process uses the webview's data store, and storage.json, at a time.
+/// Only one process uses the stores' webview data store at a time. The main window has one of its own.
 fn lock_webview(data_dir: &Path) -> File {
     lock(data_dir, "webview.lock", "a claim run or a sign-in window is open")
 }

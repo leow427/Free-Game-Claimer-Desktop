@@ -39,25 +39,31 @@ pub fn alarms(stored: &Value) -> Vec<Alarm> {
 
 /// After the run the due alarms started. Each of upstream's alarms makes the same check and its interval counts from
 /// the last one, so whichever fired, all that repeat are set from now: one that comes early is skipped, and the
-/// check waits for another whole interval. One that fired and does not repeat is gone.
-pub fn after_run(mut alarms: Vec<Alarm>, fired: &[Alarm], now: u64) -> Vec<Alarm> {
+/// check waits for another whole interval. One that fired and does not repeat is gone. `is_on_the_hour`: a repeating
+/// one keeps its minute.
+// shortcut: with an hour chosen a webview starts every hour only for upstream to say "not yet", compare the hour here
+// once Rust knows the local time.
+pub fn after_run(mut alarms: Vec<Alarm>, fired: &[Alarm], is_on_the_hour: bool, now: u64) -> Vec<Alarm> {
     if fired.is_empty() {
         return alarms;
     }
     alarms.retain(|alarm| alarm.period_in_minutes.is_some() || !fired.contains(alarm));
     for alarm in &mut alarms {
-        if let Some(period) = alarm.period_ms() {
-            alarm.scheduled_time = (now + period) as f64;
+        if let Some(period) = alarm.period_ms().filter(|period| *period > 0) {
+            let past = if is_on_the_hour { now.saturating_sub(alarm.scheduled_time as u64) % period } else { 0 };
+            alarm.scheduled_time = (now - past + period) as f64;
         }
     }
     alarms
 }
 
-/// `last_start`: when the tray last started a quiet run.
-pub fn is_run_due(alarms: &[Alarm], last_start: Option<u64>, now: u64) -> bool {
+/// `last_start`: when the tray last started a quiet run. `at_start_only`: upstream's "on browser start", for which it
+/// sets no alarm that repeats; FGCD's own start counts as the browser's.
+pub fn is_run_due(alarms: &[Alarm], at_start_only: bool, last_start: Option<u64>, now: u64) -> bool {
     let had_a_rest = last_start.is_none_or(|start| now < start || now - start >= MIN_GAP_MS);
     // No alarms at all: upstream's background has never run, and sets them when it does.
-    had_a_rest && (alarms.is_empty() || alarms.iter().any(|alarm| alarm.is_due(now)))
+    let is_first = if at_start_only { last_start.is_none() } else { alarms.is_empty() };
+    had_a_rest && (is_first || alarms.iter().any(|alarm| alarm.is_due(now)))
 }
 
 #[cfg(test)]
@@ -75,25 +81,25 @@ mod tests {
     #[test]
     fn due_at_its_time_and_after_a_night_asleep() {
         let alarms = [alarm("checkFreeGames", NOW, Some(360.0))];
-        assert!(!is_run_due(&alarms, None, NOW - 1));
-        assert!(is_run_due(&alarms, None, NOW));
-        assert!(is_run_due(&alarms, None, NOW + 9 * HOUR));
+        assert!(!is_run_due(&alarms, false, None, NOW - 1));
+        assert!(is_run_due(&alarms, false, None, NOW));
+        assert!(is_run_due(&alarms, false, None, NOW + 9 * HOUR));
     }
 
     #[test]
     fn a_clock_set_back_does_not_stop_the_runs() {
-        assert!(is_run_due(&[alarm("checkFreeGames", NOW + 30 * 24 * HOUR, Some(360.0))], None, NOW));
-        assert!(is_run_due(&[alarm("firstClaim", NOW + 30 * 24 * HOUR, None)], None, NOW));
-        assert!(!is_run_due(&[alarm("firstClaim", NOW + HOUR / 2, None)], None, NOW));
-        assert!(is_run_due(&[], Some(NOW + HOUR), NOW));
+        assert!(is_run_due(&[alarm("checkFreeGames", NOW + 30 * 24 * HOUR, Some(360.0))], false, None, NOW));
+        assert!(is_run_due(&[alarm("firstClaim", NOW + 30 * 24 * HOUR, None)], false, None, NOW));
+        assert!(!is_run_due(&[alarm("firstClaim", NOW + HOUR / 2, None)], false, None, NOW));
+        assert!(is_run_due(&[], false, Some(NOW + HOUR), NOW));
     }
 
     #[test]
     fn a_failing_run_is_not_started_over_and_over() {
         let alarms = [alarm("checkFreeGames", NOW, Some(360.0))];
-        assert!(!is_run_due(&alarms, Some(NOW), NOW + MIN_GAP_MS - 1));
-        assert!(is_run_due(&alarms, Some(NOW), NOW + MIN_GAP_MS));
-        assert!(is_run_due(&[], None, NOW), "never ran");
+        assert!(!is_run_due(&alarms, false, Some(NOW), NOW + MIN_GAP_MS - 1));
+        assert!(is_run_due(&alarms, false, Some(NOW), NOW + MIN_GAP_MS));
+        assert!(is_run_due(&[], false, None, NOW), "never ran");
     }
 
     #[test]
@@ -102,7 +108,7 @@ mod tests {
         let first = alarm("firstClaim", NOW, None);
         // Set again by upstream during the run, so it is not the one that fired.
         let retry = alarm("retryAfterOffline", NOW + HOUR, None);
-        let left = after_run(vec![daily.clone(), first.clone(), retry.clone()], &[daily, first], NOW + MINUTE_MS);
+        let left = after_run(vec![daily.clone(), first.clone(), retry.clone()], &[daily, first], false, NOW + MINUTE_MS);
         assert_eq!(left, [alarm("checkFreeGames", NOW + MINUTE_MS + 6 * HOUR, Some(360.0)), retry]);
     }
 
@@ -111,10 +117,24 @@ mod tests {
         let check = alarm("checkFreeGames", NOW + 5 * HOUR, Some(360.0));
         for name in ["firstClaim", "retryAfterOffline"] {
             let once = alarm(name, NOW, None);
-            let left = after_run(vec![check.clone(), once.clone()], &[once], NOW + MINUTE_MS);
+            let left = after_run(vec![check.clone(), once.clone()], &[once], false, NOW + MINUTE_MS);
             assert_eq!(left, [alarm("checkFreeGames", NOW + MINUTE_MS + 6 * HOUR, Some(360.0))]);
         }
-        assert_eq!(after_run(vec![check.clone()], &[], NOW), [check], "no alarm started it");
+        assert_eq!(after_run(vec![check.clone()], &[], false, NOW), [check], "no alarm started it");
+    }
+
+    #[test]
+    fn an_hourly_look_stays_on_the_hour() {
+        let look = alarm("checkFreeGames", NOW, Some(60.0));
+        let left = after_run(vec![look.clone()], std::slice::from_ref(&look), true, NOW + 2 * HOUR + MINUTE_MS);
+        assert_eq!(left, [alarm("checkFreeGames", NOW + 3 * HOUR, Some(60.0))]);
+    }
+
+    #[test]
+    fn at_start_only_runs_once_and_for_a_one_time_alarm() {
+        assert!(is_run_due(&[], true, None, NOW));
+        assert!(!is_run_due(&[], true, Some(NOW - 9 * HOUR), NOW));
+        assert!(is_run_due(&[alarm("retryAfterOffline", NOW, None)], true, Some(NOW - 9 * HOUR), NOW));
     }
 
     #[test]

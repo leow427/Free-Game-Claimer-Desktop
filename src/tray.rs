@@ -1,9 +1,11 @@
 //! The tray app: Rust only, no webview. It starts `fgcd claim` and `fgcd signin` as processes of their own, one at a
-//! time, by the user's click or the schedule, and shows what they left in storage.
+//! time, by the user's click or the schedule, and shows what they left in storage. The main window (`fgcd window`) is
+//! one more process, which asks for the same things over its standard output.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -17,17 +19,20 @@ use crate::flow::{self, Told};
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{Storage, write_private};
 use crate::upstream::{Store, UPSTREAM, store_host};
+use crate::window::{self, State};
 use crate::{EXIT_BUSY, autostart, notify};
 
 /// Short, so a run missed asleep starts soon after waking; the wall clock is compared each time.
 const TICK: Duration = Duration::from_secs(5);
+/// While the main window shows whether a run is going.
+const WINDOW_TICK: Duration = Duration::from_secs(1);
+const ACTIVE_KEY: &str = "local:active";
 const MAX_STATUS_CHARS: usize = 90;
 const TITLE: &str = "Free Game Claimer Desktop";
 const CLAIMING: &str = "Claiming";
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 struct Settings {
-    automatic: bool,
     #[serde(default)]
     told: Told,
 }
@@ -50,34 +55,46 @@ struct View {
     start_at_login: bool,
 }
 
-pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log) {
+/// `is_quiet`: started at login, so no window opens.
+pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: bool) {
     log.record(&Event::AppStarted { version: env!("CARGO_PKG_VERSION").into() });
     let data_dir = data_dir.to_path_buf();
+    let (clicks, clicked) = mpsc::channel();
+    if !is_quiet {
+        let _ = clicks.send("open".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    let reopened = clicks.clone();
     let app = tauri::Builder::default()
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            let (clicks, clicked) = mpsc::channel();
             let builder = TrayIconBuilder::new().title("FGCD").tooltip(TITLE).show_menu_on_left_click(true);
             // Only macOS shows a text in the menu bar.
             #[cfg(not(target_os = "macos"))]
             let builder = builder.icon(app.default_window_icon().expect("the bundle has an icon").clone());
+            let menu_clicks = clicks.clone();
             let tray = builder
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "quit" => app.exit(0),
                     id => {
-                        let _ = clicks.send(id.to_string());
+                        let _ = menu_clicks.send(id.to_string());
                     }
                 })
                 .build(app)?;
             let app = app.handle().clone();
-            std::thread::spawn(move || Tray::new(app, tray, data_dir).run(&clicked));
+            std::thread::spawn(move || Tray::new(app, tray, data_dir, clicks).run(&clicked));
             Ok(())
         })
         .build(context)
         .expect("the app starts");
     app.run(move |_, event| match event {
         RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+        // shortcut: only macOS says so when a running app is opened again; elsewhere the second one just exits.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => {
+            let _ = reopened.send("open".into());
+        }
         // A claim run still going ends by itself: stopping it could cut a checkout short.
         RunEvent::Exit => log.record(&Event::AppQuit),
         _ => {}
@@ -91,6 +108,8 @@ struct Tray {
     settings: Settings,
     start_at_login: bool,
     child: Option<Running>,
+    clicks: Sender<String>,
+    window: Option<Window>,
     last_scheduled: Option<u64>,
     did_last_read_fail: bool,
     shown: Option<View>,
@@ -103,22 +122,48 @@ struct Running {
     is_clicked: bool,
 }
 
+/// The main window's process. It closes when this end of its pipe does, so when the tray app quits.
+struct Window {
+    process: Child,
+    told: Option<State>,
+}
+
+impl Window {
+    fn tell(&mut self, line: &str) {
+        if let Some(stdin) = &mut self.process.stdin {
+            let _ = writeln!(stdin, "{line}");
+        }
+    }
+}
+
 impl Tray {
-    fn new(app: AppHandle, tray: TrayIcon, data_dir: PathBuf) -> Tray {
+    fn new(app: AppHandle, tray: TrayIcon, data_dir: PathBuf, clicks: Sender<String>) -> Tray {
         let settings = std::fs::read_to_string(data_dir.join("tray.json"))
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or(Settings { automatic: true, told: Told::default() });
+            .unwrap_or_default();
         let start_at_login = autostart::is_on(&app.config().identifier);
         // As if a read had failed: the first one that does is shown at once, or there would be no menu.
         let did_last_read_fail = true;
-        Tray { app, tray, data_dir, settings, start_at_login, child: None, last_scheduled: None, did_last_read_fail, shown: None }
+        Tray {
+            app,
+            tray,
+            data_dir,
+            settings,
+            start_at_login,
+            child: None,
+            clicks,
+            window: None,
+            last_scheduled: None,
+            did_last_read_fail,
+            shown: None,
+        }
     }
 
     fn run(mut self, clicked: &Receiver<String>) {
         loop {
             self.tick();
-            match clicked.recv_timeout(TICK) {
+            match clicked.recv_timeout(if self.window.is_some() { WINDOW_TICK } else { TICK }) {
                 Ok(id) => self.click(&id),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -136,6 +181,7 @@ impl Tray {
             }
             self.child = None;
         }
+        self.update_window();
         // The file is read again at the next tick, since it may only be being replaced; no run is started without it.
         let storage = match Storage::open(self.data_dir.join("storage.json")) {
             Ok(storage) => storage,
@@ -150,9 +196,12 @@ impl Tray {
         self.did_last_read_fail = false;
         let now = now_ms();
         let alarms = schedule::alarms(storage.get(ALARMS_KEY));
-        if self.settings.automatic && self.child.is_none() && schedule::is_run_due(&alarms, self.last_scheduled, now) {
-            self.last_scheduled = Some(now);
-            self.start(&["claim", "--scheduled"], CLAIMING, false);
+        // utils/scheduling.ts, isActive.
+        let is_active = *storage.get(ACTIVE_KEY) != false;
+        let at_start_only = *storage.get("local:claimFrequency") == "browser_start";
+        if is_active && self.child.is_none() && schedule::is_run_due(&alarms, at_start_only, self.last_scheduled, now) {
+            self.start_scheduled();
+            self.update_window();
         }
         let mut pending = read_pending(&self.data_dir);
         // Only in this copy: the next claim run records it.
@@ -167,7 +216,7 @@ impl Tray {
         let running = self.child.as_ref().map(|child| child.what);
         let waiting: Vec<(&str, &str)> =
             pending.games.iter().map(|(key, game)| (key.as_str(), game.title.as_str())).collect();
-        self.draw(view(&storage, running, &waiting, self.settings.automatic, self.start_at_login));
+        self.draw(view(&storage, running, &waiting, is_active, self.start_at_login));
     }
 
     fn draw(&mut self, view: View) {
@@ -186,10 +235,19 @@ impl Tray {
 
     fn click(&mut self, id: &str) {
         match id {
+            "open" => self.open_window(),
             "claim" => self.start(&["claim"], CLAIMING, true),
+            // The main window's buttons and switches.
+            "retry-epic" => self.start(&["claim", "--epic"], CLAIMING, true),
+            // Upstream then decides whether a check is due.
+            "check" => self.start_scheduled(),
             "automatic" => {
-                self.settings.automatic = !self.settings.automatic;
-                self.save_settings();
+                let is_active = self.shown.as_ref().is_some_and(|view| view.automatic);
+                let stored = Storage::open(self.data_dir.join("storage.json"))
+                    .and_then(|mut storage| storage.set(ACTIVE_KEY, (!is_active).into()));
+                if let Err(error) = stored {
+                    notify::show(TITLE, &format!("Claim automatically was not changed: {error}."));
+                }
             }
             "login" => {
                 let id = &self.app.config().identifier;
@@ -201,6 +259,8 @@ impl Tray {
             id => {
                 if let Some(store) = id.strip_prefix("signin-") {
                     self.start(&["signin", store], "Sign-in window open", true);
+                } else if let Some((platform, link)) = id.strip_prefix("listed ").and_then(|game| game.rsplit_once(' ')) {
+                    self.start(&["claim", "--listed", platform, link], CLAIMING, true);
                 } else if let Some(index) = id.strip_prefix("claim-") {
                     let game = index.parse().ok().and_then(|index: usize| self.shown.as_ref()?.waiting.get(index).cloned());
                     if let Some((_, page)) = game {
@@ -216,6 +276,53 @@ impl Tray {
         }
         // The click has flipped a check mark by itself; draw it from what is so.
         self.shown = None;
+    }
+
+    fn start_scheduled(&mut self) {
+        if self.child.is_none() {
+            self.last_scheduled = Some(now_ms());
+            self.start(&["claim", "--scheduled"], CLAIMING, false);
+        }
+    }
+
+    fn open_window(&mut self) {
+        if let Some(window) = &mut self.window {
+            return window.tell(window::SHOW);
+        }
+        let spawned = std::env::current_exe()
+            .and_then(|exe| Command::new(exe).arg("window").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn());
+        match spawned {
+            Ok(mut process) => {
+                let output = process.stdout.take().expect("its output is piped");
+                let clicks = self.clicks.clone();
+                std::thread::spawn(move || {
+                    for line in BufReader::new(output).lines().map_while(Result::ok) {
+                        let _ = clicks.send(line);
+                    }
+                });
+                self.window = Some(Window { process, told: None });
+            }
+            Err(error) => notify::show(TITLE, &format!("The window did not open: {error}.")),
+        }
+    }
+
+    fn update_window(&mut self) {
+        let Some(window) = &mut self.window else {
+            return;
+        };
+        if let Ok(Some(status)) = window.process.try_wait() {
+            if !status.success() {
+                notify::show(TITLE, "The window closed because of an error.");
+            }
+            self.window = None;
+            return;
+        }
+        let what = self.child.as_ref().map(|child| child.what);
+        let state = State { is_busy: what.is_some(), is_claiming: what == Some(CLAIMING) };
+        if window.told != Some(state) {
+            window.tell(&serde_json::to_string(&state).expect("the state serializes"));
+            window.told = Some(state);
+        }
     }
 
     fn start(&mut self, args: &[&str], what: &'static str, is_clicked: bool) {
@@ -353,6 +460,7 @@ fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
     }
     menu = menu
         .separator()
+        .text("open", "Open FGCD")
         .item(&MenuItemBuilder::with_id("claim", "Claim now").enabled(!view.is_busy).build(app)?);
     for (index, (title, _)) in view.waiting.iter().enumerate() {
         let item = MenuItemBuilder::with_id(format!("claim-{index}"), format!("Claim {title}"));
@@ -374,8 +482,8 @@ fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
         .build()
 }
 
-/// `page` is a store's https address (`view`).
-fn open_in_browser(page: &str) {
+/// `page` is an https address, checked by the caller.
+pub fn open_in_browser(page: &str) {
     #[cfg(target_os = "macos")]
     let command = Command::new("/usr/bin/open").arg(page).status();
     #[cfg(target_os = "windows")]

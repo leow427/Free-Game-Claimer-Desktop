@@ -66,7 +66,7 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
   service, the tray and the security boundary, and supplies what a browser gives an extension:
   windows, storage, timers and notifications. The reason: `background.ts` is over 2,000 lines and
   changes several times a week, and matching all five stores by hand would mean porting it again
-  after every change. The settings UI is plain TypeScript with no framework.
+  after every change. The main window is upstream's popup too (changed Dec 22 2026, see "Main window").
 - **Claim runs are a process of their own** (`fgcd claim`) that exits when done, so upstream's
   code and the webview use memory only while a claim runs.
 - **Stores:** all five that upstream has (Epic, Steam, GOG, IndieGala, Prime Gaming). Epic first,
@@ -300,3 +300,38 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
 2. **A quiet run gives up at once on Epic's security check** ("Just a moment…"), which can pass by itself, and
    counts it as one of the three quiet tries. Waiting about 30 s first would only be waiting. No such check has
    been seen yet; the attempt log shows it as problem `action`, detail `healthEpicSecurityCheck`.
+
+## Main window (Dec 22 2026)
+
+The owner asked for a window that looks like the extension, as light and fast as possible.
+
+- **It is upstream's popup, unchanged, on Preact instead of React** (`page/window*.ts`, `scripts/bundle.mjs`). This
+  replaces the earlier plan of a settings window in plain TypeScript: a copy would have to follow upstream's popup
+  by hand. Upstream's Android layout makes it fill the window. The script is 141 KB, 44 KB gzipped.
+- **It is a process of its own** (`fgcd window`, `src/window.rs`), so the tray still has no webview and the window
+  uses memory only while open. The two talk over stdin and stdout: clicks go to the tray, busy and claiming come back.
+- **It opens when the user starts FGCD and from the tray's "Open FGCD".** Start at login passes `--login` and opens
+  nothing. An entry written by an earlier build lacks the flag; switch Start at login off and on once.
+- **"Auto-claim" and the tray's "Claim automatically" are one setting**, upstream's `local:active`. Switching it on
+  starts a scheduled run, in which upstream decides whether one is due.
+- **A schedule change runs upstream's own `initializeAlarms`** in the window (`schedule.js`, loaded only then).
+- **`storage.json` has several writers now:** each write takes `storage.lock`, re-reads the file and changes one key.
+  A claim run passes the window's changes on to upstream's background.
+- **Links:** Log in opens FGCD's sign-in window. Donate, Contact, problem reports and the GitHub link go to FGCD's
+  developer and repository, not upstream's (the owner's decision). Other https links open in the default browser.
+- **Left out:** upstream's sign-in recheck when the popup opens (`recheckLogins`), which would need a webview for
+  each store; and upstream's translations, since the rest of FGCD is English only.
+
+Measured on a release build: the window has its content 314 to 328 ms after launch (about 1 s the first time). The
+window's process uses 38 MB, WebKit's helper processes not counted. The tray uses 23 MB, 24 MB before this change.
+
+**Tried** with a copy of real data, under another process name and signed out: the three tabs, the switches, the
+schedule, Log in, Claim now and a card's Claim up to the message each sends the tray, the CSV export, and a scheduled
+run started by the real tray with the window open.
+
+**Not verified**
+
+- A signed-in claim started from the window, the tray's "Open FGCD" clicked by hand, and links opening in the browser.
+- The window in a bundled app (Dock icon, reopening from the Dock), and on Windows and Linux.
+- Donate leads to GitHub Sponsors, which is not set up for the account yet, and problem reports need the repository
+  to be public. The Dock icon is still the placeholder in `icons/`.

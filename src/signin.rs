@@ -93,8 +93,7 @@ pub fn run(context: tauri::Context, store: &'static Store, log: Log, mut storage
     std::process::exit(code)
 }
 
-/// Signing in is how a store is switched on: there is no settings window, and upstream leaves all but Epic and Steam
-/// off. These are the switches its popup would turn on.
+/// Signing in also switches a store on, for whoever starts from the tray: upstream leaves all but Epic and Steam off. These are the switches its popup would turn on.
 fn turn_on(store: &Store, storage: &mut Storage) {
     let toggles = if *storage.get("local:gogCheck") == true { &store.toggles_with_gog } else { &store.toggles };
     for toggle in toggles {
@@ -118,7 +117,7 @@ fn clear_badge(store: &Store, storage: &mut Storage) {
 }
 
 /// utils/loginUrls.ts, storeLoginUrl: Prime Gaming's on the user's own Luna site once a run found it.
-fn sign_in_url(store: &Store, storage: &Storage) -> Url {
+pub fn sign_in_url(store: &Store, storage: &Storage) -> Url {
     let regional = storage.get("local:primeGamingRegionalHost").as_str().map(|host| format!("https://{host}/claims/home"));
     let address = regional.filter(|address| store.id == "prime" && store_host(address).is_some());
     address.as_ref().unwrap_or(&store.login_url).parse().expect("upstream's sign-in addresses are valid")

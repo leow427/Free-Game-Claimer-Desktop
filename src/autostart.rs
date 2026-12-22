@@ -4,6 +4,9 @@
 use std::io;
 use std::path::Path;
 
+/// Tells a start at login, which stays quiet, from the user's own, which opens the main window.
+pub const LOGIN_FLAG: &str = "--login";
+
 /// `id`: the app's bundle identifier, so a test build never touches the installed app's entry. An entry that starts
 /// something else, such as this app before it was moved, is not on.
 pub fn is_on(id: &str) -> bool {
@@ -63,6 +66,7 @@ mod platform {
     <key>ProgramArguments</key>
     <array>
         <string>{exe}</string>
+        <string>{LOGIN_FLAG}</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -91,7 +95,7 @@ mod platform {
                 _ => quoted.push(character),
             }
         }
-        format!("[Desktop Entry]\nType=Application\nName=Free Game Claimer Desktop\nExec=\"{quoted}\"\nTerminal=false\n")
+        format!("[Desktop Entry]\nType=Application\nName=Free Game Claimer Desktop\nExec=\"{quoted}\" {LOGIN_FLAG}\nTerminal=false\n")
     }
 }
 
@@ -111,7 +115,7 @@ mod platform {
     }
 
     fn entry(exe: &Path) -> String {
-        format!("\"{}\"", exe.display())
+        format!("\"{}\" {LOGIN_FLAG}", exe.display())
     }
 
     /// Searched for by its data: reg.exe prints a path in the console's code page, so it cannot be compared here.

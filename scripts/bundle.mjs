@@ -3,6 +3,8 @@
 //   content.js          upstream's content scripts for store pages
 //   content-capture.js  the same in upstream's capture mode, for `fgcd claim --dry-run`
 //   frame.js            the content scripts upstream runs inside a page's frames
+//   window.js, .css     upstream's popup for FGCD's main window
+//   schedule.js         upstream's alarm rules, loaded by that window when the schedule changes
 //   upstream.json       upstream's values the Rust side uses
 import * as esbuild from "esbuild";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -25,6 +27,13 @@ const BACKGROUND_STAND_INS = {
     ...CONTENT_STAND_INS,
     "wxt/browser": "page/background-browser.ts",
     "#imports": "page/background-storage.ts",
+};
+const WINDOW_STAND_INS = {
+    "wxt/browser": "page/window-browser.ts",
+    "wxt/utils/define-content-script": "page/wxt.ts",
+    "#imports": "page/window-storage.ts",
+    // React's API in a fraction of its size.
+    react: "node_modules/preact/compat/dist/compat.mjs",
 };
 
 const standIns = (modules) => ({
@@ -57,7 +66,7 @@ const options = (modules, mode = "production") => ({
     logLevel: "warning",
 });
 
-const bundle = (entry, file, modules, mode) =>
+const bundle = (entry, file, modules, mode, extra = {}) =>
     esbuild.build({
         ...options(modules, mode),
         entryPoints: [path.join(root, "page", entry)],
@@ -65,6 +74,7 @@ const bundle = (entry, file, modules, mode) =>
         format: "iife",
         metafile: true,
         banner: { js: BANNER },
+        ...extra,
     });
 
 // The content scripts among these names in upstream's entrypoints/, by id. WXT takes <id>.content.ts, a directory
@@ -167,6 +177,14 @@ await bundle("background.ts", "background.js", BACKGROUND_STAND_INS);
 await bundle("content.ts", "content.js", CONTENT_STAND_INS);
 await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
+const popup = options(WINDOW_STAND_INS);
+await bundle("window.ts", "window.js", WINDOW_STAND_INS, "production", {
+    alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
+    jsx: "automatic",
+    jsxImportSource: "preact",
+    minify: true,
+});
+await bundle("schedule.ts", "schedule.js", BACKGROUND_STAND_INS, "production", { format: "esm", minify: true });
 // Last: build.rs takes the age of upstream.json for that of all of dist/.
 await writeUpstreamValues(Object.keys(frame.metafile.inputs));
 console.log("wrote dist/");

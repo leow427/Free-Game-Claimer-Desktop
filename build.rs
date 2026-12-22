@@ -3,8 +3,16 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 // The page bundles are built by npm, not cargo; without them there is nothing to claim with.
-const BUNDLE_FILES: [&str; 5] =
-    ["dist/background.js", "dist/content.js", "dist/content-capture.js", "dist/frame.js", "dist/upstream.json"];
+const BUNDLE_FILES: [&str; 8] = [
+    "dist/background.js",
+    "dist/content.js",
+    "dist/content-capture.js",
+    "dist/frame.js",
+    "dist/window.js",
+    "dist/window.css",
+    "dist/schedule.js",
+    "dist/upstream.json",
+];
 /// What scripts/bundle.mjs reads.
 const BUNDLE_SOURCES: [&str; 7] = [
     "page",
@@ -15,8 +23,8 @@ const BUNDLE_SOURCES: [&str; 7] = [
     "upstream/wxt-dev-wxt/entrypoints",
     "upstream/wxt-dev-wxt/public/_locales/en/messages.json",
 ];
-/// Upstream's popup and its tests are not bundled.
-const NOT_BUNDLED: [&str; 3] = ["popup", "components", "tests"];
+/// Upstream's tests are not bundled.
+const NOT_BUNDLED: &str = "tests";
 
 fn main() {
     for file in BUNDLE_FILES {
@@ -47,7 +55,7 @@ fn modified(path: &Path) -> SystemTime {
 
 fn newer_file(path: &Path, than: SystemTime) -> Option<PathBuf> {
     let name = path.file_name()?.to_str()?;
-    if name.starts_with('.') || name.contains(".test.") || NOT_BUNDLED.contains(&name) {
+    if name.starts_with('.') || name.contains(".test.") || name == NOT_BUNDLED {
         return None;
     }
     if !path.is_dir() {

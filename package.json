@@ -9,6 +9,7 @@
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",
     "esbuild": "0.28.2",
-    "node-html-parser": "9.0.22"
+    "node-html-parser": "9.0.22",
+    "preact": "11.3.0"
   }
 }

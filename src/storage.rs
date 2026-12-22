@@ -1,9 +1,11 @@
 //! The extension storage upstream reads and writes (WXT's `storage`, `local:` keys), kept in one JSON file in the
-//! app's data directory. Only the process that holds the webview data store's lock writes it; the tray reads it.
+//! app's data directory. The claim run, the sign-in window, the main window and the tray all write it, one key at a
+//! time: each write takes a lock and starts from what is in the file.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde_json::{Map, Value};
 
@@ -11,17 +13,61 @@ pub struct Storage {
     /// None: a dry run, which keeps nothing.
     path: Option<PathBuf>,
     values: Map<String, Value>,
+    /// The file's time when it was last read or written here.
+    modified: Option<SystemTime>,
+    /// Other processes' changes that `refresh` has yet to give.
+    unseen: Vec<Change>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Change {
+    pub key: String,
+    pub old: Value,
+    pub new: Value,
 }
 
 impl Storage {
     /// A missing file is empty storage; an unreadable one is an error, so it is never overwritten.
     pub fn open(path: PathBuf) -> io::Result<Storage> {
-        let values = match fs::read_to_string(&path) {
+        let mut storage = Storage { path: Some(path), values: Map::new(), modified: None, unseen: Vec::new() };
+        storage.read()?;
+        storage.unseen.clear();
+        Ok(storage)
+    }
+
+    fn read(&mut self) -> io::Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        // Before the text, so a write between the two is read again later rather than missed.
+        let modified = modified(path);
+        let values: Map<String, Value> = match fs::read_to_string(path) {
             Ok(text) => serde_json::from_str(&text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
             Err(error) => return Err(error),
         };
-        Ok(Storage { path: Some(path), values })
+        let gone = self.values.keys().filter(|key| !values.contains_key(*key));
+        for key in values.keys().chain(gone) {
+            let (old, new) = (self.get(key), values.get(key).unwrap_or(&Value::Null));
+            if old != new {
+                self.unseen.push(Change { key: key.clone(), old: old.clone(), new: new.clone() });
+            }
+        }
+        self.values = values;
+        self.modified = modified;
+        Ok(())
+    }
+
+    /// Reads the file again if another process wrote it, and gives what changed since the last call.
+    pub fn refresh(&mut self) -> io::Result<Vec<Change>> {
+        if self.path.as_deref().is_some_and(|path| modified(path) != self.modified) {
+            self.read()?;
+        }
+        Ok(std::mem::take(&mut self.unseen))
+    }
+
+    pub fn values(&self) -> &Map<String, Value> {
+        &self.values
     }
 
     pub fn keep_nothing(&mut self) {
@@ -35,6 +81,9 @@ impl Storage {
 
     /// WXT's `setItem`: null removes. Gives the value it replaced, or none when nothing changed.
     pub fn set(&mut self, key: &str, value: Value) -> io::Result<Option<Value>> {
+        // Released when dropped.
+        let _lock = self.path.as_deref().map(lock).transpose()?;
+        self.read()?;
         if *self.get(key) == value {
             return Ok(None);
         }
@@ -43,12 +92,25 @@ impl Storage {
         Ok(Some(old.unwrap_or(Value::Null)))
     }
 
-    fn save(&self) -> io::Result<()> {
-        match &self.path {
-            Some(path) => write_private(path, &serde_json::to_string_pretty(&self.values)?),
-            None => Ok(()),
+    fn save(&mut self) -> io::Result<()> {
+        if let Some(path) = &self.path {
+            write_private(path, &serde_json::to_string_pretty(&self.values)?)?;
+            self.modified = modified(path);
         }
+        Ok(())
     }
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|data| data.modified()).ok()
+}
+
+/// Waits for the other processes' writes, which take milliseconds.
+fn lock(path: &Path) -> io::Result<File> {
+    fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
+    let file = File::create(path.with_extension("lock"))?;
+    file.lock()?;
+    Ok(file)
 }
 
 /// Written whole to a user-only file beside it, then renamed over it, so a crash leaves the old or the new file.
@@ -98,6 +160,26 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn two_processes_keep_each_others_values_and_see_the_changes() {
+        let path = scratch_path("shared");
+        let mut run = Storage::open(path.clone()).unwrap();
+        let mut window = Storage::open(path.clone()).unwrap();
+        run.set("local:counter", json!(1)).unwrap();
+        window.set("local:active", json!(false)).unwrap();
+        run.set("local:counter", json!(2)).unwrap();
+        let change = |key: &str, old: Value, new: Value| Change { key: key.into(), old, new };
+        assert_eq!(run.refresh().unwrap(), [change("local:active", Value::Null, json!(false))]);
+        assert_eq!(run.refresh().unwrap(), []);
+        let seen = window.refresh().unwrap();
+        assert_eq!(seen, [change("local:counter", Value::Null, json!(1)), change("local:counter", json!(1), json!(2))]);
+        window.set("local:active", Value::Null).unwrap();
+        assert_eq!(run.refresh().unwrap(), [change("local:active", json!(false), Value::Null)]);
+        let stored = Storage::open(path.clone()).unwrap();
+        assert_eq!((stored.get("local:counter"), stored.get("local:active")), (&json!(2), &Value::Null));
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

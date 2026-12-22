@@ -1,0 +1,383 @@
+//! `fgcd window`: the main window, upstream's popup (page/window.ts), in a process of its own that ends with it, so the
+//! tray app stays without a webview. This side is the browser around the popup: storage, links and its messages.
+//!
+//! The tray starts it and holds both ends: a line on standard output is a click for the tray (`Tray::click`), a line on
+//! standard input is `SHOW` or a `State`, and the end of standard input closes the window.
+
+use std::io::{BufRead, Write};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use tauri::http::{Response, header};
+use tauri::webview::PageLoadEvent;
+use tauri::window::Color;
+use tauri::{Manager, RunEvent, Theme, UriSchemeResponder, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::claim::{BADGE_KEY, extension_key, respond};
+use crate::schedule::{self, ALARMS_KEY, Alarm};
+use crate::signin::sign_in_url;
+use crate::storage::{Storage, write_private};
+use crate::store_window::{self, SCHEME};
+use crate::upstream::{UPSTREAM, https_host, store_host};
+use crate::{notify, tray};
+
+pub const SHOW: &str = "show";
+
+/// What the tray's one claim run or sign-in window is doing.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    pub is_busy: bool,
+    pub is_claiming: bool,
+}
+
+const WINDOW: &str = "main";
+const TITLE: &str = "Free Game Claimer Desktop";
+const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Free Game Claimer</title>\
+    <link rel=\"stylesheet\" href=\"/window.css\"><div id=\"root\"></div><script src=\"/window.js\"></script></html>";
+/// Its own files, the games' images from the stores and nothing else; `blob:` is the Claimed tab's CSV.
+const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src 'self' blob:";
+/// The page's cache of game images, apart from the stores' sessions, which only one process may have open.
+const PROFILE: [u8; 16] = *b"fgcd main window";
+const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
+/// The popup's own background, so that nothing flashes before the page is there.
+const BACKGROUND: Color = Color(0x1f, 0x20, 0x23, 0xff);
+/// The tray's word for it, not storage's: a run that was killed leaves that set.
+const IS_CLAIMING_KEY: &str = "local:isClaiming";
+
+const REPOSITORY: &str = "https://github.com/leow427/Free-Game-Claimer-Desktop";
+// shortcut: shows the profile until GitHub Sponsors is on for the account, change it if donations go elsewhere.
+const DONATE_URL: &str = "https://github.com/sponsors/leow427";
+
+enum WindowEvent {
+    Call(Value, UriSchemeResponder),
+    Loaded,
+    Tray(State),
+}
+
+pub fn run(context: tauri::Context, storage: Storage) -> ! {
+    let (events, received) = mpsc::channel();
+    let (calls, loads) = (events.clone(), events.clone());
+    let builder = tauri::Builder::default().register_asynchronous_uri_scheme_protocol(SCHEME, move |_, request, responder| {
+        if request.uri().path() == "/call" {
+            if let Ok(call) = serde_json::from_slice(request.body()) {
+                let _ = calls.send(WindowEvent::Call(call, responder));
+            }
+            return;
+        }
+        let file = |content_type: &str, body: &[u8]| {
+            let response = Response::builder().header(header::CONTENT_TYPE, content_type);
+            response.header(header::CONTENT_SECURITY_POLICY, POLICY).body(body.to_vec()).expect("the response is valid")
+        };
+        responder.respond(match request.uri().path() {
+            "/" => file("text/html", PAGE.as_bytes()),
+            "/window.js" => file("text/javascript", include_bytes!("../dist/window.js")),
+            "/window.css" => file("text/css", include_bytes!("../dist/window.css")),
+            "/schedule.js" => file("text/javascript", include_bytes!("../dist/schedule.js")),
+            "/icon/48.png" => file("image/png", include_bytes!("../upstream/wxt-dev-wxt/public/icon/96.png")),
+            "/icon/128.png" => file("image/png", include_bytes!("../upstream/wxt-dev-wxt/public/icon/128.png")),
+            _ => Response::builder().status(404).body(Vec::new()).expect("the response is valid"),
+        });
+    });
+    // Tauri would load the page again with the values it started with.
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|webview| webview.app_handle().exit(1));
+    let app = builder
+        .setup(move |app| {
+            // It has a Dock icon and a menu while it is open; the bundle says it has none.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Regular);
+            let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("FGCD's own address is valid");
+            let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(address))
+                .title(TITLE)
+                .inner_size(360.0, 600.0)
+                .min_inner_size(360.0, 320.0)
+                .theme(Some(Theme::Dark))
+                .background_color(BACKGROUND)
+                .profile_identifier(PROFILE)
+                .initialization_script(format!("const __fgcdStorage = {};", json!(page_values(&storage))))
+                .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost"))
+                .on_page_load(move |_, payload| {
+                    if payload.event() == PageLoadEvent::Finished {
+                        let _ = loads.send(WindowEvent::Loaded);
+                    }
+                })
+                .build()?;
+            listen_to_tray(window.clone(), events);
+            let main = MainWindow { window, storage, state: State::default(), is_loaded: false };
+            std::thread::spawn(move || main.run(&received));
+            Ok(())
+        })
+        .build(context)
+        .expect("the app starts");
+    let code = app.run_return(|app, event| {
+        // Not before: macOS ignores it while the app still launches.
+        if let RunEvent::Ready = event
+            && let Some(window) = app.get_webview_window(WINDOW)
+        {
+            show(&window);
+        }
+    });
+    std::process::exit(code)
+}
+
+fn show(window: &WebviewWindow) {
+    store_window::raise(window);
+    // Only to get there: the user may cover it.
+    let _ = window.set_always_on_top(false);
+    let _ = window.set_visible_on_all_workspaces(false);
+}
+
+fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if line == SHOW {
+                show(&window);
+            } else if let Ok(state) = serde_json::from_str(&line) {
+                let _ = events.send(WindowEvent::Tray(state));
+            }
+        }
+        window.app_handle().exit(0);
+    });
+}
+
+/// What the page starts with: the extension's values, not FGCD's own.
+fn page_values(storage: &Storage) -> Map<String, Value> {
+    let is_shown = |key: &str| key.starts_with("local:") && key != IS_CLAIMING_KEY;
+    storage.values().iter().filter(|(key, _)| is_shown(key)).map(|(key, value)| (key.clone(), value.clone())).collect()
+}
+
+struct MainWindow {
+    window: WebviewWindow,
+    storage: Storage,
+    state: State,
+    is_loaded: bool,
+}
+
+impl MainWindow {
+    fn run(mut self, received: &Receiver<WindowEvent>) {
+        loop {
+            match received.recv_timeout(REFRESH_INTERVAL) {
+                Ok(WindowEvent::Call(call, responder)) => {
+                    let result = self.answer(&call);
+                    respond(responder, result);
+                }
+                Ok(WindowEvent::Loaded) => {
+                    self.is_loaded = true;
+                    self.show_state();
+                }
+                Ok(WindowEvent::Tray(state)) => {
+                    self.state = state;
+                    self.show_state();
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            self.show_changes();
+        }
+    }
+
+    fn tell_page(&self, changes: &Map<String, Value>) {
+        if !changes.is_empty() {
+            let _ = self.window.eval(format!("__fgcd.storageChanged({})", json!(changes)));
+        }
+    }
+
+    fn show_state(&self) {
+        if self.is_loaded {
+            self.tell_page(&Map::from_iter([(IS_CLAIMING_KEY.into(), json!(self.state.is_claiming))]));
+        }
+    }
+
+    fn show_changes(&mut self) {
+        // Those from before the page could take them wait in `storage`.
+        if self.is_loaded {
+            let changes = self.storage.refresh().unwrap_or_default().into_iter();
+            let shown = changes.filter(|change| change.key.starts_with("local:") && change.key != IS_CLAIMING_KEY);
+            self.tell_page(&shown.map(|change| (change.key, change.new)).collect());
+        }
+    }
+
+    /// The calls of page/window-browser.ts, page/window-storage.ts and page/window.ts, and those upstream's alarm
+    /// rules make through the background's stand-ins.
+    fn answer(&mut self, call: &Value) -> Result<Value, String> {
+        let text = |name: &str| call[name].as_str().ok_or(format!("no {name}"));
+        match text("op")? {
+            "storageGet" => {
+                self.show_changes();
+                Ok(self.storage.get(extension_key(text("key")?)?).clone())
+            }
+            "storageSet" => self.store(extension_key(text("key")?)?, call["value"].clone()),
+            "badge" => self.store(BADGE_KEY, json!(text("text")?)),
+            "alarmGet" => {
+                let name = text("name")?;
+                Ok(json!(self.alarms().into_iter().find(|alarm| alarm.name == name)))
+            }
+            "alarmCreate" => {
+                let alarm: Alarm = serde_json::from_value(call["alarm"].clone()).map_err(|error| error.to_string())?;
+                let others = self.alarms().into_iter().filter(|other| other.name != alarm.name);
+                self.store(ALARMS_KEY, json!(others.chain([alarm.clone()]).collect::<Vec<_>>()))
+            }
+            "alarmClear" => {
+                let name = text("name")?;
+                self.store(ALARMS_KEY, json!(self.alarms().into_iter().filter(|alarm| alarm.name != name).collect::<Vec<_>>()))
+            }
+            "claim" => self.ask_tray("claim"),
+            "retryEpicClaim" => self.ask_tray("retry-epic"),
+            "claimListedGame" => {
+                let (platform, link) = (text("platform")?, text("link")?);
+                if !UPSTREAM.stores.iter().any(|store| store.platform == platform) || !is_one_word(link) || store_host(link).is_none() {
+                    return Err("not a store's game".into());
+                }
+                self.ask_tray(&format!("listed {platform} {link}"))
+            }
+            // The tray sees the new alarms by itself.
+            "updateFrequency" => Ok(Value::Null),
+            // Switched on, a check that is due starts at once, not only at the next alarm.
+            "updateActive" if *self.storage.get("local:active") != false && !self.state.is_busy => self.ask_tray("check"),
+            "updateActive" => Ok(Value::Null),
+            "open" => match destination(text("url")?, &self.storage).ok_or("not a web address")? {
+                Destination::SignIn(store) => self.ask_tray(&format!("signin-{store}")),
+                Destination::Browser(url) => {
+                    tray::open_in_browser(&url);
+                    Ok(Value::Null)
+                }
+            },
+            "saveCsv" => save_csv(text("text")?),
+            op => Err(format!("unknown call {op}")),
+        }
+    }
+
+    fn alarms(&self) -> Vec<Alarm> {
+        schedule::alarms(self.storage.get(ALARMS_KEY))
+    }
+
+    fn store(&mut self, key: &str, value: Value) -> Result<Value, String> {
+        self.storage.set(key, value).map(|_| Value::Null).map_err(|error| error.to_string())
+    }
+
+    fn ask_tray(&self, click: &str) -> Result<Value, String> {
+        if self.state.is_busy {
+            notify::show(TITLE, "A claim run or a sign-in window is already open.");
+            return Err("busy".into());
+        }
+        let mut output = std::io::stdout();
+        writeln!(output, "{click}").and_then(|()| output.flush()).map(|()| Value::Null).map_err(|error| error.to_string())
+    }
+}
+
+/// A line to the tray is one click.
+fn is_one_word(text: &str) -> bool {
+    !text.contains(char::is_whitespace)
+}
+
+#[derive(Debug, PartialEq)]
+enum Destination {
+    /// A store's id.
+    SignIn(&'static str),
+    Browser(String),
+}
+
+/// Where a link of the popup's leads. A store's sign-in page opens in FGCD's own window, whose session the claims use.
+/// Upstream's links for support and donations lead to FGCD's developer, who answers for this app.
+fn destination(address: &str, storage: &Storage) -> Option<Destination> {
+    let url = Url::parse(address).ok()?;
+    let host = https_host(&url)?;
+    if let Some(store) = UPSTREAM.stores.iter().find(|store| sign_in_url(store, storage) == url) {
+        return Some(Destination::SignIn(&store.id));
+    }
+    let browser = |address: &str| Some(Destination::Browser(address.into()));
+    match (host, url.path()) {
+        ("svitspindler.com", "/donate") => browser(DONATE_URL),
+        ("svitspindler.com", "/contact") => browser(&format!("{REPOSITORY}/issues/new")),
+        // The welcome card's "How it works".
+        ("svitspindler.com", "/free-game-claimer") if url.fragment() == Some("setup") => browser(&format!("{REPOSITORY}#use")),
+        ("github.com", "/spin311/epic-free-games-claim") => browser(REPOSITORY),
+        ("github.com", "/spin311/epic-free-games-claim/issues/new") => browser(report_url(&url).as_str()),
+        _ => browser(url.as_str()),
+    }
+}
+
+/// Upstream's problem report without its form, which FGCD's repository does not have.
+fn report_url(upstreams: &Url) -> Url {
+    let field = |name: &str| upstreams.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
+    let mut url = Url::parse(&format!("{REPOSITORY}/issues/new")).expect("FGCD's address is valid");
+    let diagnostics = field("diagnostics").unwrap_or_default();
+    let body = format!("What happened:\n\n\n```\nFGCD: {}\n{diagnostics}\n```", env!("CARGO_PKG_VERSION"));
+    url.query_pairs_mut().append_pair("title", &field("title").unwrap_or_default()).append_pair("body", &body);
+    url
+}
+
+fn save_csv(text: &str) -> Result<Value, String> {
+    let directory = dirs::download_dir().ok_or("no Downloads folder")?;
+    // Its name is upstream's.
+    let mut names = std::iter::once("claimed-games.csv".into()).chain((2..).map(|n| format!("claimed-games {n}.csv")));
+    let path = names.by_ref().map(|name| directory.join(name)).find(|path| !path.exists()).expect("the names never end");
+    let saved = write_private(&path, text);
+    match &saved {
+        Ok(()) => notify::show(TITLE, &format!("Saved {} in Downloads.", path.file_name().unwrap_or_default().display())),
+        Err(error) => notify::show(TITLE, &format!("The list was not saved: {error}.")),
+    }
+    saved.map(|()| Value::Null).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn storage() -> Storage {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage
+    }
+
+    fn opened(address: &str) -> String {
+        match destination(address, &storage()) {
+            Some(Destination::Browser(url)) => url,
+            other => panic!("{address}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sign_in_links_open_fgcds_own_window() {
+        let mut storage = storage();
+        for store in &UPSTREAM.stores {
+            assert_eq!(destination(&store.login_url, &storage), Some(Destination::SignIn(&store.id)));
+        }
+        storage.set("local:primeGamingRegionalHost", json!("luna.amazon.de")).unwrap();
+        assert_eq!(destination("https://luna.amazon.de/claims/home", &storage), Some(Destination::SignIn("prime")));
+    }
+
+    #[test]
+    fn support_and_donations_go_to_fgcds_developer() {
+        assert_eq!(opened("https://svitspindler.com/donate?src=epic-free-games-claim-popup"), DONATE_URL);
+        assert_eq!(opened("https://github.com/spin311/epic-free-games-claim"), REPOSITORY);
+        assert!(opened("https://svitspindler.com/contact").starts_with(REPOSITORY));
+        let report = opened(
+            "https://github.com/spin311/epic-free-games-claim/issues/new?template=problem-report.yml&title=%5BSteam%5D+A&diagnostics=Epic%3A+on",
+        );
+        let report = Url::parse(&report).unwrap();
+        assert!(report.as_str().starts_with(REPOSITORY));
+        let fields: std::collections::HashMap<_, _> = report.query_pairs().into_owned().collect();
+        assert_eq!(fields["title"], "[Steam] A");
+        assert!(fields["body"].contains("Epic: on") && fields["body"].contains("FGCD: "));
+    }
+
+    #[test]
+    fn only_web_addresses_are_opened() {
+        assert_eq!(opened("https://store.steampowered.com/app/1/A/"), "https://store.steampowered.com/app/1/A/");
+        for address in ["file:///etc/passwd", "javascript:alert(1)", "http://www.gog.com/", "fgcd://localhost/", "x"] {
+            assert_eq!(destination(address, &storage()), None, "{address}");
+        }
+    }
+
+    #[test]
+    fn the_page_gets_the_extensions_values_only() {
+        let mut storage = storage();
+        storage.set(ALARMS_KEY, json!([])).unwrap();
+        storage.set(IS_CLAIMING_KEY, json!(true)).unwrap();
+        storage.set("local:counter", json!(3)).unwrap();
+        assert_eq!(page_values(&storage), Map::from_iter([("local:counter".to_string(), json!(3))]));
+    }
+}

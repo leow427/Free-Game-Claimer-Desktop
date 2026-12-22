@@ -20,8 +20,12 @@ checked against.
 
 ## Use
 
-The tray menu has a sign-in window for each store, Claim now, the last run's result and what
-waits for you, Claim automatically (every 6 hours, upstream's schedule) and Start at login.
+Opening FGCD shows its window, which is the extension's popup: settings, this week's free games and what was
+claimed. Closing it leaves FGCD running in the tray; Open FGCD in the tray menu brings it back. Started at
+login, FGCD opens no window.
+
+The tray menu also has a sign-in window for each store, Claim now, the last run's result and what
+waits for you, Claim automatically (every 6 hours unless you change it in the window) and Start at login.
 Sign in to each store you want once, in FGCD's own window; FGCD never sees the password.
 
 A captcha is never solved for you. Epic's can go away by itself after about two minutes, so an
@@ -37,7 +41,7 @@ the bundle is there.
 ```bash
 git clone --recurse-submodules <this repo>
 npm ci && npm run bundle          # builds dist/ from upstream/ and page/; again after changing either
-cargo run                         # the tray app
+cargo run                         # the tray app and its window
 cargo run -- claim [--dry-run] [URL]
 cargo run -- signin epic          # or steam, gog, indiegala, prime
 cargo run -- log                  # claim attempts and their captcha rate
