@@ -1485,21 +1485,25 @@ mod tests {
             // The fields read from the pages' messages and from the listed games.
             "request.data?.freeGames",
             "request.data?.problem",
+            "request.data?.platform",
+            "request.data?.note",
             "request.data?.detailKey",
-            "game.title",
-            "game.link",
-            "game.endDate",
             // page/background.ts ends the run, between two claims too, when this is not true.
             "isRunInProgress: false",
         ] {
-            assert!(BACKGROUND_BUNDLE.contains(code), "{code}");
+            assert!(BACKGROUND_BUNDLE.contains(code), "not in dist/background.js: {code}; did upstream rename it, or only write it differently?");
+        }
+        let game = include_str!("../upstream/wxt-dev-wxt/entrypoints/types/freeGame.ts");
+        for field in ["title: ", "platform: ", "link: ", "endDate?: "] {
+            assert!(game.contains(&format!("\n    {field}")), "FreeGame has no {field}");
         }
         for problem in ["captcha", "action"] {
             assert!(UPSTREAM.health_problems.iter().any(|known| known == problem), "{problem}");
         }
         // Without upstream's capture mode a dry run would place the order.
-        let guard = |bundle: &'static str| bundle.split(DRY_RUN_STOP).next().and_then(|before| before.rsplit("if (").next()).unwrap();
-        assert!(guard(include_str!("../dist/content-capture.js")).starts_with("true)"));
-        assert!(guard(include_str!("../dist/content.js")).starts_with("false)"));
+        let order_step = |bundle: &'static str| bundle.split_once("clickOnce(order.button").unwrap().0.rsplit("if (").nth(1).unwrap();
+        let [capture, normal] = [include_str!("../dist/content-capture.js"), include_str!("../dist/content.js")].map(order_step);
+        let is_stop = capture.starts_with("true)") && capture.contains(DRY_RUN_STOP) && capture.contains("return");
+        assert!(is_stop && normal.starts_with("false)"), "claim --dry-run may place a real order: read orderStep in epic.content.ts:\n{capture}");
     }
 }

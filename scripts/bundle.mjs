@@ -88,14 +88,11 @@ function checkScripts(where, listed, expected) {
 }
 
 // A call to a part of the extension API that a stand-in lacks would fail only while the page runs.
-async function checkBrowserCalls(file, standIn) {
-    const [source, ...parts] = await Promise.all(
-        [path.join(dist, file), path.join(root, standIn), path.join(root, "page/i18n.ts")].map((name) => readFile(name, "utf8")),
-    );
-    const has = parts.join();
+async function checkBrowserCalls(file, standIn, browser) {
+    const source = await readFile(path.join(dist, file), "utf8");
     const calls = new Set(Array.from(source.matchAll(/\bbrowser\.(\w+)\??\.(\w+)/g), ([, area, member]) => `${area}.${member}`));
     if (calls.size === 0) throw new Error(`found no browser calls in dist/${file}`);
-    const missing = [...calls].filter((name) => !name.split(".").every((part) => new RegExp(`\\b${part}\\b`).test(has)));
+    const missing = [...calls].filter((name) => name.split(".").reduce((at, part) => at?.[part], browser) === undefined);
     if (missing.length > 0) throw new Error(`${standIn} has no ${missing.join(", ")}, which upstream now uses`);
 }
 
@@ -106,6 +103,8 @@ async function writeUpstreamValues(frameInputs) {
         ...options(BACKGROUND_STAND_INS),
         stdin: {
             contents: `
+                export { browser as backgroundBrowser } from "./page/background-browser.ts";
+                export { browser as contentBrowser } from "./page/browser.ts";
                 export { contentScripts } from "./page/content-scripts.ts";
                 export { withWindowTexts } from "./page/window-texts.ts";
                 export { default as catalog } from "@/public/_locales/en/messages.json";
@@ -124,7 +123,11 @@ async function writeUpstreamValues(frameInputs) {
         format: "esm",
         write: false,
     });
+    // page/browser.ts reaches for the page as it loads.
+    globalThis.window = globalThis;
     const module = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
+    await checkBrowserCalls("background.js", "page/background-browser.ts", module.backgroundBrowser);
+    await checkBrowserCalls("content.js", "page/browser.ts", module.contentBrowser);
     // Throws here, not in the window, when upstream dropped a text FGCD replaces.
     try {
         module.withWindowTexts(module.catalog);
@@ -196,8 +199,6 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
 await bundle("background.ts", "background.js", BACKGROUND_STAND_INS);
 await bundle("content.ts", "content.js", CONTENT_STAND_INS);
-await checkBrowserCalls("background.js", "page/background-browser.ts");
-await checkBrowserCalls("content.js", "page/browser.ts");
 await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);

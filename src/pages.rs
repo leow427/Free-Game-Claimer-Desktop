@@ -297,7 +297,8 @@ mod tests {
     }
 
     /// The storage keys a script reads or writes by a literal name or by a constant of upstream's, which the bundle has.
-    /// shortcut: a key utils/ uses for a script, or one that is computed, is not found; read those in an update's diff.
+    /// shortcut: a key utils/ uses for a script, one that is computed or in a list, and a read of a key the script may only
+    /// write are not found; read those in an update's diff.
     fn stored_keys(source: &str, bundle: &str) -> Vec<String> {
         let quoted = |text: &str| text.split(['"', '\'']).nth(1).map(str::to_string);
         let calls = source.split("etStorageItem").skip(1).filter(|rest| rest.starts_with(['(', '<']));

@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const upstream = path.join(root, "upstream");
-const PUT_BACK = "git submodule update upstream && npm run bundle";
+// From FGCD's folder. The program has dist/ compiled into it.
+const PUT_BACK = "git submodule update upstream && npm run bundle && cargo build";
 
 // The first that matches takes the file.
 const GROUPS = [
@@ -99,9 +100,9 @@ run("cargo clippy --all-targets", "cargo", ["clippy", "--all-targets", "--", "-D
 const steps = [];
 if (used.length > 0) {
     steps.push(`Read what changed in: ${used.join("; ")}.\n    git -C upstream diff ${pin.slice(0, 7)} ${target.slice(0, 7)} -- wxt-dev-wxt`);
-    steps.push("Do a dry run with a test copy, then watch the first real run (docs/claiming.md).");
+    steps.push("Run cargo build, which the checks do not. Do a dry run with a test copy, then watch the first real run (docs/claiming.md).");
 }
-steps.push("Commit the pin alone: git add upstream && git commit");
+steps.push("Commit the pin, with what FGCD's side needed for it: git add upstream && git commit");
 console.log(`\nAll clean: the bundle, the tests and clippy.${used.length > 0 ? "" : " Nothing FGCD uses has changed."} Nothing is committed. Still to do by hand:`);
 steps.forEach((step, i) => console.log(`${i + 1}. ${step}`));
 console.log(`To put the pin back instead: ${PUT_BACK}`);

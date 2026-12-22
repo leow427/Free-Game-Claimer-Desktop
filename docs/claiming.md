@@ -75,14 +75,16 @@ npm run update-upstream               # to upstream's main; or: -- <tag, commit 
 It lists the new commits and the changed files by store, moves `upstream/` there and runs the bundle, the tests
 and clippy. Then, by hand:
 
-1. Read the diff of the groups it names. The checks find a renamed message, setting, field or browser call that FGCD
-   relies on, and a new one it would refuse. They do not find a change of meaning: when the background notes an
+1. Read the diff of the groups it names. The checks find a renamed message, setting, field or browser call that the
+   background or a store page shares with FGCD, and a new one it would refuse. They do not check the main window's,
+   so open it once if the popup changed. Nor do they find a change of meaning: when the background notes an
    attempt and opens or closes a tab, how long it waits for a captcha, or when it tries a game again.
-2. If a store's code or the background changed, do a dry run with a test copy (below).
-3. Commit the pin alone: `git add upstream && git commit`.
+2. If a store's code or the background changed, run `cargo build`, since the checks leave the program as it was, and do a
+   dry run with a test copy (below). The copy starts signed out, and a checkout needs a sign-in by hand in it.
+3. Commit the pin, with what FGCD's side needed for it: `git add upstream && git commit`.
 
 When a step fails the new version stays checked out, so that FGCD's side can be fixed against it. This goes back to
-the old one: `git submodule update upstream && npm run bundle`. Never edit `upstream/` or run `npm install` in it.
+the old one, from FGCD's folder: `git submodule update upstream && npm run bundle && cargo build`. Never edit `upstream/` or run `npm install` in it.
 
 ## Trying a build without touching your session
 

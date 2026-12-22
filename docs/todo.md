@@ -40,8 +40,8 @@ Nothing below matters much until these hold.
 - [ ] **Sign in with Google:** find out whether it works in the webview, and tell the user what to do if it does not.
 - [ ] **A way to update** an installed FGCD, and a first release.
 - [ ] **Make the repository public and set up GitHub Sponsors** (**owner**). Problem reports and Donate lead there.
-- [ ] **A routine for taking upstream's updates:** move the pin, bundle, run the tests, do a dry run. Stores change often,
-  so an old pin stops claiming. On Dec 22 2026 the pin is four commits behind, all translations and dependencies.
+- [ ] **Take upstream's updates regularly:** `npm run update-upstream` (`docs/claiming.md`), at the latest when a store
+  stops claiming. It has not taken an update that changes store code yet; that one also needs a dry run.
 
 ## 4. Later
 
