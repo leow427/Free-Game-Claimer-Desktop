@@ -21,8 +21,9 @@ it only when a captcha or a store needs them; and when updates reach them.
 
 - [ ] **Sign-ins that last.** Check Steam from Dec 23 2026, 19:20, and Epic daily for a week and after a restart of the
   Mac. For Steam a fix is described in plan.md, in case it has forgotten the user.
-- [ ] **Renew Epic's sign-in without the user,** if question 1 below says that it can be done. It comes closest to the owner's
-  goal of signing in only once.
+- [ ] **Renew Epic's sign-in without the user.** Epic's sign-in page did it twice with nobody clicking. When Epic says "signed
+  out", open that page once, touch nothing, and ask the user only if the store still says so. It comes closest to the owner's
+  goal of signing in only once. Question 1 below is what is not known yet.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.
 - [ ] **A captcha in a hidden window:** see whether it goes away there too. If not, the captcha plan in plan.md has to change.
 - [ ] **See the pacing rules work live:** Epic checkouts 3 hours apart, a 24-hour giveaway tried again the same day, Epic's
@@ -86,9 +87,8 @@ One at a time; each needs a sign-in (**owner**) and a real claim.
 
 ## Open questions
 
-1. **Can FGCD renew Epic's sign-in by itself?** Twice on Dec 22 2026 the store showed the owner as signed in 7 to 9 s after
-   Epic's sign-in page opened, once after it had said "signed out". Did the owner click anything then? To find out: the
-   next time Epic says "signed out", open the sign-in window and touch nothing.
+1. **When does Epic's sign-in page renew a sign-in by itself, and does it in a hidden window?** Seen twice in a visible one,
+   the first time about two hours after Epic had said "signed out". One window in between stayed on the sign-in page.
 2. **How long does Epic's sign-in last with "Remember me" ticked?** Ticked on Dec 22 2026, 19:11. Other projects report 30
    days, and 8 hours without it.
 3. **Does Steam's sign-in outlast a day?** Part of it is said to expire after about one.
@@ -104,6 +104,8 @@ One at a time; each needs a sign-in (**owner**) and a real claim.
 
 Answered:
 
+- ~~Can Epic's sign-in come back without the user?~~ Yes, in a visible window: twice on Dec 22 2026 the store showed the owner
+  as signed in 7 to 9 s after Epic's sign-in page opened, and the owner had clicked nothing. For the rest see question 1.
 - ~~Does Epic serve an embedded webview?~~ Yes, as it is, with no change to the user agent.
 - ~~Can upstream's scripts claim in it?~~ Yes, on Epic and Steam.
 - ~~Does Epic's checkout stall in a hidden window?~~ Not in the one seen: 12 s, against 11 s in a visible one. The transparent

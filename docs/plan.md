@@ -453,10 +453,10 @@ It was one checkout, 18 hours after the last. To make the check due, `local:last
 - "Sign in with Google" opened a small window that stayed grey (`popup` in the log, origin `www.epicgames.com`). The
   cause is not looked into; the owner said it can wait.
 - The owner did not see the "Remember me" box in the first window, and ticked it when signing in again.
-- **Epic may renew a sign-in by itself.** Told "signed out" at 17:02, FGCD's sign-in window showed the store signed in 7 to
-  9 s after Epic's sign-in page opened, twice (18:55 and 19:09). Too fast to type a password, but the owner has not
-  confirmed that nothing was clicked, and one window in between stayed on the sign-in page. If it holds, FGCD
-  could open that page when Epic says "signed out", before it asks the user.
+- **Epic can renew a sign-in by itself.** Told "signed out" at 17:02, FGCD's sign-in window showed the store signed in 7 to
+  9 s after Epic's sign-in page opened, twice (18:55 and 19:09). The owner confirmed that it was automatic: nothing was
+  clicked. One window in between stayed on the sign-in page, so it does not always happen, and a hidden window is not tried.
+  FGCD could open that page when Epic says "signed out", before it asks the user. Not built.
 - The sign-in window had no Dock icon, so a covered or minimized one was lost. It has one now.
 
 ## Do sign-ins last? (measured Dec 22 2026)
