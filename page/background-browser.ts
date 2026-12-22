@@ -1,6 +1,4 @@
 // Stands in for `wxt/browser` in background.ts: the part of the extension API it uses, each call answered by Rust.
-// There is no `declarativeNetRequest`: no webview can rewrite a request's Origin. Upstream then treats Prime Gaming's
-// background lookup as failed and opens the claims page instead.
 import { call } from "./host";
 import { i18n } from "./i18n";
 
@@ -31,6 +29,9 @@ export const browser = {
         clear: (name: string) => call("alarmClear", { name }),
         onAlarm: createEvent(),
     },
+    // Upstream's one rule sets the Origin of its Prime Gaming request to Luna's own host. Rust has a page of that host
+    // make the request (`storeFetch`), so the Origin is already that.
+    declarativeNetRequest: { updateSessionRules: async () => undefined },
     i18n,
     notifications: {
         create: ({ title, message }: { title: string; message: string }) => call("notify", { title, message }),
