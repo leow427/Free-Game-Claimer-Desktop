@@ -42,6 +42,10 @@ Nothing below matters much until these hold.
 - [ ] **Sign and notarize the app** with an Apple Developer account (**owner**). Without it macOS warns people, and
   notifications appear under Script Editor's name.
 - [ ] **See the new icon in the Dock and Finder**, and decide whether the menu bar shows a mark instead of "FGCD" (**owner**).
+- [ ] **"Running in Background" in the Dock (macOS 27)**, the faint dot, once the main window is closed (**owner** wants it).
+  Apple's support page (125671) shows it for an app that goes on after it was quit; which processes count is not documented
+  there. Try it with the installed app, which has no Dock icon of its own now (`LSUIElement`). The Dock's "Stop Running in
+  Background" would then have to end FGCD cleanly.
 - [ ] **Try a first start as a new user:** is upstream's welcome card enough to pick stores and sign in?
 - [ ] **Sign in with Google:** on Epic it opens a small window that stays grey (Dec 22 2026). Find out why, and tell the user
   what to do if it cannot work. Not urgent (**owner**).
