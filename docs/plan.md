@@ -456,7 +456,8 @@ It was one checkout, 18 hours after the last. To make the check due, `local:last
 - **Epic can renew a sign-in by itself.** Told "signed out" at 17:02, FGCD's sign-in window showed the store signed in 7 to
   9 s after Epic's sign-in page opened, twice (18:55 and 19:09). The owner confirmed that it was automatic: nothing was
   clicked. One window in between stayed on the sign-in page, so it does not always happen, and a hidden window is not tried.
-  FGCD could open that page when Epic says "signed out", before it asks the user. Not built.
+  Since the same day a claim run opens that page once, hidden, when Epic says "signed out", before it asks the user; see
+  "Renewing Epic's sign-in".
 - The sign-in window had no Dock icon, so a covered or minimized one was lost. It has one now.
 
 ## Do sign-ins last? (measured Dec 22 2026)
@@ -476,6 +477,25 @@ scheduled run at 17:02 was told "signed out". The run at 09:26 opened no Epic pa
 `true` until 17:02: it holds what the last Epic page showed, not whether the session is alive. "Remember me" was probably not
 ticked: the owner first saw the box that evening, and ticked it when signing in at 19:11. The run at 17:02 also showed that Epic's product page loads and answers in a hidden window, 6 s after
 the start, and that a signed-out game keeps its try.
+
+## Renewing Epic's sign-in (built Dec 22 2026)
+
+The first time in a run that an Epic claim page says "signed out", the host keeps that message back and opens Epic's sign-in
+page in a hidden window, where nothing is clicked or typed. If Epic then shows the user as signed in, the claim page is loaded
+again and the claim goes on. After 60 s without that, everything goes on as before: "signed out", and the tray asks. Once per
+run, for every kind of run, Epic only. A visible claim window is hidden meanwhile, so that nobody starts signing in there.
+The design is in [renew-epic-sign-in.md](renew-epic-sign-in.md).
+
+**Tried with local stand-in pages, under another process name:** renewed; not renewed within 60 s; renewed while the product
+page still said signed out (no second try); the claim window gone in the middle; and renewed in a scheduled run's mode, with no
+window shown at any point. On macOS the claim window came back behind the active app, without taking the focus.
+
+**Not tried:** Epic's real pages, so whether Epic renews a sign-in in a hidden window is still open; a claim that goes through a
+checkout after a renewal; Windows and Linux, where the window that comes back may take the focus.
+
+**Known limits:** upstream's script reads the sign-in state for at most 5 s per page, so a store page that shows it later counts
+as not renewed, and the user is asked. A claim page that does not load again after a renewal costs the game its usual wait of a
+day, like any Epic page that does not load (todo.md).
 
 ## Windows and Linux (Dec 22 2026)
 

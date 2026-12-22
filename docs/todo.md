@@ -21,9 +21,9 @@ it only when a captcha or a store needs them; and when updates reach them.
 
 - [ ] **Sign-ins that last.** Check Steam from Dec 23 2026, 19:20, and Epic daily for a week and after a restart of the
   Mac. For Steam a fix is described in plan.md, in case it has forgotten the user.
-- [ ] **Renew Epic's sign-in without the user.** Epic's sign-in page did it twice with nobody clicking. When Epic says "signed
-  out", open that page once, touch nothing, and ask the user only if the store still says so. It comes closest to the owner's
-  goal of signing in only once. Question 1 below is what is not known yet.
+- [ ] **See Epic's sign-in renewed without the user.** Built Dec 22 2026 ([design](renew-epic-sign-in.md)) and tried with
+  stand-in pages only. The next time Epic says "signed out", look for `renewal_ended` in the log: `renewed` says whether it
+  worked. It comes closest to the owner's goal of signing in only once. Question 1 below is what is not known yet.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.
 - [ ] **A captcha in a hidden window:** see whether it goes away there too. If not, the captcha plan in plan.md has to change.
 - [ ] **See the pacing rules work live:** Epic checkouts 3 hours apart, a 24-hour giveaway tried again the same day, Epic's
@@ -88,7 +88,8 @@ One at a time; each needs a sign-in (**owner**) and a real claim.
 ## Open questions
 
 1. **When does Epic's sign-in page renew a sign-in by itself, and does it in a hidden window?** Seen twice in a visible one,
-   the first time about two hours after Epic had said "signed out". One window in between stayed on the sign-in page.
+   the first time about two hours after Epic had said "signed out". One window in between stayed on the sign-in page. Claim
+   runs now try it once in a hidden window and log `renewal_started` and `renewal_ended`, which will answer it.
 2. **How long does Epic's sign-in last with "Remember me" ticked?** Ticked on Dec 22 2026, 19:11. Other projects report 30
    days, and 8 hours without it.
 3. **Does Steam's sign-in outlast a day?** Part of it is said to expire after about one.

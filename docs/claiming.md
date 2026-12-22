@@ -57,6 +57,10 @@ fgcd claim --dry-run                          # Epic only, stops before each ord
   checkout and stops before the order button. Nothing is ordered and nothing from the run is
   saved, but a captcha can still show. A game that worked reads "reached the free order, not ordered".
 
+When Epic says "signed out", any of these runs first opens Epic's sign-in page once in a hidden window, for up to 60 s and
+without touching it, since Epic sometimes signs the user in again by itself. The claim's own window is hidden meanwhile. If
+it works the claim goes on; if not, the run ends "signed out" and the tray asks you to sign in.
+
 ## Making a check due now
 
 A scheduled run looks for games only when the interval has passed since the last one, and one that ended "signed out" counts.
@@ -71,7 +75,7 @@ Claim now does not wait, but it shows its windows. To see a scheduled run at onc
 
 `attempts.jsonl` in the data directory (`fgcd log` summarises it): when a run starts and ends
 and why, each message a store page sent by action name, refused messages, shown windows, games
-left for you, claim pages that did not load or answer, and missed giveaways. Addresses are logged without their query string; nothing
+left for you, claim pages that did not load or answer, tries to renew Epic's sign-in and whether they worked, and missed giveaways. Addresses are logged without their query string; nothing
 that identifies an account is kept. Upstream's own activity log is in `storage.json` under
 `local:activityLog`.
 
