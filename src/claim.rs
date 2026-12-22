@@ -863,7 +863,7 @@ impl Host {
     fn close_tab(&mut self, id: u64) {
         // First, while the claim tab is still there to note that it was signed out.
         if self.renewal.as_ref().is_some_and(|renewal| [renewal.window, renewal.kept.tab].contains(&id)) {
-            self.end_renewal(None);
+            self.end_renewal(false);
         }
         let Some(tab) = self.tabs.remove(&id) else {
             return;
@@ -948,6 +948,10 @@ impl Host {
         match self.open_window(url.as_str(), "FGCD", false, &scripts, None) {
             Ok(window) => {
                 self.tabs.get_mut(&window).expect("the tab is open").is_renewal = true;
+                // Signed out, it would invite the user to sign in there, in a page that is about to be loaded again.
+                if let Some(tab) = self.tabs.get(&kept.tab).filter(|tab| tab.is_shown) {
+                    let _ = tab.window.hide();
+                }
                 self.renewal = Some(Renewal { window, since: Instant::now(), kept });
             }
             Err(_) => {
@@ -957,16 +961,14 @@ impl Host {
         }
     }
 
-    /// `signed_in`: the tab whose page showed the user signed in, the claim tab when the user did it there by hand.
-    fn end_renewal(&mut self, signed_in: Option<u64>) {
+    fn end_renewal(&mut self, renewed: bool) {
         // Taken before the window closes, which `close_tab` would take for a failure.
         let Some(Renewal { window, kept, .. }) = self.renewal.take() else {
             return;
         };
-        // The log is to tell how often Epic does it alone.
-        self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: signed_in == Some(window) });
+        self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed });
         self.close_tab(window);
-        if signed_in.is_some() {
+        if renewed {
             self.reload_claim(kept.tab);
         } else {
             self.pass_on(kept);
@@ -984,11 +986,14 @@ impl Host {
         tab.has_page = false;
         tab.asked_at = None;
         let _ = tab.window.navigate(tab.opened_url.clone());
+        if tab.is_shown {
+            let _ = tab.window.show();
+        }
     }
 
     fn expire_renewal(&mut self) {
         if self.renewal.as_ref().is_some_and(|renewal| renewal.since.elapsed() >= RENEWAL_TIMEOUT) {
-            self.end_renewal(None);
+            self.end_renewal(false);
         }
         let is_late = |tab: &Tab| tab.reload.as_ref().is_some_and(|reload| reload.since.elapsed() >= CALL_TIMEOUT);
         let late: Vec<u64> = self.tabs.iter().filter(|(_, tab)| is_late(tab)).map(|(id, _)| *id).collect();
@@ -1284,18 +1289,16 @@ impl Host {
             return self.refuse(id, &entry, "entry from a page of another site");
         };
         let answer = |value: Value| json!({ "page": entry.page, "id": entry.id, "value": value });
-        let sign_in = reported_sign_in(&host, &entry);
-        let is_in_renewal = self.renewal.as_ref().is_some_and(|renewal| [renewal.window, renewal.kept.tab].contains(&id));
-        if is_in_renewal && sign_in == Some(true) {
-            if let Err(error) = self.store_for_page(&entry.key, entry.value) {
-                let _ = writeln!(std::io::stderr(), "fgcd: could not save {EPIC_LOGIN_KEY}: {error}");
-            }
-            return self.end_renewal(Some(id));
-        }
         if tab.is_renewal {
-            return match sign_in {
+            return match reported_sign_in(&host, &entry) {
+                Some(true) => {
+                    if let Err(error) = self.store_for_page(&entry.key, entry.value) {
+                        let _ = writeln!(std::io::stderr(), "fgcd: could not save {EPIC_LOGIN_KEY}: {error}");
+                    }
+                    self.end_renewal(true);
+                }
                 // The page may still move on.
-                Some(_) => self.answer_entry(id, answer(Value::Null)),
+                Some(false) => self.answer_entry(id, answer(Value::Null)),
                 None => self.refuse(id, &entry, "entry from the sign-in page that is not its sign-in state"),
             };
         }
@@ -1448,7 +1451,7 @@ impl Host {
     }
 }
 
-/// Whether Epic shows the user as signed in, if the entry says that: all a page in the renewal's window may say.
+/// What a page in the renewal's window may say: whether Epic shows the user as signed in.
 fn reported_sign_in(host: &str, entry: &Entry) -> Option<bool> {
     let is_report = entry.kind == "storageSet" && entry.key == EPIC_LOGIN_KEY && pages::may_write(host, &entry.key, &entry.value);
     entry.value.as_bool().filter(|_| is_report)

@@ -11,15 +11,15 @@ It all happens in the claim run's host, `src/claim.rs`. Upstream sees one claim 
 1. A claim tab's script finds the store signed out and sends `epicClaimSignedOut`, then waits for the answer before it asks
    to close its tab. The first time in a run, the host keeps that message back: no answer, not passed on, not followed.
 2. The host opens Epic's sign-in address (`signin::sign_in_url`) in a hidden window, in every kind of run. Only Epic's content
-   scripts run in it, popups are refused, and it is no tab to upstream.
+   scripts run in it, popups are refused, and it is no tab to upstream. A claim window that is shown is hidden meanwhile: its
+   signed-out page would invite the user to sign in there, and the renewal's end would cut that off.
 3. **Renewed** means: that very window reports `local:epicLoggedIn` as `true`, which upstream's script does on the store page
    that Epic's sign-in page leads back to. `false` is ignored, since the page may still move on. The host then closes the
    window, loads the claim tab's `opened_url` in the claim tab again, and sends that page `claimGames` once it has
-   loaded and its script listens, as upstream does with a new tab. The user may also sign in by hand in the claim's own
-   window meanwhile: once that tab reports `true`, the same happens at once, but the log says "not renewed".
+   loaded and its script listens, as upstream does with a new tab. A claim window that was hidden is shown again.
 4. **Not renewed** means: 60 s have passed, or either window is gone. The host closes the hidden window and passes the kept
-   message on, as it would have at once before. Upstream then records "signed out", forgets the attempt and stops, and the tray
-   asks the user to sign in.
+   message on, as it would have at once before. The claim window stays hidden, and upstream closes its tab at once. Upstream
+   then records "signed out", forgets the attempt and stops, and the tray asks the user to sign in.
 5. Once per run. A second `epicClaimSignedOut`, also after a renewal that seemed to work, is passed on at once.
 
 Scheduled runs open no Epic page while the store is recorded as signed out, so a renewal that failed is not repeated every
@@ -33,8 +33,8 @@ few hours: the user is asked, once, as now.
 - **The hidden window's page** may only set `local:epicLoggedIn`. Its messages are refused.
 - **The tray** shows "Signed out, choose Sign in" and its "!" for that while nothing runs, and during a run only once the badge
   is "!", which upstream sets when a claim tells a problem. Before that the run may be about to renew the sign-in.
-- **The log** gets `renewal_started` and `renewal_ended` with whether Epic signed the user in by itself, and no address: a
-  sign-in address carries tokens. They answer question 1 in todo.md over time.
+- **The log** gets `renewal_started` and `renewal_ended` with whether it worked, and no address: a sign-in address carries tokens.
+  They answer question 1 in todo.md over time.
 
 ## Left out
 
