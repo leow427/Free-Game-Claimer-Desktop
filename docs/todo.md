@@ -18,6 +18,8 @@ Nothing below matters much until these hold.
   check waited out.
 - [ ] **Decide about Claim now with several Epic games.** It still starts them a minute or so apart, so all but the first
   will probably meet a captcha (**owner**).
+- [ ] **First signed-in Steam claim** (**owner** signs in). Everything up to the sign-in works, see "Steam" in plan.md. Then
+  check a day later that Steam still knows the user.
 - [ ] **Does Epic's sign-in last?** It was lost once after about a day. FGCD does not lose cookies as it ends (measured), so
   probably "Remember me" was not ticked. Tick it (**owner**), watch it for a week, and through a restart of the Mac.
 
@@ -27,9 +29,9 @@ Nothing below matters much until these hold.
   (**owner**). Then check Start at login, the Dock icon and opening it again from the Dock.
 - [ ] **Try the main window signed in:** a claim started from it, Open FGCD in the tray, links opening in the browser.
 - [ ] **See the notifications by hand:** a captcha, a missed giveaway, and that none come while nobody is there.
-- [ ] **The other stores, one at a time:** Steam, then GOG, IndieGala and Prime Gaming with its codes. Each needs a
+- [ ] **The other stores, one at a time:** GOG, IndieGala and Prime Gaming with its codes. Each needs a
   sign-in (**owner**) and a real claim. None has been tried signed in.
-- [ ] **Recovery:** a page that fails to load, one that hangs and one that crashes.
+- [ ] **Recovery:** a page that crashes. One that hangs or never loads is given up, named and logged (tried Dec 22 2026).
 
 ## 3. Before anyone else can use it
 

@@ -365,6 +365,32 @@ run started by the real tray with the window open.
 - Donate leads to GitHub Sponsors, which is not set up for the account yet, and problem reports need the repository
   to be public. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
 
+## Steam, tested signed out (Dec 22 2026)
+
+**What works.** Steam's list loads in manual and scheduled runs. On a real 100%-off page (a DLC, World of Warships) the
+hidden claim page opened, upstream's script answered, its function ran in the page through `scripting.executeScript`,
+and the free-license request reached Steam, which asked for a sign-in.
+
+**Pages that never finish loading, any store.** In a hidden window a Steam page with videos may never send WebKit's
+load-finished event (5 of 8 game pages looked at have videos). Upstream gave such a claim up after 60 s without a word, and
+the game waited a day. A page now also counts as loaded 45 s after it started, once upstream's script in it listens. Not
+sooner: upstream gives Epic's page 15 s to show its button once it is told to claim, and with 20 s a slow Epic page, tried
+with local stand-ins, lost a claim that works otherwise. Tried live: Train Simulator Classic reaches upstream's verdict.
+
+**No silent loss.** A claim whose page never took upstream's message is named in the run's summary and logged as
+`page_not_reached`, except for a game that links only to a store's front page. A claim that ends without a report while its
+store is signed out says "signed out". In both cases Steam's games are tried again in the next run, not a day later.
+
+**Open: does Steam's sign-in survive between runs?** Public sources: Steam's web token lasts about a day, and Steam's own
+pages renew it through login.steampowered.com from a longer-lived cookie. FGCD asks for the list and the owned games from
+`/robots.txt`, which may not renew it. If a signed-in run a day later finds Steam signed out, start that page at
+`https://login.steampowered.com/jwt/refresh?redir=https%3A%2F%2Fstore.steampowered.com%2Frobots.txt`; tried signed out only,
+where it ends on `/robots.txt`.
+
+**Limits of upstream.** It lists games, not DLC. Its "claimed" for Steam means that Steam answered OK, not that the license
+was seen. `local:epicCheck: false` does not stop the request for Epic's list. Not tested: the sign-in, the age check, a
+signed-in claim.
+
 ## Do sign-ins last? (measured Dec 22 2026)
 
 **Cookies survive the way FGCD ends** (macOS 27, Tauri 2.13.1, unbundled, a local server). 712 runs ended as a claim run
