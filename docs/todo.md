@@ -35,7 +35,7 @@ Nothing below matters much until these hold.
 
 - [ ] **Sign and notarize the app** with an Apple Developer account (**owner**). Without it macOS warns people, and
   notifications appear under Script Editor's name.
-- [ ] **A real icon** in place of the placeholder in `icons/`.
+- [ ] **See the new icon in the Dock and Finder**, and decide whether the menu bar shows a mark instead of "FGCD" (**owner**).
 - [ ] **Try a first start as a new user:** is upstream's welcome card enough to pick stores and sign in?
 - [ ] **Sign in with Google:** find out whether it works in the webview, and tell the user what to do if it does not.
 - [ ] **A way to update** an installed FGCD, and a first release.
