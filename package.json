@@ -4,7 +4,8 @@
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
-    "bundle": "node scripts/bundle.mjs"
+    "bundle": "node scripts/bundle.mjs",
+    "update-upstream": "node scripts/update-upstream.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",

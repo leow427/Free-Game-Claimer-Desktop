@@ -1,5 +1,5 @@
 // `browser.i18n`, for the content scripts, the background and the main window.
-// shortcut: English only, since every store page would carry all 17 catalogs; let Rust pass the user's catalog in
+// shortcut: English only, since every store page would carry every catalog; let Rust pass the user's catalog in
 // when FGCD itself is translated.
 import catalog from "@/public/_locales/en/messages.json";
 

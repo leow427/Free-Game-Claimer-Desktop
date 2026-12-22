@@ -63,6 +63,27 @@ left for you and missed giveaways. Addresses are logged without their query stri
 that identifies an account is kept. Upstream's own activity log is in `storage.json` under
 `local:activityLog`.
 
+## Taking a new upstream version
+
+Stores change often and upstream follows within days, so an old pin stops claiming. With everything committed:
+
+```bash
+npm ci
+npm run update-upstream               # to upstream's main; or: -- <tag, commit or branch>
+```
+
+It lists the new commits and the changed files by store, moves `upstream/` there and runs the bundle, the tests
+and clippy. Then, by hand:
+
+1. Read the diff of the groups it names. The checks find a renamed message, setting, field or browser call that FGCD
+   relies on, and a new one it would refuse. They do not find a change of meaning: when the background notes an
+   attempt and opens or closes a tab, how long it waits for a captcha, or when it tries a game again.
+2. If a store's code or the background changed, do a dry run with a test copy (below).
+3. Commit the pin alone: `git add upstream && git commit`.
+
+When a step fails the new version stays checked out, so that FGCD's side can be fixed against it. This goes back to
+the old one: `git submodule update upstream && npm run bundle`. Never edit `upstream/` or run `npm install` in it.
+
 ## Trying a build without touching your session
 
 An unbundled binary's WebKit session is kept under its process name, so a copy under another

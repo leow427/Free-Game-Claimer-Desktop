@@ -87,6 +87,18 @@ function checkScripts(where, listed, expected) {
     if (has !== needs) throw new Error(`${where} runs the content scripts ${has}; upstream has ${needs}`);
 }
 
+// A call to a part of the extension API that a stand-in lacks would fail only while the page runs.
+async function checkBrowserCalls(file, standIn) {
+    const [source, ...parts] = await Promise.all(
+        [path.join(dist, file), path.join(root, standIn), path.join(root, "page/i18n.ts")].map((name) => readFile(name, "utf8")),
+    );
+    const has = parts.join();
+    const calls = new Set(Array.from(source.matchAll(/\bbrowser\.(\w+)\??\.(\w+)/g), ([, area, member]) => `${area}.${member}`));
+    if (calls.size === 0) throw new Error(`found no browser calls in dist/${file}`);
+    const missing = [...calls].filter((name) => !name.split(".").every((part) => new RegExp(`\\b${part}\\b`).test(has)));
+    if (missing.length > 0) throw new Error(`${standIn} has no ${missing.join(", ")}, which upstream now uses`);
+}
+
 // Upstream's values the Rust side needs, read from upstream's own modules so they follow it.
 async function writeUpstreamValues(frameInputs) {
     const built = await esbuild.build({
@@ -95,6 +107,8 @@ async function writeUpstreamValues(frameInputs) {
         stdin: {
             contents: `
                 export { contentScripts } from "./page/content-scripts.ts";
+                export { withWindowTexts } from "./page/window-texts.ts";
+                export { default as catalog } from "@/public/_locales/en/messages.json";
                 export { HEALTH_PROBLEMS, HEALTH_DETAIL_KEYS, healthKey } from "@/entrypoints/utils/health.ts";
                 export { Platforms } from "@/entrypoints/enums/platforms.ts";
                 export { ClaimFrequency } from "@/entrypoints/enums/claimFrequency.ts";
@@ -111,6 +125,13 @@ async function writeUpstreamValues(frameInputs) {
         write: false,
     });
     const module = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
+    // Throws here, not in the window, when upstream dropped a text FGCD replaces.
+    try {
+        module.withWindowTexts(module.catalog);
+    } catch (error) {
+        // Its own stack prints the whole module, which is a data: address.
+        throw new Error(error.message);
+    }
     const { Platforms, contentScripts, ACCESS_GROUP_ORIGINS, togglesEnabledWith } = module;
     const entrypoints = path.join(upstream, "entrypoints");
     checkScripts("page/content-scripts.ts", Object.keys(contentScripts), scriptIds(await readdir(entrypoints)));
@@ -175,6 +196,8 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
 await bundle("background.ts", "background.js", BACKGROUND_STAND_INS);
 await bundle("content.ts", "content.js", CONTENT_STAND_INS);
+await checkBrowserCalls("background.js", "page/background-browser.ts");
+await checkBrowserCalls("content.js", "page/browser.ts");
 await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);

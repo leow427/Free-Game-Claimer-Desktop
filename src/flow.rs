@@ -206,6 +206,12 @@ mod tests {
             ("browser_start", 48),
             ("", 48),
         ];
+        let frequencies = include_str!("../upstream/wxt-dev-wxt/entrypoints/enums/claimFrequency.ts");
+        let mut upstreams: Vec<&str> = frequencies.split(" = \"").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+        let mut known: Vec<&str> = rooms.iter().map(|(frequency, _)| *frequency).filter(|frequency| !frequency.is_empty()).collect();
+        upstreams.sort();
+        known.sort();
+        assert_eq!(upstreams, known, "upstream's claim frequencies; the tray also reads browser_start");
         for (frequency, hours) in rooms {
             let is_held_until = |ends_at| is_held(Some(NOW), ends_at, frequency, NOW);
             let room = NOW + hours * HOUR_MS;

@@ -296,6 +296,22 @@ mod tests {
         (actions, unnamed)
     }
 
+    /// The storage keys a script reads or writes by a literal name or by a constant of upstream's, which the bundle has.
+    /// shortcut: a key utils/ uses for a script, or one that is computed, is not found; read those in an update's diff.
+    fn stored_keys(source: &str, bundle: &str) -> Vec<String> {
+        let quoted = |text: &str| text.split(['"', '\'']).nth(1).map(str::to_string);
+        let calls = source.split("etStorageItem").skip(1).filter(|rest| rest.starts_with(['(', '<']));
+        calls
+            .filter_map(|rest| {
+                let argument = rest.split_once('(')?.1.split([',', ')']).next()?;
+                match argument.starts_with(['"', '\'']) {
+                    true => quoted(argument),
+                    false => quoted(bundle.split_once(&format!("var {argument} = "))?.1),
+                }
+            })
+            .collect()
+    }
+
     /// Plan hurdle 5: an upstream update that sends a message the lists above do not know fails here, not in a claim.
     #[test]
     fn every_message_upstreams_pages_send_is_on_a_list() {
@@ -304,13 +320,20 @@ mod tests {
         let read = |path: std::path::PathBuf| std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let mut unnamed = Vec::new();
         for script in &UPSTREAM.scripts {
-            let (actions, n) = sent_actions(&read(entrypoints.join(format!("{}.content.ts", script.id))));
+            let source = read(entrypoints.join(format!("{}.content.ts", script.id)));
+            let (actions, n) = sent_actions(&source);
+            let keys = stored_keys(&source, include_str!("../dist/content.js"));
             if n > 0 {
                 unnamed.push(script.id.clone());
             }
             // The wheel's names come only from sendToBackground's callers; none found means the helper was renamed.
             assert!(script.id != "indiegalaWheel" || !actions.is_empty(), "indiegalaWheel's sendToBackground was not found");
             for host in script.matches.iter().filter_map(|pattern| pattern.split('/').nth(2)) {
+                // Refused, it would read as unset.
+                for key in keys.iter().map(|key| format!("local:{key}")) {
+                    let may_write = [json!(true), json!(1), json!([]), json!({})].iter().any(|value| may_write(host, &key, value));
+                    assert!(may_read(host, &key) || may_write, "{} uses {key} on {host}", script.id);
+                }
                 for action in &actions {
                     assert!(GENERIC.contains(&action.as_str()) || actions_on(host).contains(&action.as_str()), "{} sends {action} on {host}", script.id);
                 }

@@ -50,6 +50,7 @@ npm ci && npm run bundle   # builds dist/ from upstream/ and page/; cargo needs 
 cargo build
 cargo test
 cargo clippy --all-targets
+npm run update-upstream    # moves upstream/ to its newest version and checks it; see docs/claiming.md
 npx tauri build            # the macOS .app and .dmg; see docs/claiming.md for a test bundle
 ```
 

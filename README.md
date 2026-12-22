@@ -16,7 +16,7 @@ FGCD plays the browser around it. If FGCD is useful to you,
 [sponsor the original author](https://github.com/sponsors/spin311).
 
 The extension's source is in `upstream/` as a git submodule, pinned to the version FGCD was last
-checked against.
+checked against. [docs/claiming.md](docs/claiming.md#taking-a-new-upstream-version) says how to take a new one.
 
 ## Use
 

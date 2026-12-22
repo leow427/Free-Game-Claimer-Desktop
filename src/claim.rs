@@ -1459,4 +1459,47 @@ mod tests {
         assert_eq!(checkout_steps(note), ["Get 0s", "captcha 4s", "Device not supported 6s", "captured, not ordered 7s"]);
         assert!(checkout_steps("captcha soon; captured, not ordered 7s").is_empty());
     }
+
+    /// Names the bundle does not check: upstream's code runs on without them, and only claims stop or go unseen.
+    #[test]
+    fn upstream_still_uses_the_names_fgcd_relies_on() {
+        let sources = std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap();
+        let mut keys: Vec<String> = Vec::new();
+        for file in sources {
+            let source = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            let code = source.split("#[cfg(test)]\nmod tests").next().unwrap();
+            keys.extend(code.split("\"local:").skip(1).filter_map(|rest| rest.split('"').next()).map(String::from));
+        }
+        keys.retain(|key| !key.is_empty() && !key.contains('{'));
+        assert!(keys.iter().any(|key| key == "epicClaimAttempts"), "the search for keys works");
+        keys.extend(UPSTREAM.stores.iter().map(|store| store.toggles[0].clone()));
+        for key in keys {
+            assert!(BACKGROUND_BUNDLE.contains(&format!("\"{key}\"")), "storage key {key}");
+        }
+        for code in [
+            // The messages FGCD sends upstream's background, and the one it takes a claim's start from.
+            r#"request.action === "claim")"#,
+            r#"request.action === "retryEpicClaim")"#,
+            r#"request.action === "claimListedGame")"#,
+            r#""claimGames")"#,
+            // The fields read from the pages' messages and from the listed games.
+            "request.data?.freeGames",
+            "request.data?.problem",
+            "request.data?.detailKey",
+            "game.title",
+            "game.link",
+            "game.endDate",
+            // page/background.ts ends the run, between two claims too, when this is not true.
+            "isRunInProgress: false",
+        ] {
+            assert!(BACKGROUND_BUNDLE.contains(code), "{code}");
+        }
+        for problem in ["captcha", "action"] {
+            assert!(UPSTREAM.health_problems.iter().any(|known| known == problem), "{problem}");
+        }
+        // Without upstream's capture mode a dry run would place the order.
+        let guard = |bundle: &'static str| bundle.split(DRY_RUN_STOP).next().and_then(|before| before.rsplit("if (").next()).unwrap();
+        assert!(guard(include_str!("../dist/content-capture.js")).starts_with("true)"));
+        assert!(guard(include_str!("../dist/content.js")).starts_with("false)"));
+    }
 }
