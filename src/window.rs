@@ -89,7 +89,7 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
             let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("FGCD's own address is valid");
-            let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(address))
+            let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(address))
                 .title(TITLE)
                 .inner_size(360.0, 600.0)
                 .min_inner_size(360.0, 320.0)
@@ -102,8 +102,11 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
                     if payload.event() == PageLoadEvent::Finished {
                         let _ = loads.send(WindowEvent::Loaded);
                     }
-                })
-                .build()?;
+                });
+            // It has no profiles, and two processes on the stores' cookie file could lose a sign-in.
+            #[cfg(target_os = "linux")]
+            let builder = builder.data_directory(app.path().app_local_data_dir()?.join("window"));
+            let window = builder.build()?;
             listen_to_tray(window.clone(), events);
             let main = MainWindow { window, storage, state: State::default(), is_loaded: false };
             std::thread::spawn(move || main.run(&received));

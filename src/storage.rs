@@ -60,7 +60,8 @@ impl Storage {
 
     /// Reads the file again if another process wrote it, and gives what changed since the last call.
     pub fn refresh(&mut self) -> io::Result<Vec<Change>> {
-        if self.path.as_deref().is_some_and(|path| modified(path) != self.modified) {
+        // Elsewhere two writes can share one time, since the clock files get there moves in steps of milliseconds.
+        if cfg!(not(target_os = "macos")) || self.path.as_deref().is_some_and(|path| modified(path) != self.modified) {
             self.read()?;
         }
         Ok(std::mem::take(&mut self.unseen))
@@ -180,6 +181,19 @@ mod tests {
         assert_eq!(run.refresh().unwrap(), [change("local:active", json!(false), Value::Null)]);
         let stored = Storage::open(path.clone()).unwrap();
         assert_eq!((stored.get("local:counter"), stored.get("local:active")), (&json!(2), &Value::Null));
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_write_waits_for_another_processs_lock() {
+        let path = scratch_path("lock");
+        let held = lock(&path).unwrap();
+        let mut storage = Storage::open(path.clone()).unwrap();
+        let writer = std::thread::spawn(move || storage.set("local:counter", json!(1)).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!writer.is_finished() && !path.exists());
+        drop(held);
+        assert_eq!(writer.join().unwrap(), Some(Value::Null));
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

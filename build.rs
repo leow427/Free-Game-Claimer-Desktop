@@ -40,8 +40,10 @@ fn main() {
             stop(&format!("dist/ is older than {}", newer.display()));
         }
     }
-    #[cfg(target_os = "macos")]
-    println!("cargo:rustc-link-lib=framework=CoreGraphics");
+    // The target's, unlike cfg! here, which is the building machine's.
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos") {
+        println!("cargo:rustc-link-lib=framework=CoreGraphics");
+    }
     tauri_build::build()
 }
 
