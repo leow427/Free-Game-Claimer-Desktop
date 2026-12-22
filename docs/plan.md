@@ -194,7 +194,7 @@ app only watched.
 
 ## Where it stands
 
-Dec 21 2026. The host is complete and has claimed one Epic game signed in (see "First signed-in dry run").
+Dec 22 2026. The host is complete and has claimed five Epic games signed in (see "First signed-in dry run").
 
 **How it works.** `fgcd claim` runs upstream's `background.ts` in a hidden page of FGCD's own
 (`page/background*.ts`, `page/host.ts`), served over the `fgcd:` scheme to that window only. `src/claim.rs`
@@ -237,7 +237,7 @@ fails when upstream has a content script FGCD does not list.
 
 **Not verified**
 
-- Signed in: a captcha in a real order, a scheduled run, Steam, GOG, IndieGala and
+- Signed in: a scheduled run, Steam, GOG, IndieGala and
   Prime Gaming claims, code redeeming, the Microsoft frame and `scripting.executeScript`.
 - The tray's menu items by hand, notifications and the "user is present" check.
 - The Windows and Linux paths have not been compiled.
@@ -263,6 +263,13 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
   checkouts out may not be enough to avoid them.
 - **First real claim by the script (`fgcd claim <address>`, the same game):** claimed 11 s after its checkout
   started, no captcha. Epic's page then read as owned in a dry run with an empty `FGCD_DATA_DIR`.
+- **First run of several real claims (`fgcd claim`, Dec 22 2026):** all four remaining games claimed, and all five
+  then read as owned. Demonic Mahjong, the first, met no captcha and took 11 s. Courier of the Dead, Wondering
+  Heart and Bunnyhop each met one 1 to 3 s after "Get". In both runs of several games only the first met none.
+- **Those three captchas went away 122 to 123 s after "Get"**, and the claim then finished. The four unseen ones of
+  the first dry run ended at about the same time. So a captcha may go away by itself after about 2 minutes and let
+  the checkout go on; upstream's "captcha passed" step only means it is gone. Not settled: whether the owner solved
+  these three. If nobody did, a scheduled run, which closes the page at once, gives up on games it could claim.
 
 ## Decided later (Dec 20 2026)
 
