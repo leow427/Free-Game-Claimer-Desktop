@@ -365,6 +365,40 @@ run started by the real tray with the window open.
 - Donate leads to GitHub Sponsors, which is not set up for the account yet, and problem reports need the repository
   to be public. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
 
+## What a hidden window changes (measured Dec 22 2026)
+
+macOS 27, Tauri 2.13.1, a local page with iframes, on a quiet Mac. A window that is never shown, which is what a scheduled
+run has:
+
+- reports `visibilityState` "hidden", gets no animation frames, ends no CSS transition or animation, and fires timers
+  about once a second, in the page and in its iframes. `BackgroundThrottlingPolicy::Disabled` does not change that.
+- may never finish loading when an MP4 `<video>` that preloads or autoplays is in the page before its load event. Two real
+  Steam pages never finished hidden and took under 2 s in a visible window. FGCD now goes on after 45 s (see "Steam").
+- handles messages, clicks, layout and Rust's evaluations as a visible one does.
+
+Windows that are covered, outside every screen, or transparent behind the others behave like the hidden one.
+
+**Whether this stalls Epic's checkout is not known.** Upstream's scripts wait for no animation, but Epic's or the captcha's
+own code may. Upstream's "bring the stalled checkout forward" does nothing in a scheduled run.
+
+**A way out, not built, the owner's decision:** a transparent window behind everything with WebKit's occlusion check
+switched off behaved like a visible one in every test, and shows nothing. It uses a private WebKit call
+(`_setWindowOcclusionDetectionEnabled:`), and the page then reports "visible" while nobody sees it, which is close to the
+rule against working around bot checks. Not tried with a locked or sleeping display. Only worth it if hidden claims stall.
+
+**Reading the log of a scheduled run that claimed nothing** (`attempts.jsonl`; upstream's own steps are in `storage.json`
+under `local:activityLog`):
+
+| The log shows | It means |
+|---|---|
+| no `checkout_started`, the run ends "nothing to claim" a minute or more after it began | the page never counted as loaded (builds before the 45 s rule); rule out `held_for_next_run` and `left_for_user` first |
+| a `report` with the problem `captcha` | a captcha; "captcha passed" later means only that it went away |
+| `checkout_started`, no captcha, the end after about 120 s, `healthEpicCheckoutUnfinished`, "not brought forward" | most likely stalled because it is hidden; a captcha that was not noticed looks the same |
+| the problem `action` with `healthEpicSecurityCheck` | Epic's "Just a moment…" check |
+| `epicClaimSignedOut` | signed out |
+
+"Not brought forward" alone proves nothing: every hidden checkout still open after 30 s gets it.
+
 ## Steam, tested signed out (Dec 22 2026)
 
 **What works.** Steam's list loads in manual and scheduled runs. On a real 100%-off page (a DLC, World of Warships) the

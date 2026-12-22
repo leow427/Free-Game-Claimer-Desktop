@@ -9,6 +9,8 @@ Nothing below matters much until these hold.
 
 - [ ] **One unattended claim.** A scheduled run, signed in, in a hidden window. All five claims so far were in visible
   windows, in runs started by hand. First try: Dec 22 2026, 17:02.
+- [ ] **Does Epic's checkout stall in a hidden window?** Nothing animates there and timers are slow (measured, see plan.md,
+  which also says how to read the log). If it stalls, decide about the transparent window (**owner**).
 - [ ] **Do captchas go away in a hidden window too?** In visible ones, three went away unsolved after about two minutes and
   the claim followed. If hidden ones stay, the captcha plan in plan.md has to change.
 - [ ] **Does spacing Epic checkouts out keep captchas away?** Built Dec 22 2026, not yet seen live. `fgcd log` compares
