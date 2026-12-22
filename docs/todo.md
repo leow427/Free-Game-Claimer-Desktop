@@ -1,0 +1,55 @@
+# To do
+
+Most important first. Decisions and test results stay in [plan.md](plan.md); a finished item is deleted here.
+**Owner** marks what only the owner can do, such as signing in to a store.
+
+## 1. Prove that it claims by itself
+
+Nothing below matters much until these hold.
+
+- [ ] **One unattended claim.** A scheduled run, signed in, in a hidden window. All five claims so far were in visible
+  windows, in runs started by hand. First try: Dec 22 2026, 17:02.
+- [ ] **Do captchas go away in a hidden window too?** In visible ones, three went away unsolved after about two minutes and
+  the claim followed. If hidden ones stay, the captcha plan in plan.md has to change.
+- [ ] **Does spacing Epic checkouts out keep captchas away?** Built Dec 22 2026, not yet seen live. `fgcd log` compares
+  checkouts within 3 hours of another with the rest: 8 of 11 met a captcha against 0 of 1 so far. If spaced ones meet
+  them too, find out whether it is the kind of game: a giveaway or a publisher's sale.
+- [ ] **See the other new rules work once:** a 24-hour giveaway tried again the same day, and Epic's "Just a moment…"
+  check waited out.
+- [ ] **Decide about Claim now with several Epic games.** It still starts them a minute or so apart, so all but the first
+  will probably meet a captcha (**owner**).
+- [ ] **Does Epic's sign-in last?** It was lost once after about a day, for no known reason. Watch it for a week, and
+  through a restart of the Mac.
+
+## 2. Make it the app the owner uses every day
+
+- [ ] **Run the installed app instead of the development build.** It keeps its own sessions, so sign in again there
+  (**owner**). Then check Start at login, the Dock icon and opening it again from the Dock.
+- [ ] **Try the main window signed in:** a claim started from it, Open FGCD in the tray, links opening in the browser.
+- [ ] **See the notifications by hand:** a captcha, a missed giveaway, and that none come while nobody is there.
+- [ ] **The other stores, one at a time:** Steam, then GOG, IndieGala and Prime Gaming with its codes. Each needs a
+  sign-in (**owner**) and a real claim. None has been tried signed in.
+- [ ] **Recovery:** a page that fails to load, one that hangs and one that crashes.
+
+## 3. Before anyone else can use it
+
+- [ ] **Sign and notarize the app** with an Apple Developer account (**owner**). Without it macOS warns people, and
+  notifications appear under Script Editor's name.
+- [ ] **A real icon** in place of the placeholder in `icons/`.
+- [ ] **Try a first start as a new user:** is upstream's welcome card enough to pick stores and sign in?
+- [ ] **Sign in with Google:** find out whether it works in the webview, and tell the user what to do if it does not.
+- [ ] **A way to update** an installed FGCD, and a first release.
+- [ ] **Make the repository public and set up GitHub Sponsors** (**owner**). Problem reports and Donate lead there.
+- [ ] **A routine for taking upstream's updates:** move the pin, bundle, run the tests, do a dry run. Stores change often,
+  so an old pin stops claiming. On Dec 22 2026 the pin is four commits behind, all translations and dependencies.
+
+## 4. Later
+
+- [ ] Windows and Linux: compile them for the first time, then try each on a real machine.
+- [ ] Languages other than English.
+- [ ] The smaller limits marked `shortcut:` in the code.
+
+## Not now
+
+- Speed and memory: the tray uses 23 MB and loads a webview only when it needs one.
+- Solving captchas or disguising the webview: never, see AGENTS.md.
