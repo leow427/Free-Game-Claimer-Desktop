@@ -154,6 +154,9 @@ pub enum Event {
     HeldForNextRun { product: String },
     /// Its claim page closed before upstream's script there was told to claim.
     PageNotReached { store: String, path: String },
+    /// Epic's sign-in page was opened hidden, to sign the user in by itself.
+    RenewalStarted { store: String },
+    RenewalEnded { store: String, renewed: bool },
     GiveawayMissed { title: String },
     ClaimRunEnded { summary: String },
 }
@@ -669,6 +672,8 @@ mod tests {
             start.clone(),
             manual(true, false, Outcome::Abandoned),
             start,
+            log_line(&Event::RenewalStarted { store: EPIC.into() }, 0),
+            log_line(&Event::RenewalEnded { store: EPIC.into(), renewed: true }, 0),
             "not json".into(),
         ]
         .join("\n");

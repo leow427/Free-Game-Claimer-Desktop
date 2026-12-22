@@ -14,7 +14,8 @@ It all happens in the claim run's host, `src/claim.rs`. Upstream sees one claim 
    scripts run in it, popups are refused, and it is no tab to upstream.
 3. **Renewed** means: that very window reports `local:epicLoggedIn` as `true`, which upstream's script does on the store page
    that Epic's sign-in page leads back to. `false` is ignored, since the page may still move on. The host then closes the
-   window, loads the claim tab's `opened_url` in the claim tab again, and sends that page `claimGames` once its script listens.
+   window, loads the claim tab's `opened_url` in the claim tab again, and sends that page `claimGames` once it has
+   loaded and its script listens, as upstream does with a new tab.
 4. **Not renewed** means: 60 s have passed, or either window is gone. The host closes the hidden window and passes the kept
    message on, as it would have at once before. Upstream then records "signed out", forgets the attempt and stops, and the tray
    asks the user to sign in.

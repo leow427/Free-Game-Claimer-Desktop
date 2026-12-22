@@ -21,6 +21,7 @@ use crate::flow::{self, Pending};
 use crate::notify;
 use crate::pages::{self, Entry};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
+use crate::signin;
 use crate::storage::{Storage, write_private};
 use crate::store_window::{self, Handle, PageEvent, SCHEME};
 use crate::upstream::{UPSTREAM, epic_product_key, store_host};
@@ -47,6 +48,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(65);
 /// page shown to the user stays longer.
 const TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const SHOWN_TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Epic's sign-in page signs the user in within seconds when it does so by itself.
+const RENEWAL_TIMEOUT: Duration = Duration::from_secs(60);
 /// More than any honest run: an Epic tab takes at most 15 minutes and there are a few.
 const RUN_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
@@ -55,6 +58,7 @@ const NOBODY_LISTENS: &str = "Receiving end does not exist";
 
 pub const LAST_RUN_KEY: &str = "fgcd:lastRun";
 pub const BADGE_KEY: &str = "fgcd:badge";
+const EPIC_LOGIN_KEY: &str = "local:epicLoggedIn";
 /// When upstream last tried each Epic game, by its link.
 const EPIC_ATTEMPTS_KEY: &str = "local:epicClaimAttempts";
 /// When the last Epic checkout started, whatever started its run.
@@ -267,6 +271,10 @@ struct Tab {
     is_shown: bool,
     /// The host it makes the background's requests to; such a tab is no tab to upstream.
     fetches_for: Option<String>,
+    /// Epic's sign-in page, opened to renew the sign-in; no tab to upstream either.
+    is_renewal: bool,
+    /// Loaded again after a renewal, and its new page is yet to be told to claim.
+    reload: Option<Reload>,
     /// An `exchange` is out since then, with these items.
     asked_at: Option<Instant>,
     /// The number of the last exchange, so a reply that comes after its timeout is not taken for the next one's.
@@ -278,6 +286,35 @@ struct Tab {
     acks: Vec<(String, u64)>,
     seen: HashSet<(String, u64)>,
     claim: Option<Claim>,
+}
+
+impl Tab {
+    fn is_upstreams(&self) -> bool {
+        self.fetches_for.is_none() && !self.is_renewal
+    }
+}
+
+struct Reload {
+    /// The number of the message that tells the page to claim.
+    n: u64,
+    since: Instant,
+}
+
+/// A checked message from a store page to the background.
+struct PageMessage {
+    tab: u64,
+    host: String,
+    message: Value,
+    sender: Value,
+    answer_to: (u64, String, u64),
+}
+
+/// Epic's sign-in page is open in `window` to sign the user in by itself (docs/renew-epic-sign-in.md).
+struct Renewal {
+    window: u64,
+    since: Instant,
+    /// The claim tab's "signed out", kept back until this has failed.
+    kept: PageMessage,
 }
 
 /// A call of the background's that a page has yet to answer.
@@ -303,6 +340,9 @@ struct Host {
     open_calls: HashMap<u64, OpenCall>,
     /// Messages handed to the background: the tab and entry each answer goes to.
     open_messages: HashMap<u64, (u64, String, u64)>,
+    renewal: Option<Renewal>,
+    /// Once per run.
+    is_renewal_tried: bool,
     registered: Vec<Value>,
     fired: Vec<Alarm>,
     /// Upstream's time of the last run it counts, as it was before this one.
@@ -346,6 +386,8 @@ impl Host {
             tabs: HashMap::new(),
             open_calls: HashMap::new(),
             open_messages: HashMap::new(),
+            renewal: None,
+            is_renewal_tried: false,
             registered: Vec::new(),
             fired: Vec::new(),
             last_number: 0,
@@ -384,6 +426,7 @@ impl Host {
             self.announce_changes();
             self.expire_calls();
             self.close_stuck_request_tabs();
+            self.expire_renewal();
             self.exchange_with_pages();
             if !self.is_started && started.elapsed() >= START_TIMEOUT {
                 self.failure = Some("upstream's background did not start".into());
@@ -407,7 +450,7 @@ impl Host {
             return !self.claim_listed(&product);
         }
         let shown = self.tabs.values().any(|tab| tab.is_shown);
-        let has_tabs = self.tabs.values().any(|tab| tab.fetches_for.is_none());
+        let has_tabs = self.tabs.values().any(Tab::is_upstreams);
         let limit = if shown { SHOWN_TAB_LEFT_TIMEOUT } else { TAB_LEFT_TIMEOUT };
         !has_tabs || idle_since.elapsed() >= limit
     }
@@ -765,6 +808,8 @@ impl Host {
             loading_since: Instant::now(),
             is_shown,
             fetches_for,
+            is_renewal: false,
+            reload: None,
             asked_at: None,
             asked: 0,
             exchanged_at: None,
@@ -780,7 +825,7 @@ impl Host {
 
     fn describe_tab(&self, call: &Value) -> Result<Value, String> {
         let id = tab_id(call);
-        let tab = self.tabs.get(&id).filter(|tab| tab.fetches_for.is_none()).ok_or("No tab with that id")?;
+        let tab = self.tabs.get(&id).filter(|tab| tab.is_upstreams()).ok_or("No tab with that id")?;
         Ok(describe(id, tab))
     }
 
@@ -791,7 +836,7 @@ impl Host {
             .tabs
             .iter()
             .filter(|(id, tab)| {
-                tab.fetches_for.is_none()
+                tab.is_upstreams()
                     && url_start.is_none_or(|start| tab.url.as_str().starts_with(start))
                     && query["windowId"].as_u64().is_none_or(|window| window == **id)
                     && query["active"].as_bool().is_none_or(|active| active == tab.is_shown)
@@ -816,6 +861,10 @@ impl Host {
     }
 
     fn close_tab(&mut self, id: u64) {
+        // First, while the claim tab is still there to note that it was signed out.
+        if self.renewal.as_ref().is_some_and(|renewal| [renewal.window, renewal.kept.tab].contains(&id)) {
+            self.end_renewal(false);
+        }
         let Some(tab) = self.tabs.remove(&id) else {
             return;
         };
@@ -885,6 +934,63 @@ impl Host {
             self.save_pending();
         }
         self.results.push((claim.title, result));
+    }
+
+    // Renewing Epic's sign-in
+
+    fn start_renewal(&mut self, kept: PageMessage) {
+        self.is_renewal_tried = true;
+        self.log.record(&Event::RenewalStarted { store: attempts::EPIC.into() });
+        let store = UPSTREAM.stores.iter().find(|store| store.platform == attempts::EPIC).expect("Epic is a store");
+        let url = signin::sign_in_url(store, &self.storage);
+        let scripts: Vec<Value> =
+            UPSTREAM.scripts.iter().filter(|script| script.platform == store.platform).map(|script| script.registration()).collect();
+        match self.open_window(url.as_str(), "FGCD", false, &scripts, None) {
+            Ok(window) => {
+                self.tabs.get_mut(&window).expect("the tab is open").is_renewal = true;
+                self.renewal = Some(Renewal { window, since: Instant::now(), kept });
+            }
+            Err(_) => {
+                self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: false });
+                self.pass_on(kept);
+            }
+        }
+    }
+
+    fn end_renewal(&mut self, renewed: bool) {
+        // Taken before the window closes, which `close_tab` would take for a failure.
+        let Some(Renewal { window, kept, .. }) = self.renewal.take() else {
+            return;
+        };
+        self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed });
+        self.close_tab(window);
+        if renewed {
+            self.reload_claim(kept.tab);
+        } else {
+            self.pass_on(kept);
+        }
+    }
+
+    fn reload_claim(&mut self, id: u64) {
+        // Not told yet, and nothing the page before it reported counts.
+        let claim = self.new_claim(id);
+        let n = self.next_number();
+        let tab = self.tabs.get_mut(&id).expect("a renewal ends with its claim tab");
+        tab.claim = Some(claim);
+        tab.reload = Some(Reload { n, since: Instant::now() });
+        // The old page is asked nothing more, and a reply it still owes is dropped.
+        tab.has_page = false;
+        tab.asked_at = None;
+        let _ = tab.window.navigate(tab.opened_url.clone());
+    }
+
+    fn expire_renewal(&mut self) {
+        if self.renewal.as_ref().is_some_and(|renewal| renewal.since.elapsed() >= RENEWAL_TIMEOUT) {
+            self.end_renewal(false);
+        }
+        let is_late = |tab: &Tab| tab.reload.as_ref().is_some_and(|reload| reload.since.elapsed() >= CALL_TIMEOUT);
+        let late: Vec<u64> = self.tabs.iter().filter(|(_, tab)| is_late(tab)).map(|(id, _)| *id).collect();
+        late.into_iter().for_each(|id| self.close_tab(id));
     }
 
     // Calls a page has to answer
@@ -1061,6 +1167,15 @@ impl Host {
                 Some(host) => tab.is_loaded && store_host(tab.url.as_str()).as_ref() == Some(host),
                 None => true,
             };
+            // As upstream does it: once the page has loaded, and again until a page takes it.
+            if let Some(Reload { n, .. }) = tab.reload
+                && tab.is_listening
+                && is_complete(tab.is_loaded, tab.is_listening, tab.loading_since.elapsed())
+                && !tab.queue.iter().any(|item| item["n"] == n)
+            {
+                let message = json!({ "target": "content", "action": "claimGames" });
+                tab.queue.push(json!({ "kind": "message", "n": n, "message": message }));
+            }
             if is_ready {
                 tab.sent = std::mem::take(&mut tab.queue);
             }
@@ -1167,12 +1282,30 @@ impl Host {
             return self.refuse(id, &entry, "entry from a page of another site");
         };
         let answer = |value: Value| json!({ "page": entry.page, "id": entry.id, "value": value });
+        if tab.is_renewal {
+            return match reported_sign_in(&host, &entry) {
+                Some(true) => {
+                    if let Err(error) = self.store_for_page(&entry.key, entry.value) {
+                        let _ = writeln!(std::io::stderr(), "fgcd: could not save {EPIC_LOGIN_KEY}: {error}");
+                    }
+                    self.end_renewal(true);
+                }
+                // The page may still move on.
+                Some(false) => self.answer_entry(id, answer(Value::Null)),
+                None => self.refuse(id, &entry, "entry from the sign-in page that is not its sign-in state"),
+            };
+        }
         match entry.kind.as_str() {
             "message" => match pages::check_message(&host, &entry.message) {
                 Ok(message) => {
                     let sender = json!({ "url": entry.url, "tab": describe(id, tab) });
-                    self.send_to_background(&message, &sender, Some((id, entry.page.clone(), entry.id)));
-                    self.follow_claim(id, &host, &message);
+                    let may_renew = message["action"] == "epicClaimSignedOut" && tab.claim.is_some() && !self.is_renewal_tried;
+                    let message = PageMessage { tab: id, host, message, sender, answer_to: (id, entry.page, entry.id) };
+                    if may_renew {
+                        self.start_renewal(message);
+                    } else {
+                        self.pass_on(message);
+                    }
                 }
                 Err(reason) => self.refuse(id, &entry, reason),
             },
@@ -1191,6 +1324,11 @@ impl Host {
         }
     }
 
+    fn pass_on(&mut self, PageMessage { tab, host, message, sender, answer_to }: PageMessage) {
+        self.send_to_background(&message, &sender, Some(answer_to));
+        self.follow_claim(tab, &host, &message);
+    }
+
     /// Logged, and answered with nothing so upstream's script does not wait for good.
     fn refuse(&mut self, id: u64, entry: &Entry, reason: &str) {
         self.log.record(&Event::Rejected { reason: reason.into() });
@@ -1200,7 +1338,11 @@ impl Host {
     // The attempt log and the captcha flow, read from what the content scripts report
 
     fn note_claim_sent(&mut self, id: u64) {
-        let Some(claim) = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut()) else {
+        let Some(tab) = self.tabs.get_mut(&id) else {
+            return;
+        };
+        tab.reload = None;
+        let Some(claim) = tab.claim.as_mut() else {
             return;
         };
         claim.is_told = true;
@@ -1300,6 +1442,12 @@ impl Host {
             _ => {}
         }
     }
+}
+
+/// What a page in the renewal's window may say: whether Epic shows the user as signed in.
+fn reported_sign_in(host: &str, entry: &Entry) -> Option<bool> {
+    let is_report = entry.kind == "storageSet" && entry.key == EPIC_LOGIN_KEY && pages::may_write(host, &entry.key, &entry.value);
+    entry.value.as_bool().filter(|_| is_report)
 }
 
 /// The listed game a claim tab was opened for, by its address without the query. None for a page several games share,
@@ -1502,6 +1650,21 @@ mod tests {
         assert_eq!(without_attempts(&attempts, is_b), left);
         assert_eq!(without_attempts(&attempts, |_| true), json!({}));
         assert_eq!(without_attempts(&Value::Null, is_b), Value::Null);
+    }
+
+    #[test]
+    fn the_sign_in_page_may_only_report_the_sign_in() {
+        let report = |host: &str, kind: &str, key: &str, value: Value| {
+            let entry = json!({ "page": "a", "id": 1, "url": "", "kind": kind, "key": key, "value": value });
+            reported_sign_in(host, &serde_json::from_value(entry).unwrap())
+        };
+        let epic = "store.epicgames.com";
+        assert_eq!(report(epic, "storageSet", EPIC_LOGIN_KEY, json!(true)), Some(true));
+        assert_eq!(report(epic, "storageSet", EPIC_LOGIN_KEY, json!(false)), Some(false));
+        assert_eq!(report(epic, "storageSet", EPIC_LOGIN_KEY, json!("true")), None);
+        assert_eq!(report(epic, "storageSet", "local:counter", json!(1)), None);
+        assert_eq!(report(epic, "message", EPIC_LOGIN_KEY, json!(true)), None);
+        assert_eq!(report("www.gog.com", "storageSet", EPIC_LOGIN_KEY, json!(true)), None);
     }
 
     #[test]
