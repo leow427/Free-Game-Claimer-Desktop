@@ -23,6 +23,8 @@ const TEXTS: Record<string, string> = {
     scheduleHourTooltip: "The day's check waits for this hour; if FGCD isn't running then, it runs when FGCD next starts that day.",
     sponsorCardButton: "Donate",
     sponsorPillTooltip: "Support FGCD's development",
+    // Also shown during the look-up right after the install, which claims nothing.
+    welcomeFirstClaimRunning: "FGCD is checking the stores…",
     welcomeText:
         "It claims free games with your own store accounts. Epic and Steam are already on; tick the box of any other store you use. Then choose Log in next to each one and sign in once, in the window that opens. FGCD never sees your password, and it keeps running in the menu bar after you close this window.",
 };

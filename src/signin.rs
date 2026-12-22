@@ -13,7 +13,6 @@ use crate::claim::BADGE_KEY;
 use crate::pages;
 use crate::storage::Storage;
 use crate::store_window::{self, Handle, PageEvent};
-use crate::tray::is_switched_on;
 use crate::upstream::{Store, UPSTREAM, store_host};
 
 const WINDOW: &str = "signin";
@@ -103,16 +102,19 @@ fn turn_on(store: &Store, storage: &mut Storage) {
     }
 }
 
-/// Only a run sets upstream's "!" again, so it would stay in the tray after the sign-in it asked for. It stays while
-/// another store is signed out; the next run brings it back if something else is wrong.
-fn clear_badge(store: &Store, storage: &mut Storage) {
-    let login = |store: &Store| storage.get(&format!("local:{}", store.login_key)).as_bool();
-    let is_other_out = UPSTREAM.stores.iter().any(|other| login(other) == Some(false) && is_switched_on(other, storage));
-    if login(store) == Some(true)
-        && !is_other_out
-        && let Err(error) = storage.set(BADGE_KEY, Value::Null)
-    {
-        eprintln!("fgcd: could not clear the badge: {error}");
+/// Only a run records these again, so they would stay in the tray after the sign-in they asked for: upstream's "!",
+/// and "signed out" for Prime Gaming, whose page does not say who is signed in unless a run asks it.
+fn forget_problem(store: &Store, storage: &mut Storage) {
+    let login_key = format!("local:{}", store.login_key);
+    let forgotten: &[&str] = match storage.get(&login_key) {
+        _ if store.id == "prime" => &[&login_key, BADGE_KEY],
+        Value::Bool(true) => &[BADGE_KEY],
+        _ => &[],
+    };
+    for key in forgotten {
+        if let Err(error) = storage.set(key, Value::Null) {
+            eprintln!("fgcd: could not clear {key}: {error}");
+        }
     }
 }
 
@@ -172,7 +174,7 @@ impl Signin {
                 Ok(SigninEvent::Closed) | Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        clear_badge(self.store, &mut self.storage);
+        forget_problem(self.store, &mut self.storage);
         self.tracker.close().iter().for_each(|event| self.log.record(event));
         self.log.record(&Event::WindowClosed);
     }
@@ -228,20 +230,20 @@ mod tests {
     }
 
     #[test]
-    fn the_badge_goes_once_the_store_is_signed_in() {
+    fn the_badge_goes_unless_the_store_is_still_signed_out() {
         let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
         storage.keep_nothing();
         storage.set(BADGE_KEY, json!("!")).unwrap();
         storage.set("local:epicLoggedIn", json!(true)).unwrap();
-        storage.set("local:gogLoggedIn", json!(false)).unwrap();
-        clear_badge(store("gog"), &mut storage);
-        assert_eq!(storage.get(BADGE_KEY), "!");
         storage.set("local:steamLoggedIn", json!(false)).unwrap();
-        clear_badge(store("epic"), &mut storage);
-        assert_eq!(storage.get(BADGE_KEY), "!", "Steam is on and signed out");
-        storage.set("local:steamLoggedIn", json!(true)).unwrap();
-        clear_badge(store("epic"), &mut storage);
-        assert_eq!(storage.get(BADGE_KEY), &Value::Null, "GOG is signed out but off");
+        storage.set("local:primeGamingLoggedIn", json!(false)).unwrap();
+        forget_problem(store("steam"), &mut storage);
+        assert_eq!(storage.get(BADGE_KEY), "!");
+        forget_problem(store("epic"), &mut storage);
+        assert_eq!(storage.get(BADGE_KEY), &Value::Null, "the tray says by itself that Steam is signed out");
+        storage.set(BADGE_KEY, json!("!")).unwrap();
+        forget_problem(store("prime"), &mut storage);
+        assert_eq!((storage.get(BADGE_KEY), storage.get("local:primeGamingLoggedIn")), (&Value::Null, &Value::Null));
     }
 
     #[test]

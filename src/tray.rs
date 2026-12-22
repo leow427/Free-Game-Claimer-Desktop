@@ -109,7 +109,10 @@ struct Tray {
     settings: Settings,
     start_at_login: bool,
     child: Option<Running>,
-    waiting: Waiting,
+    /// Stores whose sign-in the main window asked for while a process ran.
+    sign_ins: Vec<String>,
+    /// Auto-claim was switched on in the main window: a quiet run, once nothing else runs.
+    is_check_asked: bool,
     clicks: Sender<String>,
     window: Option<Window>,
     last_scheduled: Option<u64>,
@@ -123,21 +126,6 @@ struct Running {
     what: &'static str,
     /// By the user, who is told when it fails; a scheduled run stays quiet.
     is_clicked: bool,
-}
-
-/// What the main window asked for while a process ran, for when that ends.
-#[derive(Debug, Default)]
-struct Waiting {
-    /// The last click on a store's sign-in.
-    sign_in: Option<String>,
-    is_check: bool,
-}
-
-impl Waiting {
-    /// The next click to do: the sign-in, which the check then follows.
-    fn next(&mut self) -> Option<String> {
-        self.sign_in.take().or_else(|| std::mem::take(&mut self.is_check).then(|| "check".into()))
-    }
 }
 
 /// The main window's process. It closes when this end of its pipe does, so when the tray app quits.
@@ -170,7 +158,8 @@ impl Tray {
             settings,
             start_at_login,
             child: None,
-            waiting: Waiting::default(),
+            sign_ins: Vec::new(),
+            is_check_asked: false,
             clicks,
             window: None,
             last_scheduled: None,
@@ -201,10 +190,9 @@ impl Tray {
             self.child = None;
         }
         self.update_window();
-        if self.child.is_none()
-            && let Some(id) = self.waiting.next()
-        {
-            self.click(&id);
+        if self.child.is_none() && !self.sign_ins.is_empty() {
+            let store = self.sign_ins.remove(0);
+            self.sign_in(&store);
             self.update_window();
         }
         // The file is read again at the next tick, since it may only be being replaced; no run is started without it.
@@ -224,8 +212,9 @@ impl Tray {
         // utils/scheduling.ts, isActive.
         let is_active = *storage.get(ACTIVE_KEY) != false;
         let at_start_only = *storage.get("local:claimFrequency") == "browser_start";
-        if is_active && self.child.is_none() && schedule::is_run_due(&alarms, at_start_only, self.last_scheduled, now) {
-            self.start_scheduled();
+        let is_due = schedule::is_run_due(&alarms, at_start_only, self.last_scheduled, now);
+        if is_active && self.child.is_none() && (std::mem::take(&mut self.is_check_asked) || is_due) {
+            self.start_scheduled(storage.get(INSTALLED_KEY).is_null());
             self.update_window();
         }
         let mut pending = read_pending(&self.data_dir);
@@ -265,8 +254,7 @@ impl Tray {
             // The main window's buttons and switches.
             "retry-epic" => self.start(&["claim", "--epic"], CLAIMING, true),
             // Upstream then decides whether a check is due.
-            "check" if self.child.is_some() => self.waiting.is_check = true,
-            "check" => self.start_scheduled(),
+            "check" => self.is_check_asked = true,
             "automatic" => {
                 let is_active = self.shown.as_ref().is_some_and(|view| view.automatic);
                 let stored = Storage::open(self.data_dir.join("storage.json"))
@@ -316,18 +304,17 @@ impl Tray {
             Some(child) => {
                 let ending = if child.what == SIGN_IN { "the open one is closed" } else { "the current run is over" };
                 notify::show(TITLE, &format!("The sign-in window will open when {ending}."));
-                self.waiting.sign_in = Some(format!("signin-{store}"));
+                if !self.sign_ins.iter().any(|waiting| waiting == store) {
+                    self.sign_ins.push(store.into());
+                }
             }
         }
     }
 
-    fn start_scheduled(&mut self) {
-        if self.child.is_none() {
-            self.last_scheduled = Some(now_ms());
-            // Upstream claims nothing in its first run.
-            let is_first = Storage::open(self.data_dir.join("storage.json")).is_ok_and(|storage| storage.get(INSTALLED_KEY).is_null());
-            self.start(&["claim", "--scheduled"], if is_first { "Looking up the games" } else { CLAIMING }, false);
-        }
+    /// `is_first`: upstream claims nothing in its first run.
+    fn start_scheduled(&mut self, is_first: bool) {
+        self.last_scheduled = Some(now_ms());
+        self.start(&["claim", "--scheduled"], if is_first { "Looking up the games" } else { CLAIMING }, false);
     }
 
     fn open_window(&mut self) {
@@ -425,7 +412,7 @@ fn unreadable_view() -> View {
 }
 
 /// utils/platformToggles.ts, resolvePlatformToggles: unset, Epic and Steam are on and the others off.
-pub fn is_switched_on(store: &Store, storage: &Storage) -> bool {
+fn is_switched_on(store: &Store, storage: &Storage) -> bool {
     let toggle = storage.get(&format!("local:{}", store.toggles[0]));
     if ["epic", "steam"].contains(&store.id.as_str()) { *toggle != false } else { *toggle == true }
 }
@@ -611,17 +598,6 @@ mod tests {
         assert!(failure_notice(CLAIMING, Some(1)).unwrap().contains("Last run"));
         assert!(failure_notice(CLAIMING, None).unwrap().contains("unexpectedly"));
         assert!(failure_notice(SIGN_IN, Some(1)).unwrap().contains("sign-in"));
-    }
-
-    #[test]
-    fn a_waiting_sign_in_comes_before_a_waiting_check() {
-        let mut waiting = Waiting::default();
-        assert_eq!(waiting.next(), None);
-        waiting.sign_in = Some("signin-epic".into());
-        waiting.is_check = true;
-        waiting.sign_in = Some("signin-gog".into());
-        let done: Vec<String> = std::iter::from_fn(|| waiting.next()).collect();
-        assert_eq!(done, ["signin-gog", "check"]);
     }
 
     #[test]

@@ -74,7 +74,8 @@ pub fn after_run(mut alarms: Vec<Alarm>, fired: &[Alarm], is_on_the_hour: bool, 
     alarms.retain(|alarm| alarm.period_in_minutes.is_some() || !fired.contains(alarm));
     for alarm in &mut alarms {
         if let Some(period) = alarm.period_ms().filter(|period| *period > 0) {
-            let past = if is_on_the_hour { now.saturating_sub(alarm.scheduled_time as u64) % period } else { 0 };
+            // Also when its time is still to come: another alarm, or a switch of Auto-claim, started this run.
+            let past = if is_on_the_hour { (now as i64 - alarm.scheduled_time as i64).rem_euclid(period as i64) as u64 } else { 0 };
             alarm.scheduled_time = (now - past + period) as f64;
         }
     }
@@ -151,6 +152,10 @@ mod tests {
         let look = alarm("checkFreeGames", NOW, Some(60.0));
         let left = after_run(vec![look.clone()], std::slice::from_ref(&look), true, NOW + 2 * HOUR + MINUTE_MS);
         assert_eq!(left, [alarm("checkFreeGames", NOW + 3 * HOUR, Some(60.0))]);
+        let retry = alarm("retryAfterOffline", NOW + 15 * MINUTE_MS, None);
+        let next = alarm("checkFreeGames", NOW + HOUR, Some(60.0));
+        let left = after_run(vec![next.clone(), retry.clone()], &[retry], true, NOW + 17 * MINUTE_MS);
+        assert_eq!(left, [next], "a retry in between does not move it");
     }
 
     fn storage(frequency: Value, hour: Value) -> Storage {
