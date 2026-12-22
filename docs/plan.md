@@ -239,6 +239,8 @@ fails when upstream has a content script FGCD does not list.
 - `fgcd signin <store>` for all five; GOG recorded "signed out".
 - Packaging: `npx tauri build` gives the .app (no Dock icon) and a .dmg. A test bundle under another identifier
   ran a claim and its tray.
+- Signing (Dec 22 2026): the .app and .dmg signed with a Developer ID and the hardened runtime pass `codesign --verify`. A
+  signed test bundle made a signed-out dry run up to Epic's claim page. Not notarized, so Gatekeeper still rejects them.
 - Start at login: written and removed with `HOME` pointing at a scratch directory (an ignored test).
 
 **Not verified**

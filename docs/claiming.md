@@ -102,6 +102,16 @@ and clippy. Then, by hand:
 When a step fails the new version stays checked out, so that FGCD's side can be fixed against it. This goes back to
 the old one, from FGCD's folder: `git submodule update upstream && npm run bundle && cargo build`. Never edit `upstream/` or run `npm install` in it.
 
+## Building a signed app
+
+```bash
+APPLE_SIGNING_IDENTITY="Developer ID Application" npx tauri build
+```
+
+This signs the .app and the .dmg with the Developer ID certificate in the keychain. It is not in `tauri.conf.json`, so that
+a build without the certificate still works and no name gets into the repository. Without notarization macOS still
+warns about a downloaded copy.
+
 ## Trying a build without touching your session
 
 An unbundled binary's WebKit session is kept under its process name, so a copy under another

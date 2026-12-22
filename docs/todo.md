@@ -12,7 +12,7 @@ A finished item is deleted. An answered question is crossed out and keeps its an
 |---|---|---|
 | Epic | 6: five in runs started by hand, one unattended in a hidden window | see that the sign-in lasts |
 | Steam | 1 free add-on, in a run started by hand | a full game, in a scheduled run |
-| GOG, IndieGala, Prime Gaming | none, tried signed out only | sign in, then a first claim |
+| IndieGala, GOG, Prime Gaming | none, tried signed out only | sign in, then a first claim, IndieGala first |
 
 **FGCD is finished when** a stranger can download it, open it without a warning, sign in to their stores and then hear from
 it only when a captcha or a store needs them; and when updates reach them.
@@ -34,18 +34,20 @@ it only when a captcha or a store needs them; and when updates reach them.
 
 ## 2. The other stores
 
-One at a time; each needs a sign-in (**owner**) and a real claim.
+One claim at a time, in this order; the sign-ins (**owner**) can all be made at once. A sign-in turns its store on, so
+Claim now and scheduled runs include it from then on.
 
-- [ ] **GOG.**
-- [ ] **IndieGala,** its freebies and its wheel.
+- [ ] **IndieGala,** its freebies first, then its wheel, which is off until switched on. First because it had 8 freebies listed
+  on Dec 22 2026.
+- [ ] **GOG.** Sign in now, but a claim has to wait: on Dec 22 2026 its homepage had no giveaway. Until then a run can only
+  show that the sign-in is seen.
 - [ ] **Prime Gaming,** with its codes redeemed at GOG, Microsoft and Legacy Games. The most parts, so last.
 
 ## 3. Make it the app the owner uses every day
 
-- [ ] **Sign the app** with the Developer ID certificate that is already on the owner's Mac. Do it before the next step.
 - [ ] **Run the installed app instead of the development build.** It keeps its own sessions, so sign in again there
-  (**owner**). Then check Start at login, the Dock icon, opening it again from the Dock, and Quit during a claim run.
-- [ ] **Notifications of FGCD's own.** Until it is signed they appear as Script Editor's. Then see by hand: a captcha, a
+  (**owner**). Build it signed ([claiming.md](claiming.md#building-a-signed-app)). Then check Start at login, the Dock icon, opening it again from the Dock, and Quit during a claim run.
+- [ ] **Notifications of FGCD's own.** They still appear as Script Editor's; a signed app can have its own, `src/notify.rs` says how. Then see by hand: a captcha, a
   missed giveaway, and that none come while nobody is there.
 - [ ] **Try the main window signed in:** a claim started from it, links opening in the browser.
 - [ ] **"Running in Background" in the Dock (macOS 27),** the faint dot, once the main window is closed (**owner** wants it).
