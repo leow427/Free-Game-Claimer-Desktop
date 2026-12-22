@@ -7,11 +7,8 @@ Most important first. Decisions and test results stay in [plan.md](plan.md); a f
 
 Nothing below matters much until these hold.
 
-- [ ] **One unattended claim.** A scheduled run, signed in, in a hidden window. All five claims so far were in visible
-  windows, in runs started by hand. First try, Dec 22 2026 at 17:02: Epic was signed out, nothing was claimed. Next: once
-  the **owner** has signed in.
-- [ ] **Does Epic's checkout stall in a hidden window?** Nothing animates there and timers are slow (measured, see plan.md,
-  which also says how to read the log). If it stalls, decide about the transparent window (**owner**).
+- [ ] **An unattended claim with the display locked or asleep.** The first one, Dec 22 2026, worked in a hidden window with
+  the display on, see plan.md.
 - [ ] **Do captchas go away in a hidden window too?** In visible ones, three went away unsolved after about two minutes and
   the claim followed. If hidden ones stay, the captcha plan in plan.md has to change.
 - [ ] **Does spacing Epic checkouts out keep captchas away?** Built Dec 22 2026, not yet seen live. `fgcd log` compares
@@ -24,8 +21,10 @@ Nothing below matters much until these hold.
 - [ ] **First signed-in Steam claim** (**owner** signs in). Everything up to the sign-in works, see "Steam" in plan.md. Then
   check a day later that Steam still knows the user.
 - [ ] **Does Epic's sign-in last?** It was lost twice, the second time within 16 hours. FGCD does not lose cookies
-  as it ends (measured), so probably "Remember me" was not ticked. Tick it (**owner**), watch it for a week, and through a
-  restart of the Mac.
+  as it ends (measured), so probably "Remember me" was not ticked. The **owner** did not find that box; find out whether the
+  page has one. Watch the sign-in of Dec 22 2026, 19:11, for a week, and through a restart of the Mac.
+- [ ] **Can FGCD renew Epic's sign-in by itself?** Epic's sign-in page seemed to do it without a password, see "The first
+  unattended claim" in plan.md. That would come closest to signing in only once.
 
 ## 2. Make it the app the owner uses every day
 
@@ -43,7 +42,8 @@ Nothing below matters much until these hold.
   notifications appear under Script Editor's name.
 - [ ] **See the new icon in the Dock and Finder**, and decide whether the menu bar shows a mark instead of "FGCD" (**owner**).
 - [ ] **Try a first start as a new user:** is upstream's welcome card enough to pick stores and sign in?
-- [ ] **Sign in with Google:** find out whether it works in the webview, and tell the user what to do if it does not.
+- [ ] **Sign in with Google:** on Epic it opens a small window that stays grey (Dec 22 2026). Find out why, and tell the user
+  what to do if it cannot work. Not urgent (**owner**).
 - [ ] **A way to update** an installed FGCD, and a first release.
 - [ ] **Make the repository public and set up GitHub Sponsors** (**owner**). Problem reports and Donate lead there.
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` (`docs/claiming.md`), at the latest when a store

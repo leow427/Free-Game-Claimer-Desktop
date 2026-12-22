@@ -425,6 +425,25 @@ where it ends on `/robots.txt`.
 was seen. `local:epicCheck: false` does not stop the request for Epic's list. Not tested: the sign-in, the age check, a
 signed-in claim.
 
+## The first unattended claim (Dec 22 2026)
+
+At 19:12 a scheduled run, started by the menu app, claimed Dungeon Clawler, a 24-hour giveaway, in a hidden window: "Get" at
+0 s, "Add to library" at 6 s, done at 12 s, no captcha. Visible windows took 11 s, so Epic's checkout does not stall because
+it is hidden, at least here. The owner was at the Mac and the display was on; a locked or sleeping display is not tried.
+It was one checkout, 18 hours after the last. To make the check due, `local:lastOpened` and the alarm were moved back by hand.
+
+**From the sign-in before it:**
+
+- "Sign in with Google" opened a small window that stayed grey (`popup` in the log, origin `www.epicgames.com`). The
+  cause is not looked into; the owner said it can wait.
+- The owner did not find a "Remember me" box in the first window. Whether Epic's page has one is not known, though FGCD's
+  texts ask to tick it.
+- **Epic may renew a sign-in by itself.** Told "signed out" at 17:02, FGCD's sign-in window showed the store signed in 7 to
+  9 s after Epic's sign-in page opened, twice (18:55 and 19:09). Too fast to type a password, but the owner has not
+  confirmed that nothing was clicked, and one window in between stayed on the sign-in page. If it holds, FGCD
+  could open that page when Epic says "signed out", before it asks the user.
+- The sign-in window had no Dock icon, so a covered or minimized one was lost. It has one now.
+
 ## Do sign-ins last? (measured Dec 22 2026)
 
 **Cookies survive the way FGCD ends** (macOS 27, Tauri 2.13.1, unbundled, a local server). 712 runs ended as a claim run
