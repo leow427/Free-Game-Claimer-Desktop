@@ -342,6 +342,8 @@ The owner asked for a window that looks like the extension, as light and fast as
   column. The bundle puts "Free Game Claimer Desktop" into upstream's header and fails if that text is gone; upstream's
   icon addresses answer with FGCD's icon (`dist/logo.svg`, cut from `icons/icon.svg`). Tried in WebKit at 360 and 1100 px.
   Not seen on Windows and Linux, where the title may need two lines beside Donate; the owner would then drop "Desktop".
+- **No donation card** (Dec 23 2026, the owner's decision: donating should never feel forced). Upstream shows one from 20
+  claimed games on; `page/window-no-asking.ts` has it count as answered. The header's Donate button stays.
 - **It is a process of its own** (`fgcd window`, `src/window.rs`), so the tray still has no webview and the window
   uses memory only while open. The two talk over stdin and stdout: clicks go to the tray, busy and claiming come back.
 - **It opens when the user starts FGCD and from the tray's "Open FGCD".** Start at login passes `--login` and opens
