@@ -6,7 +6,7 @@ nothing, and carries on with the claim if Epic signs the user in. If not, everyt
 
 ## Flow
 
-It all happens in the claim run's host, `src/claim.rs`. Upstream sees one claim tab that took longer.
+It all happens in the claim run's host, `src/claim/renewal.rs`. Upstream sees one claim tab that took longer.
 
 1. A claim tab's script finds the store signed out and sends `epicClaimSignedOut`, then waits for the answer before it asks
    to close its tab. The first time in a run, the host keeps that message back: no answer, not passed on, not followed.

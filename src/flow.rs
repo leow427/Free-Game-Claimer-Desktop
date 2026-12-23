@@ -3,8 +3,11 @@
 //! reads it.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::storage::write_private;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
 /// The first attempt and two quiet retries.
@@ -28,7 +31,7 @@ fn ends_soon(ends_at: Option<u64>, now: u64) -> bool {
 /// for two more checks before its end: a last chance is worth a captcha. With no known end, any chance may be the last.
 /// `claim_frequency`: upstream's setting.
 // shortcut: a computer off for longer than the room misses a held game, ask for more when the log shows one missed.
-pub fn is_held(last_checkout: Option<u64>, ends_at: Option<u64>, claim_frequency: &str, now: u64) -> bool {
+fn is_held(last_checkout: Option<u64>, ends_at: Option<u64>, claim_frequency: &str, now: u64) -> bool {
     // Two checks of enums/claimFrequency.ts, but for hourly ones enough that a night asleep fits.
     let room = match claim_frequency {
         "hourly" | "every_6_hours" => 12 * HOUR_MS,
@@ -56,7 +59,41 @@ pub struct Pending {
     pub missed: BTreeMap<String, (String, u64)>,
 }
 
+/// What a scheduled run does with an Epic game upstream wants to claim.
+#[derive(Debug, PartialEq)]
+pub enum QuietTry {
+    Open,
+    /// Its quiet retries are used up, or the next is not due.
+    LeaveForUser,
+    /// Too close to the last checkout.
+    HoldForNextRun,
+}
+
 impl Pending {
+    fn path(data_dir: &Path) -> PathBuf {
+        data_dir.join("pending.json")
+    }
+
+    /// Missing or unreadable is empty: it is only a note of what to ask the user, rebuilt by the next runs.
+    pub fn read(data_dir: &Path) -> Pending {
+        std::fs::read_to_string(Pending::path(data_dir)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, data_dir: &Path) -> std::io::Result<()> {
+        write_private(&Pending::path(data_dir), &serde_json::to_string_pretty(self).expect("the record serializes"))
+    }
+
+    /// `last_checkout`, `ends_at`, `claim_frequency`: see `is_held`.
+    pub fn quiet_try(&self, key: &str, last_checkout: Option<u64>, ends_at: Option<u64>, claim_frequency: &str, now: u64) -> QuietTry {
+        if !self.may_try_quietly(key, now) {
+            QuietTry::LeaveForUser
+        } else if is_held(last_checkout, ends_at, claim_frequency, now) {
+            QuietTry::HoldForNextRun
+        } else {
+            QuietTry::Open
+        }
+    }
+
     /// A claim met a captcha or another check only the user can pass.
     pub fn needs_user(&mut self, key: &str, title: &str, ends_at: Option<u64>, is_quiet: bool, now: u64) {
         let game = self.games.entry(key.into()).or_insert(PendingGame {
@@ -75,7 +112,7 @@ impl Pending {
         self.games.remove(key);
     }
 
-    pub fn may_try_quietly(&self, key: &str, now: u64) -> bool {
+    fn may_try_quietly(&self, key: &str, now: u64) -> bool {
         self.games.get(key).is_none_or(|game| {
             let is_short = game.ends_at.is_some_and(|at| at.saturating_sub(game.last_attempt_at) < 24 * HOUR_MS);
             let retry_after = if is_short { SHORT_RETRY_AFTER_MS } else { QUIET_RETRY_AFTER_MS };
@@ -219,6 +256,29 @@ mod tests {
             assert!(!is_held_until(Some(room)), "{frequency}");
             assert!(!is_held_until(None), "{frequency}: it could be held for good");
         }
+    }
+
+    #[test]
+    fn a_quiet_run_leaves_a_game_for_the_user_before_it_holds_one() {
+        let ends_at = Some(NOW + 6 * DAY);
+        let quiet_try = |pending: &Pending, last_checkout| pending.quiet_try(KEY, last_checkout, ends_at, "every_6_hours", NOW + HOUR_MS);
+        assert_eq!(quiet_try(&Pending::default(), None), QuietTry::Open);
+        assert_eq!(quiet_try(&Pending::default(), Some(NOW)), QuietTry::HoldForNextRun);
+        // Held, it would lose upstream's note of the attempt and be asked for again at every check.
+        assert_eq!(quiet_try(&pending_after(1, ends_at), Some(NOW)), QuietTry::LeaveForUser);
+    }
+
+    #[test]
+    fn the_record_is_kept_in_the_data_directory() {
+        let directory = std::env::temp_dir().join(format!("fgcd-flow-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(Pending::read(&directory), Pending::default(), "none yet");
+        let pending = pending_after(1, Some(NOW + DAY));
+        pending.save(&directory).unwrap();
+        assert_eq!(Pending::read(&directory), pending);
+        std::fs::write(Pending::path(&directory), "{").unwrap();
+        assert_eq!(Pending::read(&directory), Pending::default(), "torn");
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

@@ -15,10 +15,10 @@ use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
 use tauri::{Manager, RunEvent, Theme, UriSchemeResponder, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::claim::{BADGE_KEY, INSTALLED_KEY, extension_key, is_permitted, respond};
+use crate::extension::{extension_key, is_permitted, respond};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
-use crate::storage::{Storage, write_private};
+use crate::storage::{BADGE_KEY, INSTALLED_KEY, Storage, write_private};
 use crate::store_window::{self, SCHEME};
 use crate::upstream::{UPSTREAM, https_host, store_host};
 use crate::{notify, tray};
@@ -245,7 +245,7 @@ impl MainWindow {
             "badge" => self.store(BADGE_KEY, json!(text("text")?)),
             "alarmGet" => {
                 let name = text("name")?;
-                Ok(json!(schedule::alarms(self.storage.get(ALARMS_KEY)).into_iter().find(|alarm| alarm.name == name)))
+                Ok(json!(schedule::alarm(&self.storage, name)))
             }
             "alarmCreate" => {
                 let alarm: Alarm = serde_json::from_value(call["alarm"].clone()).map_err(|error| error.to_string())?;

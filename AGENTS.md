@@ -64,5 +64,7 @@ claim run, and how to test a bundled app without opening the owner's session. `F
 ## Style
 
 The smallest code that does the job. No options, abstractions or dependencies for later. Comments
-only where the code cannot show the reason. A known limit gets a comment `shortcut: <the limit>,
+only where the code cannot show the reason. A file does one job; when one grows a second, give that a module of its own.
+No test drives the claim run's loop, so a decision in `src/claim.rs` or its host modules goes into a small function that
+takes plain values, as in `src/flow.rs`, and gets a test. A known limit gets a comment `shortcut: <the limit>,
 <when to upgrade>`. New logic that can run without a window gets a test.

@@ -40,6 +40,9 @@ pub struct Script {
     pub is_runtime: bool,
 }
 
+/// Upstream's step for a dry run that found the free order and left it.
+pub const DRY_RUN_STOP: &str = "captured, not ordered";
+
 pub static UPSTREAM: LazyLock<Upstream> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../dist/upstream.json")).expect("npm run bundle wrote valid values")
 });
@@ -105,6 +108,9 @@ fn is_slug(slug: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::{Path, PathBuf};
+
+    const BACKGROUND_BUNDLE: &str = include_str!("../dist/background.js");
 
     #[test]
     fn product_pages_on_epics_store_are_accepted() {
@@ -153,5 +159,56 @@ mod tests {
         assert!(scripts_on("www.microsoft.com").all(|script| script.id == "microsoft" && script.all_frames));
         let prime = UPSTREAM.stores.last().unwrap();
         assert!(prime.toggles_with_gog.len() > prime.toggles.len());
+    }
+
+    fn files_in(directory: &Path) -> Vec<PathBuf> {
+        let paths = std::fs::read_dir(directory).unwrap().map(|entry| entry.unwrap().path());
+        paths.flat_map(|path| if path.is_dir() { files_in(&path) } else { vec![path] }).collect()
+    }
+
+    /// Names the bundle does not check: upstream's code runs on without them, and only claims stop or go unseen.
+    #[test]
+    fn upstream_still_uses_the_names_fgcd_relies_on() {
+        let mut keys: Vec<String> = Vec::new();
+        for file in files_in(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
+            let source = std::fs::read_to_string(file).unwrap();
+            let code = source.split("\nmod tests").next().unwrap();
+            keys.extend(code.split("\"local:").skip(1).filter_map(|rest| rest.split('"').next()).map(String::from));
+        }
+        keys.retain(|key| !key.is_empty() && !key.contains('{'));
+        assert!(keys.iter().any(|key| key == "epicClaimAttempts"), "the search for keys works");
+        keys.extend(UPSTREAM.stores.iter().map(|store| store.toggles[0].clone()));
+        for key in keys {
+            assert!(BACKGROUND_BUNDLE.contains(&format!("\"{key}\"")), "storage key {key}");
+        }
+        for code in [
+            // The messages FGCD sends upstream's background, and the one it takes a claim's start from.
+            r#"request.action === "claim")"#,
+            r#"request.action === "retryEpicClaim")"#,
+            r#"request.action === "claimListedGame")"#,
+            r#""claimGames")"#,
+            // The fields read from the pages' messages and from the listed games.
+            "request.data?.freeGames",
+            "request.data?.problem",
+            "request.data?.platform",
+            "request.data?.note",
+            "request.data?.detailKey",
+            // page/background.ts ends the run, between two claims too, when this is not true.
+            "isRunInProgress: false",
+        ] {
+            assert!(BACKGROUND_BUNDLE.contains(code), "not in dist/background.js: {code}; did upstream rename it, or only write it differently?");
+        }
+        let game = include_str!("../upstream/wxt-dev-wxt/entrypoints/types/freeGame.ts");
+        for field in ["title: ", "platform: ", "link: ", "endDate?: "] {
+            assert!(game.contains(&format!("\n    {field}")), "FreeGame has no {field}");
+        }
+        for problem in ["captcha", "action"] {
+            assert!(UPSTREAM.health_problems.iter().any(|known| known == problem), "{problem}");
+        }
+        // Without upstream's capture mode a dry run would place the order.
+        let order_step = |bundle: &'static str| bundle.split_once("clickOnce(order.button").unwrap().0.rsplit("if (").nth(1).unwrap();
+        let [capture, normal] = [include_str!("../dist/content-capture.js"), include_str!("../dist/content.js")].map(order_step);
+        let is_stop = capture.starts_with("true)") && capture.contains(DRY_RUN_STOP) && capture.contains("return");
+        assert!(is_stop && normal.starts_with("false)"), "claim --dry-run may place a real order: read orderStep in epic.content.ts:\n{capture}");
     }
 }

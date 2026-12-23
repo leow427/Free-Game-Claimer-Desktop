@@ -204,7 +204,7 @@ Dec 22 2026. The host is complete. Signed in, it has claimed six Epic games, the
 
 **How it works.** `fgcd claim` runs upstream's `background.ts` in a hidden page of FGCD's own
 (`page/background*.ts`, `page/host.ts`), served over the `fgcd:` scheme to that window only. `src/claim.rs`
-answers its extension calls: storage with `onChanged`, alarms, messages, tabs and windows (each tab is a window),
+and `src/claim/` answer its extension calls: storage with `onChanged`, alarms, messages, tabs and windows (each tab is a window),
 `scripting`, notifications, badge, permissions, i18n, manifest, `onInstalled` and `onStartup`. Rust polls the
 handle `page/handle.ts` installs in each store page; the address is read in the same evaluation, and
 `src/pages.rs` holds the fixed list of what each store's page may send and which storage keys it may read or write.

@@ -1,0 +1,115 @@
+//! Epic's sign-in page, opened once a run in a hidden window to sign the user in by itself (docs/renew-epic-sign-in.md).
+
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use super::game::Claim;
+use super::store_pages::PageMessage;
+use super::tabs::{Reload, Tab};
+use super::{CALL_TIMEOUT, Host};
+use crate::attempts::{self, Event};
+use crate::pages::{self, Entry};
+use crate::signin;
+use crate::upstream::UPSTREAM;
+
+pub const EPIC_LOGIN_KEY: &str = "local:epicLoggedIn";
+/// Epic's sign-in page signs the user in within seconds when it does so by itself.
+const RENEWAL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The page is open in `window`.
+pub struct Renewal {
+    pub window: u64,
+    since: Instant,
+    /// The claim tab's "signed out", kept back until this has failed.
+    pub kept: PageMessage,
+}
+
+impl Host {
+    pub fn start_renewal(&mut self, kept: PageMessage) {
+        self.is_renewal_tried = true;
+        self.log.record(&Event::RenewalStarted { store: attempts::EPIC.into() });
+        let store = UPSTREAM.stores.iter().find(|store| store.platform == attempts::EPIC).expect("Epic is a store");
+        let url = signin::sign_in_url(store, &self.storage);
+        let scripts: Vec<Value> =
+            UPSTREAM.scripts.iter().filter(|script| script.platform == store.platform).map(|script| script.registration()).collect();
+        match self.open_window(url.as_str(), "FGCD", false, &scripts, None) {
+            Ok(window) => {
+                self.tabs.get_mut(&window).expect("the tab is open").is_renewal = true;
+                // Signed out, it would invite the user to sign in there, in a page that is about to be loaded again.
+                if let Some(tab) = self.tabs.get(&kept.tab).filter(|tab| tab.is_shown) {
+                    let _ = tab.window.hide();
+                }
+                self.renewal = Some(Renewal { window, since: Instant::now(), kept });
+            }
+            Err(_) => {
+                self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: false });
+                self.pass_on(kept);
+            }
+        }
+    }
+
+    pub fn end_renewal(&mut self, renewed: bool) {
+        // Taken before the window closes, which `close_tab` would take for a failure.
+        let Some(Renewal { window, kept, .. }) = self.renewal.take() else {
+            return;
+        };
+        self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed });
+        self.close_tab(window);
+        if renewed {
+            self.reload_claim(kept.tab);
+        } else {
+            self.pass_on(kept);
+        }
+    }
+
+    fn reload_claim(&mut self, id: u64) {
+        let n = self.next_number();
+        let tab = self.tabs.get_mut(&id).expect("a renewal ends with its claim tab");
+        // Not told yet, and nothing the page before it reported counts.
+        tab.claim = Some(Claim::new(&self.storage, &tab.opened_url));
+        tab.reload = Some(Reload { n, since: Instant::now() });
+        tab.has_page = false;
+        tab.mailbox.leave_page();
+        let _ = tab.window.navigate(tab.opened_url.clone());
+        if tab.is_shown {
+            let _ = tab.window.show();
+        }
+    }
+
+    pub fn expire_renewal(&mut self) {
+        if self.renewal.as_ref().is_some_and(|renewal| renewal.since.elapsed() >= RENEWAL_TIMEOUT) {
+            self.end_renewal(false);
+        }
+        let is_late = |tab: &Tab| tab.reload.as_ref().is_some_and(|reload| reload.since.elapsed() >= CALL_TIMEOUT);
+        let late: Vec<u64> = self.tabs.iter().filter(|(_, tab)| is_late(tab)).map(|(id, _)| *id).collect();
+        late.into_iter().for_each(|id| self.close_tab(id));
+    }
+}
+
+/// What a page in the renewal's window may say: whether Epic shows the user as signed in.
+pub fn reported_sign_in(host: &str, entry: &Entry) -> Option<bool> {
+    let is_report = entry.kind == "storageSet" && entry.key == EPIC_LOGIN_KEY && pages::may_write(host, &entry.key, &entry.value);
+    entry.value.as_bool().filter(|_| is_report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_sign_in_page_may_only_report_the_sign_in() {
+        let report = |host: &str, kind: &str, key: &str, value: Value| {
+            let entry = json!({ "page": "a", "id": 1, "url": "", "kind": kind, "key": key, "value": value });
+            reported_sign_in(host, &serde_json::from_value(entry).unwrap())
+        };
+        let epic = "store.epicgames.com";
+        assert_eq!(report(epic, "storageSet", EPIC_LOGIN_KEY, json!(true)), Some(true));
+        assert_eq!(report(epic, "storageSet", EPIC_LOGIN_KEY, json!(false)), Some(false));
+        assert_eq!(report(epic, "storageSet", EPIC_LOGIN_KEY, json!("true")), None);
+        assert_eq!(report(epic, "storageSet", "local:counter", json!(1)), None);
+        assert_eq!(report(epic, "message", EPIC_LOGIN_KEY, json!(true)), None);
+        assert_eq!(report("www.gog.com", "storageSet", EPIC_LOGIN_KEY, json!(true)), None);
+    }
+}

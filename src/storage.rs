@@ -15,6 +15,12 @@ const FORMAT: u64 = 1;
 /// Only in the file, never among the values.
 const FORMAT_KEY: &str = "fgcd:format";
 
+/// FGCD's own keys that more than one of its processes uses; `schedule::ALARMS_KEY` is one more.
+pub const LAST_RUN_KEY: &str = "fgcd:lastRun";
+pub const BADGE_KEY: &str = "fgcd:badge";
+/// The upstream version the stored values are from; none before the first run.
+pub const INSTALLED_KEY: &str = "fgcd:upstreamVersion";
+
 pub struct Storage {
     /// None: a dry run, which keeps nothing.
     path: Option<PathBuf>,

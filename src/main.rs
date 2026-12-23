@@ -3,6 +3,7 @@
 mod attempts;
 mod autostart;
 mod claim;
+mod extension;
 mod flow;
 mod notify;
 mod pages;

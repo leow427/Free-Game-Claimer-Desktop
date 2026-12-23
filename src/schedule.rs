@@ -39,6 +39,10 @@ pub fn alarms(stored: &Value) -> Vec<Alarm> {
     serde_json::from_value(stored.clone()).unwrap_or_default()
 }
 
+pub fn alarm(storage: &Storage, name: &str) -> Option<Alarm> {
+    alarms(storage.get(ALARMS_KEY)).into_iter().find(|alarm| alarm.name == name)
+}
+
 /// The stored alarms with `alarm` in place of the one of its name.
 pub fn with_alarm(storage: &Storage, alarm: Alarm) -> Value {
     let mut alarms = others(storage, &alarm.name);

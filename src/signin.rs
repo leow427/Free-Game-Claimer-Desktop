@@ -11,9 +11,8 @@ use serde_json::{Value, json};
 use tauri::{Manager, RunEvent, Url, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Tracker, now_ms};
-use crate::claim::BADGE_KEY;
 use crate::pages;
-use crate::storage::Storage;
+use crate::storage::{BADGE_KEY, Storage};
 use crate::store_window::{self, Handle, PageEvent};
 use crate::upstream::{Store, UPSTREAM, store_host};
 

@@ -1,0 +1,285 @@
+//! The store pages in the tabs: what they are handed, what they say, and what that means for the claims in them.
+
+use std::io::Write;
+use std::time::Instant;
+
+use serde_json::{Value, json};
+use tauri::Url;
+
+use super::game::{Claim, NOT_REACHED, Next, Report};
+use super::options::Trigger;
+use super::renewal::{EPIC_LOGIN_KEY, reported_sign_in};
+use super::tabs::{LAST_EPIC_CHECKOUT_KEY, Reload};
+use super::{Host, HostEvent, NOBODY_LISTENS};
+use crate::attempts::{Event, now_ms};
+use crate::notify;
+use crate::pages::{self, Entry};
+use crate::store_window::{self, PageEvent};
+use crate::upstream::UPSTREAM;
+
+/// When upstream last tried each Steam game, by its link.
+const STEAM_ATTEMPTS_KEY: &str = "local:steamClaimAttempts";
+
+/// A checked message from a store page to the background.
+pub struct PageMessage {
+    pub tab: u64,
+    host: String,
+    message: Value,
+    sender: Value,
+    answer_to: (u64, String, u64),
+}
+
+impl Host {
+    pub fn exchange_with_pages(&mut self) {
+        let ids: Vec<u64> = self.tabs.keys().copied().collect();
+        for id in ids {
+            let tab = self.tabs.get_mut(&id).expect("nothing here closes a tab");
+            if !tab.has_page || !tab.mailbox.is_due(Instant::now()) {
+                continue;
+            }
+            // As upstream does it: once the page has loaded, and again until a page takes it.
+            if let Some(Reload { n, .. }) = tab.reload
+                && tab.is_listening
+                && tab.is_complete()
+                && !tab.mailbox.holds(n)
+            {
+                let message = json!({ "target": "content", "action": "claimGames" });
+                tab.mailbox.push(json!({ "kind": "message", "n": n, "message": message }));
+            }
+            let is_ready = tab.takes_items();
+            let (number, acks, items) = tab.mailbox.ask(is_ready, Instant::now());
+            let events = self.events.clone();
+            self.handle.exchange(&tab.window, acks, items, move |event| {
+                if let PageEvent::Exchanged(raw) = event {
+                    let _ = events.send(HostEvent::Exchanged(id, number, raw));
+                }
+            });
+        }
+    }
+
+    pub fn handle_page_event(&mut self, id: u64, event: PageEvent) {
+        let Some(tab) = self.tabs.get_mut(&id) else {
+            return;
+        };
+        match event {
+            PageEvent::Started(url) => tab.start_page(url),
+            PageEvent::Loaded => {
+                tab.is_loaded = true;
+                // A request tab that landed on another site is of no use: the next request opens a fresh one.
+                if tab.is_elsewhere() {
+                    self.close_tab(id);
+                }
+            }
+            // Comes only from `exchange`, as `HostEvent::Exchanged`.
+            PageEvent::Exchanged(_) => {}
+        }
+    }
+
+    pub fn handle_reply(&mut self, id: u64, number: u64, raw: &str) {
+        let Some(tab) = self.tabs.get_mut(&id) else {
+            return;
+        };
+        let Some(sent) = tab.mailbox.end(number, Instant::now()) else {
+            return;
+        };
+        let max_bytes = if tab.fetches_for.is_some() { pages::MAX_FETCH_BYTES } else { pages::MAX_STORE_BYTES };
+        let exchange = pages::parse_exchange(raw, max_bytes);
+        let reply = exchange.as_ref().and_then(|exchange| exchange.reply.as_ref());
+        tab.is_listening = reply.is_some_and(|reply| reply.listening);
+        self.handle_exchange(id, sent, exchange);
+    }
+
+    fn handle_exchange(&mut self, id: u64, sent: Vec<Value>, exchange: Option<pages::Exchange>) {
+        let (url, reply) = match exchange {
+            Some(pages::Exchange { url, reply: Some(reply) }) => (url, reply),
+            _ => {
+                // No handle: the page is not there yet. A message then has nobody to take it, as in a browser.
+                for item in sent {
+                    if item["kind"] == "message" {
+                        self.settle_call(item["n"].as_u64().unwrap_or(0), Err(NOBODY_LISTENS.into()));
+                    } else if let Some(tab) = self.tabs.get_mut(&id) {
+                        tab.mailbox.push(item);
+                    }
+                }
+                return;
+            }
+        };
+        for item in sent.iter().filter(|item| item["kind"] == "message") {
+            let n = item["n"].as_u64().unwrap_or(0);
+            if reply.delivered.contains(&n) {
+                self.settle_call(n, Ok(Value::Null));
+                if item["message"]["action"] == "claimGames" {
+                    self.note_claim_sent(id);
+                }
+            } else {
+                self.settle_call(n, Err(NOBODY_LISTENS.into()));
+            }
+        }
+        let Some(tab) = self.tabs.get_mut(&id) else {
+            return;
+        };
+        for entry in tab.mailbox.take_new(reply.entries) {
+            self.handle_entry(id, &url, entry);
+        }
+    }
+
+    fn handle_entry(&mut self, id: u64, page: &Url, entry: Entry) {
+        if entry.kind == "fetched" || entry.kind == "executed" {
+            // Only a call made to this very tab can be answered by it.
+            if self.open_calls.get(&entry.n).is_some_and(|call| call.tab == id) {
+                self.settle_call(entry.n, entry.error.map_or(Ok(entry.value), Err));
+            }
+            return;
+        }
+        let Some(tab) = self.tabs.get(&id).filter(|tab| tab.fetches_for.is_none()) else {
+            return;
+        };
+        let Some(host) = pages::entry_host(page, &entry.url) else {
+            return self.refuse(id, &entry, "entry from a page of another site");
+        };
+        let answer = |value: Value| json!({ "page": entry.page, "id": entry.id, "value": value });
+        if tab.is_renewal {
+            return match reported_sign_in(&host, &entry) {
+                Some(true) => {
+                    if let Err(error) = self.store_for_page(&entry.key, entry.value) {
+                        let _ = writeln!(std::io::stderr(), "fgcd: could not save {EPIC_LOGIN_KEY}: {error}");
+                    }
+                    self.end_renewal(true);
+                }
+                // The page may still move on.
+                Some(false) => self.answer_entry(id, answer(Value::Null)),
+                None => self.refuse(id, &entry, "entry from the sign-in page that is not its sign-in state"),
+            };
+        }
+        match entry.kind.as_str() {
+            "message" => match pages::check_message(&host, &entry.message) {
+                Ok(message) => {
+                    let sender = json!({ "url": entry.url, "tab": tab.describe(id) });
+                    let may_renew = message["action"] == "epicClaimSignedOut" && tab.claim.is_some() && !self.is_renewal_tried;
+                    let message = PageMessage { tab: id, host, message, sender, answer_to: (id, entry.page, entry.id) };
+                    if may_renew {
+                        self.start_renewal(message);
+                    } else {
+                        self.pass_on(message);
+                    }
+                }
+                Err(reason) => self.refuse(id, &entry, reason),
+            },
+            "storageGet" if pages::may_read(&host, &entry.key) => {
+                let value = self.storage.get(&entry.key).clone();
+                self.answer_entry(id, answer(value));
+            }
+            "storageSet" if pages::may_write(&host, &entry.key, &entry.value) => {
+                let stored = self.store_for_page(&entry.key, entry.value.clone());
+                self.answer_entry(id, match stored {
+                    Ok(value) => answer(value),
+                    Err(error) => json!({ "page": entry.page, "id": entry.id, "error": error }),
+                });
+            }
+            _ => self.refuse(id, &entry, "storage key or request not on this store's list"),
+        }
+    }
+
+    pub fn pass_on(&mut self, PageMessage { tab, host, message, sender, answer_to }: PageMessage) {
+        self.send_to_background(&message, &sender, Some(answer_to));
+        self.follow_claim(tab, &host, &message);
+    }
+
+    /// Logged, and answered with nothing so upstream's script does not wait for good.
+    fn refuse(&mut self, id: u64, entry: &Entry, reason: &str) {
+        self.log.record(&Event::Rejected { reason: reason.into() });
+        self.answer_entry(id, json!({ "page": entry.page, "id": entry.id, "value": null }));
+    }
+
+    // The attempt log and the captcha flow, read from what the content scripts report
+
+    fn note_claim_sent(&mut self, id: u64) {
+        let Some(tab) = self.tabs.get_mut(&id) else {
+            return;
+        };
+        tab.reload = None;
+        let Some(claim) = tab.claim.as_mut() else {
+            return;
+        };
+        claim.is_told = true;
+        if !claim.is_epics() {
+            self.start_attempt(id);
+        }
+    }
+
+    fn start_attempt(&mut self, id: u64) {
+        let dry_run = self.trigger == Trigger::DryRun;
+        let now = now_ms();
+        let Some(claim) = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut()) else {
+            return;
+        };
+        if let Some(event) = claim.start(dry_run, now) {
+            let is_epics = claim.is_epics();
+            self.log.record(&event);
+            if is_epics {
+                self.store(LAST_EPIC_CHECKOUT_KEY, json!(now));
+            }
+        }
+    }
+
+    fn follow_claim(&mut self, id: u64, host: &str, message: &Value) {
+        let report = Report::read(message);
+        let claim = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut());
+        self.log.record(&report.event(host, claim.as_deref()));
+        let Some(claim) = claim else {
+            return;
+        };
+        match claim.follow(&report) {
+            Some(Next::StartAttempt) => self.start_attempt(id),
+            Some(Next::Settle) => {
+                if let Some(key) = &claim.key {
+                    self.pending.settle(key);
+                }
+            }
+            Some(Next::AskUser { may_pass_by_itself, .. }) if self.trigger == Trigger::Scheduled => {
+                // Upstream waits 10 minutes, then closes the page.
+                if !may_pass_by_itself {
+                    self.close_tab(id);
+                }
+            }
+            Some(Next::AskUser { what, .. }) => {
+                let title = claim.title.clone();
+                if let Some(tab) = self.tabs.get_mut(&id) {
+                    tab.is_shown = true;
+                    store_window::raise(&tab.window);
+                    notify::show("FGCD needs you", &format!("{title}: the store shows {what}. Its window is in front."));
+                }
+            }
+            None => {}
+        }
+    }
+
+    pub fn end_claim(&mut self, claim: Claim, opened_url: &Url) {
+        let is_dry_run = self.trigger == Trigger::DryRun;
+        let store = UPSTREAM.stores.iter().find(|store| store.platform == claim.store);
+        let is_signed_out = store.is_some_and(|store| *self.storage.get(&format!("local:{}", store.login_key)) == false);
+        let result = claim.result(is_signed_out);
+        if result == NOT_REACHED {
+            self.log.record(&Event::PageNotReached { store: claim.store.clone(), path: claim.path.clone() });
+        }
+        if let Some(attempts) = claim.steam_attempts_left(result, opened_url, self.storage.get(STEAM_ATTEMPTS_KEY))
+            && let Err(error) = self.store_for_page(STEAM_ATTEMPTS_KEY, attempts)
+        {
+            let _ = writeln!(std::io::stderr(), "fgcd: could not save {STEAM_ATTEMPTS_KEY}: {error}");
+        }
+        if let Some(event) = claim.end(result, is_dry_run) {
+            self.log.record(&event);
+        }
+        if let Some(key) = &claim.key {
+            if claim.has_game() {
+                self.pending.settle(key);
+            } else if claim.needs_user && !is_dry_run {
+                let is_quiet = self.trigger == Trigger::Scheduled;
+                self.pending.needs_user(key, &claim.title, claim.ends_at, is_quiet, now_ms());
+                self.log.record(&Event::NeedsUser { product: key.clone(), quiet: is_quiet });
+            }
+            self.save_pending();
+        }
+        self.results.push((claim.title, result));
+    }
+}
