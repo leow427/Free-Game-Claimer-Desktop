@@ -350,6 +350,29 @@ it was signed for, and when FGCD may not write to the folder it is in. Without a
 breaks off, FGCD tries again an hour later. A download that stood still was given up after 10 minutes. How it works and how a release is made: [releasing.md](releasing.md). Not tried: an update from GitHub, and one
 of a notarized app.
 
+## The reviews before the first release (Dec 23 2026)
+
+Three reviews of all the code (safety, performance, a first-time user) and one click-through of the real window by somebody who
+had never used FGCD. Nobody found a way to a paid order, around a store's check, or to private data in the log. When idle,
+FGCD needs next to nothing. What they led to:
+
+- **The user hears of a sign-out.** Before, only the menu said that a store had signed them out.
+- **A notice counts as told only once it was shown.** One that macOS did not take stays due.
+- **The menu says when FGCD cannot do its job:** notifications are off, the app was moved while it ran, `storage.json` cannot be
+  read. It also says when the next check is and how long ago the last run was.
+- **A due run waits** until the Mac has been awake for a minute and has a network. Offline, a run used to start about every 18
+  minutes; one started in a short wake during the night was cut off by the next sleep. After an hour without a network it
+  starts anyway, in case macOS is wrong. What the user starts never waits.
+- **macOS asks about notifications later,** once the first thing the user started has ended or the window is closed.
+- **IndieGala is left alone while it is off.** Upstream asked it in every run.
+- **A store window ends itself** five minutes after its hour, even when its page hangs.
+- **Start at login refuses an app opened from a disk image,** which would be gone at the next start.
+- **If the menu bar part fails inside, FGCD ends** instead of leaving an icon that does nothing.
+
+**Tried with unit tests only:** a real sleep, a missing network, a moved app, and the notifications.
+
+**Left as it is:** the window asks for changes four times a second while it is open, which costs little.
+
 ## Linking the Epic account at Amazon (Dec 23 2026)
 
 Prime Gaming's offers for Epic need the user's Epic account linked at Amazon. FGCD leads the user there, and the user agrees on
@@ -585,8 +608,11 @@ The design is in [renew-epic-sign-in.md](renew-epic-sign-in.md).
 page still said signed out (no second try); the claim window gone in the middle; and renewed in a scheduled run's mode, with no
 window shown at any point. On macOS the claim window came back behind the active app, without taking the focus.
 
-**Not tried:** Epic's real pages, so whether Epic renews a sign-in in a hidden window is still open; a claim that goes through a
-checkout after a renewal; Windows and Linux, where the window that comes back may take the focus.
+**On Epic's real pages** it ran for the first time on Dec 23 2026 at 19:13, in a scheduled run, and was not renewed within the
+60 s. The log did not say why, so it now notes what the page shows. In a test copy without cookies, the hidden page loaded
+within about a second, showed no check, and stayed on the sign-in form.
+
+**Not tried:** a claim that goes through a checkout after a renewal; Windows and Linux, where the window that comes back may take the focus.
 
 **Known limits:** upstream's script reads the sign-in state for at most 5 s per page, so a store page that shows it later counts
 as not renewed, and the user is asked. A claim page that does not load again after a renewal costs the game its usual wait of a
