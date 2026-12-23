@@ -1,0 +1,47 @@
+/* FGCD's look, after upstream's stylesheet: the icon's yellow instead of green. */
+:root {
+  --brand: #ffc94d;
+  --brand-hover: #ffd676;
+  --brand-line: rgba(255, 201, 77, 0.4);
+  --on-brand: #2e2005;
+  /* Upstream's amber is too close to the yellow. */
+  --warn: #ff8a4c;
+
+  --header-height: 52px;
+  /* What is left on each side of a 560 px column in a wide window. */
+  --side: max(0px, (100vw - 560px) / 2);
+  /* A control reached with Tab must not stop under the header and the tabs. */
+  scroll-padding-top: 100px;
+}
+
+.game-claimed {
+  color: #60ea67;
+}
+
+/* The page scrolls, not #root, so that the header and the tabs can stick to the window. */
+.android #root {
+  overflow: visible;
+}
+
+.App {
+  padding-inline: var(--side);
+}
+
+.app-header,
+.tabs {
+  position: sticky;
+  z-index: 20;
+  margin-inline: calc(-1 * var(--side));
+}
+
+.app-header {
+  top: 0;
+  height: var(--header-height);
+  padding-inline: calc(12px + var(--side));
+}
+
+.tabs {
+  top: var(--header-height);
+  padding-inline: var(--side);
+  background: var(--bg);
+}

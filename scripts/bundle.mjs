@@ -4,6 +4,7 @@
 //   content-capture.js  the same in upstream's capture mode, for `fgcd claim --dry-run`
 //   frame.js            the content scripts upstream runs inside a page's frames
 //   window.js, .css     upstream's popup for FGCD's main window
+//   logo.svg            FGCD's icon without the margin a Dock icon has, for that window
 //   schedule.js         upstream's alarm rules, loaded by that window when the schedule changes
 //   upstream.json       upstream's values the Rust side uses
 import * as esbuild from "esbuild";
@@ -44,6 +45,22 @@ const standIns = (modules) => ({
         }));
     },
 });
+
+// The one text of upstream's popup that is not in its catalog.
+const windowTitle = {
+    name: "fgcd-window-title",
+    setup(build) {
+        build.onLoad({ filter: /[\\/]PopupHeader\.tsx$/ }, async ({ path: file }) => ({
+            contents: replaceOnce(await readFile(file, "utf8"), "<h1>Free Game Claimer</h1>", "<h1>Free Game Claimer Desktop</h1>", file),
+            loader: "tsx",
+        }));
+    },
+};
+
+function replaceOnce(text, from, to, file) {
+    if (text.split(from).length !== 2) throw new Error(`${file} no longer has ${from} once`);
+    return text.replace(from, to);
+}
 
 const BANNER = `// Free Game Claimer Desktop: page bundle built by scripts/bundle.mjs. GPL-3.0.
 // Contains upstream/wxt-dev-wxt (Free Game Claimer by spin311, GPL-3.0); source: https://github.com/spin311/epic-free-games-claim`;
@@ -203,11 +220,17 @@ await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);
 await bundle("window.ts", "window.js", WINDOW_STAND_INS, "production", {
+    plugins: [...popup.plugins, windowTitle],
     alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
     jsx: "automatic",
     jsxImportSource: "preact",
     minify: true,
 });
+const icon = path.join(root, "icons", "icon.svg");
+await writeFile(
+    path.join(dist, "logo.svg"),
+    replaceOnce(await readFile(icon, "utf8"), 'viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"', icon),
+);
 await bundle("schedule.ts", "schedule.js", BACKGROUND_STAND_INS, "production", { format: "esm", minify: true });
 // Last: build.rs takes the age of upstream.json for that of all of dist/.
 await writeUpstreamValues(Object.keys(frame.metafile.inputs));

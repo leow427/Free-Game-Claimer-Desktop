@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 // The page bundles are built by npm, not cargo; without them there is nothing to claim with.
-const BUNDLE_FILES: [&str; 8] = [
+const BUNDLE_FILES: [&str; 9] = [
     "dist/background.js",
     "dist/content.js",
     "dist/content-capture.js",
@@ -11,11 +11,13 @@ const BUNDLE_FILES: [&str; 8] = [
     "dist/window.js",
     "dist/window.css",
     "dist/schedule.js",
+    "dist/logo.svg",
     "dist/upstream.json",
 ];
 /// What scripts/bundle.mjs reads.
-const BUNDLE_SOURCES: [&str; 7] = [
+const BUNDLE_SOURCES: [&str; 8] = [
     "page",
+    "icons/icon.svg",
     "scripts",
     "package.json",
     "package-lock.json",

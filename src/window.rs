@@ -34,7 +34,7 @@ pub struct State {
 
 const WINDOW: &str = "main";
 const TITLE: &str = "Free Game Claimer Desktop";
-const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Free Game Claimer</title>\
+const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Free Game Claimer Desktop</title>\
     <link rel=\"stylesheet\" href=\"/window.css\"><div id=\"root\"></div><script src=\"/window.js\"></script></html>";
 /// Its own files, the games' images from the stores and nothing else; `blob:` is the Claimed tab's CSV.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src 'self' blob:";
@@ -75,8 +75,8 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             "/window.js" => file("text/javascript", include_bytes!("../dist/window.js")),
             "/window.css" => file("text/css", include_bytes!("../dist/window.css")),
             "/schedule.js" => file("text/javascript", include_bytes!("../dist/schedule.js")),
-            "/icon/48.png" => file("image/png", include_bytes!("../upstream/wxt-dev-wxt/public/icon/96.png")),
-            "/icon/128.png" => file("image/png", include_bytes!("../upstream/wxt-dev-wxt/public/icon/128.png")),
+            // Upstream's names for its own icon, in the header and in place of a game's missing image.
+            "/icon/48.png" | "/icon/128.png" => file("image/svg+xml", include_bytes!("../dist/logo.svg")),
             _ => Response::builder().status(404).body(Vec::new()).expect("the response is valid"),
         });
     });

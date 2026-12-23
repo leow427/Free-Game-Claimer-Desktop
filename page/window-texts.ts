@@ -4,6 +4,7 @@ type Entry = { message: string; placeholders?: Record<string, { content: string 
 const TEXTS: Record<string, string> = {
     accessRequestFailed: "FGCD could not use $SITE$.",
     claimedEmpty: "Games FGCD claims show up here.",
+    claimedOlderNote: "Some games claimed earlier may be missing here.",
     frequencyBrowserStart: "When FGCD starts",
     healthActionHelp:
         "$STORE$ wants you to do something on a game's page first, such as confirm your age or pass a security check. Press \"Try again\" and do it in the window that opens; the claim then finishes by itself.",
@@ -27,6 +28,8 @@ const TEXTS: Record<string, string> = {
     welcomeFirstClaimRunning: "FGCD is checking the stores…",
     welcomeText:
         "It claims free games with your own store accounts. Epic and Steam are already on; tick the box of any other store you use. Then choose Log in next to each one and sign in once, in the window that opens; tick Remember me, or the store may soon sign you out. FGCD never sees your password, and it keeps running in the menu bar after you close this window.",
+    // Upstream's has the extension's version, which is not FGCD's.
+    whatsNewTitle: "What's new",
 };
 
 export function withWindowTexts(catalog: Record<string, Entry>): Record<string, Entry> {

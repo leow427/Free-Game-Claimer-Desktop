@@ -336,6 +336,12 @@ The owner asked for a window that looks like the extension, as light and fast as
 - **It is upstream's popup, unchanged, on Preact instead of React** (`page/window*.ts`, `scripts/bundle.mjs`). This
   replaces the earlier plan of a settings window in plain TypeScript: a copy would have to follow upstream's popup
   by hand. Upstream's Android layout makes it fill the window. The script is 141 KB, 44 KB gzipped.
+- **FGCD's own look on top** (Dec 23 2026, the owner's choice from a mockup; the layout stays upstream's). `page/window.css`
+  comes after upstream's stylesheet: the icon's yellow instead of green, warnings in orange since upstream's amber is too
+  close to it, "In library" still green, the header and tabs stay while the page scrolls, and a wide window keeps a 560 px
+  column. The bundle puts "Free Game Claimer Desktop" into upstream's header and fails if that text is gone; upstream's
+  icon addresses answer with FGCD's icon (`dist/logo.svg`, cut from `icons/icon.svg`). Tried in WebKit at 360 and 1100 px.
+  Not seen on Windows and Linux, where the title may need two lines beside Donate; the owner would then drop "Desktop".
 - **It is a process of its own** (`fgcd window`, `src/window.rs`), so the tray still has no webview and the window
   uses memory only while open. The two talk over stdin and stdout: clicks go to the tray, busy and claiming come back.
 - **It opens when the user starts FGCD and from the tray's "Open FGCD".** Start at login passes `--login` and opens

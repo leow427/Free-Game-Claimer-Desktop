@@ -4,6 +4,8 @@ import { storageChanged } from "./window-storage";
 // Upstream's full-screen layout, which it has for Firefox on Android: as wide as the window, with no 600 px limit.
 import "./window-layout";
 import "@/entrypoints/popup/main.tsx";
+// After upstream's stylesheet, which it changes.
+import "./window.css";
 
 Object.assign(globalThis, { __fgcd: { storageChanged } });
 
