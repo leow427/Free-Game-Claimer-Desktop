@@ -144,6 +144,9 @@ Solved, but each cost time and could again.
 
 - `local:epicLoggedIn: true` says what the last Epic page showed, not that the session is alive. Only a store page proves it; a
   run with nothing to claim opens none.
+- Steam's and IndieGala's sign-in pages do not say that a visitor is signed out, so upstream's scripts record nothing there and
+  an old "signed in" stays. FGCD forgets it when a sign-in window opens. Until then the label can be wrong: upstream's look-ups for
+  Steam, GOG and IndieGala only ever record "signed in", and a claim is what finds out.
 - Sessions belong to a name: the process name for `cargo` builds on macOS, the bundle identifier for an installed app and on
   Windows and Linux. Another name means signed out. A test copy without `FGCD_DATA_DIR` on Windows or Linux opens the real ones.
 - A cookie without an expiry date is gone when FGCD's process ends. That is what "Remember me" changes.

@@ -369,6 +369,9 @@ FGCD needs next to nothing. What they led to:
   "Got it", an unused store's "Sign in" stands out, and the window and the menu use the same words.
 - **A sign-in window says when it worked and closes itself** 5 s later, since WebKit writes a cookie up to 5 s late. Prime Gaming's
   stays open: nothing on Amazon's page tells FGCD about the sign-in. "Open store" stays open too, so a claim by hand is made there.
+- **Opening a sign-in window forgets that the store was signed in** (found by the owner in the installed app, Dec 23 2026: "Signed
+  in" beside a login page). The store's page says it again within seconds if it is still so. A "signed out" is kept, since the
+  menu's reminder rests on it.
 - **A popup that stays empty says so in its title** and points to email and password. That is what "Sign in with Google" does.
 - **macOS asks about notifications later,** once the first thing the user started has ended or the window is closed.
 - **IndieGala is left alone while it is off.** Upstream asked it in every run.
