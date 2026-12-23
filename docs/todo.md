@@ -54,7 +54,7 @@ Claim now and scheduled runs include it from then on.
 - [ ] **See FGCD's own notifications by hand,** in the installed app: a captcha, a missed giveaway, one while a window of FGCD's is in
   front, a click on one, and that none come while nobody is there. They are built, but macOS shows none before the user
   agreed to them, so none has been seen yet. It asks once the first thing the user started has ended, or the window is closed.
-- [ ] **See the menu's warnings for real:** the app moved while it runs, and notifications switched off.
+- [ ] **See the menu's new lines for real:** the next check, the app moved while it runs, and notifications switched off.
 - [ ] **Try the main window signed in:** a claim started from it, links opening in the browser.
 - [ ] **"Running in Background" in the Dock (macOS 27),** the faint dot, once the main window is closed (**owner** wants it).
   Apple's support page 125671 shows it for an app that goes on after it was quit, without saying which processes count. FGCD

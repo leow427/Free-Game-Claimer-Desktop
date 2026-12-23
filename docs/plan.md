@@ -377,10 +377,11 @@ FGCD needs next to nothing. What they led to:
 
 **Tried in a test copy** with empty data (Dec 23 2026): the first start, "Claim now" signed out, which now says "you're not signed
 in" with a link, and a sign-in window that was told "signed in", said so in its title and closed after 5 s. Trying it showed that a
-new user waited a minute for the renewal of a sign-in that never was; now there is none then.
+new user waited a minute for the renewal of a sign-in that never was; now there is none then, and that run took 15 s instead of
+76. A tray whose app was moved away went on running and did not try again and again.
 
-**Tried with unit tests only:** a real sleep, a missing network, a moved app, the notifications, and a sign-in window that closes
-after a real sign-in.
+**Tried with unit tests only:** a real sleep, a missing network, the notifications, the menu's new lines, and a sign-in window that
+closes after a real sign-in.
 
 **Left as it is:** the window asks for changes four times a second while it is open, which costs little.
 
