@@ -1,18 +1,20 @@
 //! One game's claim in a tab, as upstream's content script there reports it: plain values in, and what they mean for the
 //! log, the summary and the host (src/claim.rs) out.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::Url;
 
-use super::listed;
+use super::{link, listed};
 use crate::attempts::{self, Event, Mode, Outcome};
 use crate::storage::Storage;
 use crate::upstream::{DRY_RUN_STOP, UPSTREAM, epic_product_key, scripts_on};
 
 const STEAM: &str = "Steam";
+const PRIME: &str = "Prime Gaming";
 pub const CLAIMED: &str = "claimed";
 const SIGNED_OUT: &str = "signed out";
 pub const NOT_REACHED: &str = "not tried, its page did not load or answer";
+const NOT_LINKED: &str = "needs your Epic account linked at Amazon";
 
 /// A claim tab's attempt, for the log and the run's summary.
 #[derive(Debug, Default)]
@@ -32,6 +34,8 @@ pub struct Claim {
     captcha_passed: bool,
     is_confirmed: bool,
     is_owned: bool,
+    /// Its store sent the user to Epic to link the account there.
+    needs_link: bool,
     report: Option<&'static str>,
 }
 
@@ -163,12 +167,21 @@ impl Claim {
         self.needs_user.then(|| Next::AskUser { what, may_pass_by_itself: may_pass_by_itself(problem, detail_key) })
     }
 
+    /// The page asked for a popup at `url`. Gives the log's line, once, if that means that the Epic account is not linked.
+    pub fn meet_popup(&mut self, url: &Url) -> Option<Event> {
+        let is_new = self.store == PRIME && !self.needs_link && link::is_epics(url);
+        self.needs_link |= is_new;
+        is_new.then(|| Event::LinkNeeded { store: self.store.clone() })
+    }
+
     /// How it ended. `is_signed_out`: what storage says of its store.
     pub fn result(&self, is_signed_out: bool) -> &'static str {
         if self.is_confirmed {
             CLAIMED
         } else if self.is_owned {
             "already owned"
+        } else if self.needs_link {
+            NOT_LINKED
         } else if let Some(report) = self.report {
             report
         } else if !self.is_told {
@@ -213,6 +226,23 @@ impl Claim {
     pub fn epic_attempts_left(&self, result: &str, attempts: &Value) -> Option<Value> {
         let key = self.key.as_deref().filter(|_| result == NOT_REACHED)?;
         Some(listed::without_epic_attempt(attempts, key))
+    }
+
+    /// The same for a Prime Gaming offer that waits for the Epic account to be linked: with upstream's note it would wait
+    /// up to a day after that too.
+    pub fn prime_attempts_left(&self, result: &str, opened_url: &Url, attempts: &Value) -> Option<Value> {
+        let is_this = |link: &str| Url::parse(link).is_ok_and(|link| link == *opened_url);
+        (result == NOT_LINKED).then(|| listed::without_attempts(attempts, is_this))
+    }
+
+    /// What `link::LINK_PAGE_KEY` is to hold from now on, if this claim tells: its page, or nothing once an offer for
+    /// Epic was claimed.
+    pub fn link_page(&self, result: &str) -> Option<Value> {
+        if result == NOT_LINKED {
+            return Some(json!(format!("https://{}", self.path)));
+        }
+        let is_for_epic = self.store == PRIME && self.path.contains("-epic/dp/");
+        (is_for_epic && self.has_game()).then_some(Value::Null)
     }
 }
 
@@ -417,6 +447,48 @@ mod tests {
             assert_eq!(left(&opened(), tried), None, "{tried}: upstream's note stays as upstream left it");
         }
         assert_eq!(left(&claim("https://store.steampowered.com/app/1/A/"), NOT_REACHED), None);
+    }
+
+    const EPIC_OFFER: &str = "https://luna.amazon.com/claims/a-epic/dp/1?ref=x";
+
+    #[test]
+    fn a_popup_on_epics_site_says_that_the_account_is_not_linked() {
+        let epics = Url::parse("https://www.epicgames.com/id/authorize?state=secret").unwrap();
+        let mut offer = claim(EPIC_OFFER);
+        assert_eq!(offer.meet_popup(&Url::parse("https://www.amazon.com/").unwrap()), None);
+        assert_eq!(offer.result(false), "its page ended without a report");
+        assert_eq!(offer.meet_popup(&epics), Some(Event::LinkNeeded { store: PRIME.into() }));
+        assert_eq!(offer.meet_popup(&epics), None, "logged once");
+        assert_eq!(offer.result(true), NOT_LINKED);
+        offer.follow(&report("claimConfirmed", Value::Null));
+        assert_eq!(offer.result(false), CLAIMED);
+        let mut other = epic();
+        assert_eq!(other.meet_popup(&epics), None, "Epic's own popups mean something else");
+        assert_eq!(other.result(false), "its page ended without a report");
+    }
+
+    #[test]
+    fn an_offer_that_waits_for_the_link_is_tried_again() {
+        let other = "https://luna.amazon.com/claims/b-epic/dp/2";
+        let attempts = json!({ EPIC_OFFER: "2026-12-23T00:00:00.000Z", other: "2026-12-23T00:01:00.000Z" });
+        let left = |result| claim(EPIC_OFFER).prime_attempts_left(result, &Url::parse(EPIC_OFFER).unwrap(), &attempts);
+        assert_eq!(left(NOT_LINKED), Some(json!({ other: "2026-12-23T00:01:00.000Z" })));
+        assert_eq!(left("its page ended without a report"), None);
+        assert_eq!(left(CLAIMED), None);
+    }
+
+    #[test]
+    fn the_page_to_link_at_is_kept_until_an_offer_for_epic_is_claimed() {
+        assert_eq!(claim(EPIC_OFFER).link_page(NOT_LINKED), Some(json!("https://luna.amazon.com/claims/a-epic/dp/1")), "no query");
+        assert_eq!(claim(EPIC_OFFER).link_page(SIGNED_OUT), None);
+        let claimed = |address: &str| {
+            let mut claim = claim(address);
+            claim.follow(&report("claimConfirmed", Value::Null));
+            claim.link_page(CLAIMED)
+        };
+        assert_eq!(claimed(EPIC_OFFER), Some(Value::Null));
+        assert_eq!(claimed("https://luna.amazon.com/claims/b-aga/dp/2"), None, "for Amazon Games, which needs no link");
+        assert_eq!(claimed("https://store.epicgames.com/p/a"), None);
     }
 
     #[test]

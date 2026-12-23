@@ -103,6 +103,8 @@ pub enum Event {
     HeldForNextRun { product: String },
     /// Its claim page closed before upstream's script there was told to claim.
     PageNotReached { store: String, path: String },
+    /// A claim there needs the user's Epic account linked to the store's.
+    LinkNeeded { store: String },
     /// Epic's sign-in page was opened hidden, to sign the user in by itself.
     RenewalStarted { store: String },
     RenewalEnded { store: String, renewed: bool },

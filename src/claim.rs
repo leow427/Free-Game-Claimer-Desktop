@@ -8,11 +8,12 @@
 //!
 //! Here are the process, the run's loop and what the `Host` keeps. The rest of the host is in the modules below:
 //! `calls` answers the background, `tabs` holds the windows, `store_pages` listens to them, `renewal` renews Epic's
-//! sign-in. What they decide is in `options`, `game`, `listed`, `mailbox`, `summary` and src/flow.rs, which work on
-//! plain values, so that a test can reach it without a window.
+//! sign-in. What they decide is in `options`, `game`, `link`, `listed`, `mailbox`, `summary` and src/flow.rs, which
+//! work on plain values, so that a test can reach it without a window.
 
 mod calls;
 mod game;
+pub mod link;
 mod listed;
 mod mailbox;
 mod options;
@@ -69,6 +70,8 @@ enum HostEvent {
     /// The background page called Rust.
     Call(Value, UriSchemeResponder),
     Page(u64, PageEvent),
+    /// A page asked for a popup and got none.
+    Popup(u64, Url),
     /// A page's reply to exchange number `.1`.
     Exchanged(u64, u64, String),
     /// What `execute` returned for call `n`.
@@ -317,6 +320,7 @@ impl Host {
         match event {
             HostEvent::Call(call, responder) => self.handle_call(&call, responder),
             HostEvent::Page(id, event) => self.handle_page_event(id, event),
+            HostEvent::Popup(id, url) => self.note_popup(id, &url),
             HostEvent::Exchanged(id, number, raw) => self.handle_reply(id, number, &raw),
             HostEvent::Executed(n, raw) => self.handle_executed(n, &raw),
             HostEvent::WindowGone(label) => {
