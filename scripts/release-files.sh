@@ -14,6 +14,7 @@ key=$HOME/.tauri/fgcd.key
 version=$(cargo pkgid --offline | sed 's/.*[#@]//')
 [ -z "$(git status --porcelain)" ] || stop "Commit everything first, so that the release is what the tag says."
 [ -f "$key" ] || stop "The update key is missing: $key"
+[ -s "$key.pub" ] || stop "The public half of the update key is missing: $key.pub"
 [ "$(node -p 'require("./tauri.conf.json").plugins.updater.pubkey')" = "$(cat "$key.pub")" ] || stop "$key is not the key whose public half is in tauri.conf.json, so no installed copy would take the update."
 # Before the long part. Only the owner's keychain has it: xcrun notarytool store-credentials fgcd-notary
 xcrun notarytool history --keychain-profile fgcd-notary >/dev/null || stop "Apple's notary service does not answer to the profile fgcd-notary."

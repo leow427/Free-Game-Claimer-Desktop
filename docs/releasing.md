@@ -6,7 +6,8 @@ release needs the owner's word (AGENTS.md).
 ## How an installed FGCD updates itself
 
 - The tray looks once a day, first soon after it starts, by running `fgcd update` as a process of its own. It does so only
-  while no claim run and no window of FGCD's is open, and no claim run starts meanwhile.
+  while no claim run and no window of FGCD's is open, and no claim run starts meanwhile. Without an answer, as right after
+  waking, it looks again an hour later.
 - `fgcd update` reads `latest.json` from the newest release on GitHub. A higher version is downloaded, its signature checked,
   and the app exchanged in one step. The tray then starts itself again from the new version, without a window.
 - Only a file signed with the update key gets installed. The signature also holds the version, so that nobody who can answer in

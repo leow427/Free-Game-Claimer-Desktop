@@ -346,8 +346,8 @@ app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 **Updates, tried Dec 23 2026** with two signed copies under a test identity, a throwaway key and a server on the same Mac. The
 tray of the older copy found the newer one, put it in its place and started it; its signature was still valid.
 An update was refused, and the app left as it was, when its file had one byte changed, when it was announced under a higher version than
-it was signed for, and when FGCD may not write to the folder it is in. Without an answer from the server nothing happens until
-the next day. How it works and how a release is made: [releasing.md](releasing.md). Not tried: an update from GitHub, and one
+it was signed for, and when FGCD may not write to the folder it is in. Without an answer from the server FGCD looks again
+an hour later. How it works and how a release is made: [releasing.md](releasing.md). Not tried: an update from GitHub, and one
 of a notarized app.
 
 ## Linking the Epic account at Amazon (Dec 23 2026)

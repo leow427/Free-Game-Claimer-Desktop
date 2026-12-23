@@ -11,6 +11,17 @@ pub const EXIT_NOT_INSTALLED: i32 = 5;
 
 const INTERVAL_MS: u64 = 24 * 60 * 60 * 1000;
 
+/// Without an answer: right after waking there is often no network yet.
+const RETRY_MS: u64 = 60 * 60 * 1000;
+
+/// The time from which the next check is counted, for one at `at` that ended with `code`.
+pub fn counts_from(code: Option<i32>, at: u64) -> u64 {
+    match code {
+        Some(0 | EXIT_UPDATED | EXIT_NOT_INSTALLED) => at,
+        _ => at.saturating_sub(INTERVAL_MS - RETRY_MS),
+    }
+}
+
 /// Also when the clock went back.
 pub fn is_check_due(last: Option<u64>, now: u64) -> bool {
     last.is_none_or(|last| now < last || now - last >= INTERVAL_MS)
@@ -43,8 +54,8 @@ pub fn run(context: tauri::Context, mut log: crate::attempts::Log) -> ! {
             eprintln!("fgcd: could not look for an update: {error}");
             1
         }
-        Err(Failed::Install { version, error }) => {
-            log.record(&Event::UpdateFailed { version, error });
+        Err(Failed::Install { version, reason }) => {
+            log.record(&Event::UpdateFailed { version, reason });
             EXIT_NOT_INSTALLED
         }
     };
@@ -54,7 +65,7 @@ pub fn run(context: tauri::Context, mut log: crate::attempts::Log) -> ! {
 #[cfg(target_os = "macos")]
 enum Failed {
     Check(String),
-    Install { version: String, error: String },
+    Install { version: String, reason: &'static str },
 }
 
 /// The version installed, or none when this is the newest.
@@ -65,21 +76,25 @@ async fn update(app: &tauri::AppHandle) -> Result<Option<String>, Failed> {
     const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
     let check = |error: tauri_plugin_updater::Error| Failed::Check(error.to_string());
     let updater = app.updater_builder().timeout(TIMEOUT).build().map_err(check)?;
-    let Some(update) = updater.check().await.map_err(check)? else {
+    let Some(mut update) = updater.check().await.map_err(check)? else {
         return Ok(None);
     };
+    // The look-up's is not handed on to it.
+    update.timeout = Some(TIMEOUT);
     let version = update.version.clone();
+    let failed = |reason, error: tauri_plugin_updater::Error| {
+        eprintln!("fgcd: {reason}: {error}");
+        Failed::Install { version: version.clone(), reason }
+    };
     // The updater would ask for an administrator's password, which nobody may be there to give.
     let is_replaceable = installed_app().is_some_and(|app| is_writable(&app) && app.parent().is_some_and(is_writable));
-    let installed = if is_replaceable {
-        update.download_and_install(|_, _| {}, || {}).await.map_err(|error| error.to_string())
-    } else {
-        Err("FGCD may not replace itself where it is".into())
-    };
-    match installed {
-        Ok(()) => Ok(Some(version)),
-        Err(error) => Err(Failed::Install { version, error }),
+    if !is_replaceable {
+        return Err(Failed::Install { version, reason: "FGCD may not replace itself where it is" });
     }
+    // Its signature is checked here, and once more before it is installed.
+    let file = update.download(|_, _| {}, || {}).await.map_err(|error| failed("the download failed or is not signed as it should be", error))?;
+    update.install(file).map_err(|error| failed("the new version could not be put in place", error))?;
+    Ok(Some(version))
 }
 
 #[cfg(target_os = "macos")]
@@ -96,6 +111,20 @@ fn is_writable(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_check_without_an_answer_is_due_again_in_an_hour() {
+        const NOW: u64 = 1_800_000_000_000;
+        for code in [Some(0), Some(EXIT_UPDATED), Some(EXIT_NOT_INSTALLED)] {
+            assert_eq!(counts_from(code, NOW), NOW);
+        }
+        // No network, a claim run still going, stopped.
+        for code in [Some(1), Some(crate::EXIT_BUSY), None] {
+            let last = counts_from(code, NOW);
+            assert!(!is_check_due(Some(last), NOW + RETRY_MS - 1), "{code:?}");
+            assert!(is_check_due(Some(last), NOW + RETRY_MS), "{code:?}");
+        }
+    }
 
     #[test]
     fn a_check_is_due_once_a_day() {

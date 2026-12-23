@@ -182,6 +182,8 @@ impl Tray {
         {
             let code = status.ok().and_then(|status| status.code());
             if child.what == UPDATING {
+                self.settings.looked_for_update = self.settings.looked_for_update.map(|at| update::counts_from(code, at));
+                self.save_settings();
                 self.is_updated = code == Some(update::EXIT_UPDATED);
                 if code == Some(update::EXIT_NOT_INSTALLED) {
                     notify::show(TITLE, "A new version is out but could not be installed. Please download it from GitHub.");
@@ -192,9 +194,6 @@ impl Tray {
             self.child = None;
         }
         self.update_window();
-        if self.is_updated && self.child.is_none() && self.window.is_none() {
-            self.restart();
-        }
         if self.child.is_none() && !self.sign_ins.is_empty() {
             let store = self.sign_ins.remove(0);
             self.sign_in(&store);
@@ -221,6 +220,10 @@ impl Tray {
         if is_active && self.child.is_none() && (std::mem::take(&mut self.is_check_asked) || is_due) {
             self.start_scheduled(storage.get(INSTALLED_KEY).is_null());
             self.update_window();
+        }
+        // Only now, after what the user asked for meanwhile: the new version would know nothing of it.
+        if self.is_updated && self.child.is_none() && self.window.is_none() {
+            self.restart();
         }
         if self.child.is_none()
             && self.window.is_none()

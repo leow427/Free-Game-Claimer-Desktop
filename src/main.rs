@@ -101,9 +101,9 @@ fn lock_webview(data_dir: &Path) -> File {
     lock(data_dir, "webview.lock", "a claim run or a store window is open")
 }
 
-/// For the end of the process that has it, up to 10 s.
+/// For the end of the process that has it, up to 10 minutes: the tray cannot end while its menu is open.
 fn wait_for_lock(data_dir: &Path, name: &str) {
-    for _ in 0..100 {
+    for _ in 0..6000 {
         if File::open(data_dir.join(name)).is_ok_and(|file| file.try_lock().is_ok()) {
             return;
         }
