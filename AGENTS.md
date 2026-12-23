@@ -50,14 +50,15 @@ an implementation detail.
 
 ```bash
 npm ci && npm run bundle   # builds dist/ from upstream/ and page/; cargo needs it
+bash scripts/check.sh      # bundle, tests and clippy. No cargo build: it replaces the target/debug/fgcd the owner may be running
 cargo build
 cargo test
-cargo clippy --all-targets
+cargo clippy --all-targets -- -D warnings
 npm run update-upstream    # moves upstream/ to its newest version and checks it; see docs/claiming.md
 npx tauri build            # the macOS .app and .dmg; see docs/claiming.md for a test bundle
 ```
 
-The first four must be clean before a commit. `docs/claiming.md` says how to do a dry run and a real
+`bash scripts/check.sh` must pass before a commit. `docs/claiming.md` says how to do a dry run and a real
 claim run, and how to test a bundled app without opening the owner's session. `FGCD_DATA_DIR` points a test copy's log and storage somewhere else.
 
 ## Style
