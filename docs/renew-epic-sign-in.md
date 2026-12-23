@@ -33,7 +33,9 @@ few hours: the user is asked, once, as now.
 - **The hidden window's page** may only set `local:epicLoggedIn`. Its messages are refused.
 - **The tray** shows "Signed out, choose Sign in" and its "!" for that while nothing runs, and during a run only once the badge
   is "!", which upstream sets when a claim tells a problem. Before that the run may be about to renew the sign-in.
-- **The log** gets `renewal_started` and `renewal_ended` with whether it worked, and no address: a sign-in address carries tokens.
+- **The log** gets `renewal_started` and `renewal_ended` with whether it worked, and between them a `page` line each time the
+  window's page changes (since Dec 23 2026): its site, whether it shows a security check or a captcha and whether Epic says
+  signed in. No address: a sign-in address carries tokens.
   They answer question 1 in todo.md over time.
 
 ## Left out

@@ -10,7 +10,7 @@ use super::options::Trigger;
 use super::tabs::tab_id;
 use super::{CALL_TIMEOUT, Host, HostEvent, NOBODY_LISTENS};
 use crate::attempts::now_ms;
-use crate::extension::{extension_key, is_permitted, respond};
+use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::notify;
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::storage::{BADGE_KEY, INSTALLED_KEY};
@@ -67,7 +67,7 @@ impl Host {
                 notify::show(text("title")?, text("message")?);
                 Ok(Value::Null)
             }
-            "hasPermission" => Ok(json!(is_permitted(call))),
+            "hasPermission" => Ok(json!(is_permitted(call, uses_indiegala(&self.storage)))),
             "alarmCreate" => {
                 let alarm: Alarm = serde_json::from_value(call["alarm"].clone()).map_err(|error| error.to_string())?;
                 self.update_alarms(|storage| schedule::with_alarm(storage, alarm));

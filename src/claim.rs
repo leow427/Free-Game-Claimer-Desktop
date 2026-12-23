@@ -78,6 +78,8 @@ enum HostEvent {
     Exchanged(u64, u64, String),
     /// What `execute` returned for call `n`.
     Executed(u64, String),
+    /// What the renewal's page looks like.
+    Probed(String),
     WindowGone { label: String, has_crashed: bool },
 }
 
@@ -264,6 +266,7 @@ impl Host {
             self.announce_changes();
             self.expire_calls();
             self.close_stuck_request_tabs();
+            self.probe_renewal();
             self.expire_renewal();
             self.exchange_with_pages();
             if let Some(reason) = overdue(self.is_started, started.elapsed()) {
@@ -334,6 +337,7 @@ impl Host {
             HostEvent::Popup(id, url) => self.note_popup(id, &url),
             HostEvent::Exchanged(id, number, raw) => self.handle_reply(id, number, &raw),
             HostEvent::Executed(n, raw) => self.handle_executed(n, &raw),
+            HostEvent::Probed(raw) => self.log_renewal_page(&raw),
             HostEvent::WindowGone { label, has_crashed } => {
                 if label == BACKGROUND_WINDOW {
                     self.failure.get_or_insert("upstream's background page is gone".into());

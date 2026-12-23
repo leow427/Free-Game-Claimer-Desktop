@@ -15,7 +15,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
 use tauri::{Manager, RunEvent, Theme, UriSchemeResponder, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::extension::{extension_key, is_permitted, respond};
+use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
 use crate::storage::{BADGE_KEY, INSTALLED_KEY, Storage, write_private};
@@ -255,7 +255,7 @@ impl MainWindow {
                 let name = text("name")?;
                 self.update(ALARMS_KEY, |storage| schedule::without_alarm(storage, name))
             }
-            "hasPermission" => Ok(json!(is_permitted(call))),
+            "hasPermission" => Ok(json!(is_permitted(call, uses_indiegala(&self.storage)))),
             "claim" => self.ask_tray("claim"),
             "retryEpicClaim" => self.ask_tray("retry-epic"),
             "claimListedGame" => {

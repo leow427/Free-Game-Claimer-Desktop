@@ -7,8 +7,8 @@ use serde_json::Value;
 use super::game::Claim;
 use super::store_pages::PageMessage;
 use super::tabs::{Reload, Tab};
-use super::{CALL_TIMEOUT, Host};
-use crate::attempts::{self, Event};
+use super::{CALL_TIMEOUT, Host, HostEvent};
+use crate::attempts::{self, Event, Tracker, now_ms};
 use crate::pages::{self, Entry};
 use crate::signin;
 use crate::upstream::UPSTREAM;
@@ -16,11 +16,15 @@ use crate::upstream::UPSTREAM;
 pub const EPIC_LOGIN_KEY: &str = "local:epicLoggedIn";
 /// Epic's sign-in page signs the user in within seconds when it does so by itself.
 const RENEWAL_TIMEOUT: Duration = Duration::from_secs(60);
+const PROBE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The page is open in `window`.
 pub struct Renewal {
     pub window: u64,
     since: Instant,
+    probed_at: Option<Instant>,
+    /// Logs what the page shows, the only sign of why a renewal failed.
+    tracker: Tracker,
     /// The claim tab's "signed out", kept back until this has failed.
     pub kept: PageMessage,
 }
@@ -40,7 +44,7 @@ impl Host {
                 if let Some(tab) = self.tabs.get(&kept.tab).filter(|tab| tab.is_shown) {
                     let _ = tab.window.hide();
                 }
-                self.renewal = Some(Renewal { window, since: Instant::now(), kept });
+                self.renewal = Some(Renewal { window, since: Instant::now(), probed_at: None, tracker: Tracker::default(), kept });
             }
             Err(_) => {
                 self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: false });
@@ -74,6 +78,25 @@ impl Host {
         let _ = tab.window.navigate(tab.opened_url.clone());
         if tab.is_shown {
             let _ = tab.window.show();
+        }
+    }
+
+    pub fn probe_renewal(&mut self) {
+        let Some(renewal) = self.renewal.as_mut().filter(|it| it.probed_at.is_none_or(|at| at.elapsed() >= PROBE_INTERVAL)) else {
+            return;
+        };
+        renewal.probed_at = Some(Instant::now());
+        if let Some(tab) = self.tabs.get(&renewal.window) {
+            let events = self.events.clone();
+            let _ = tab.window.eval_with_callback(attempts::PROBE, move |raw| {
+                let _ = events.send(HostEvent::Probed(raw));
+            });
+        }
+    }
+
+    pub fn log_renewal_page(&mut self, raw: &str) {
+        if let (Some(renewal), Some(probe)) = (&mut self.renewal, attempts::parse_probe(raw)) {
+            renewal.tracker.observe(probe.page, now_ms()).iter().for_each(|event| self.log.record(event));
         }
     }
 

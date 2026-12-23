@@ -5,6 +5,7 @@
 //! signed-in user on to the store. For Prime Gaming it opens on the offer to link the Epic account at, while that is
 //! needed (src/claim/link.rs).
 
+use std::io::Write;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -20,7 +21,6 @@ use crate::store_window::{self, Handle, PageEvent};
 use crate::upstream::{Store, UPSTREAM, store_host};
 
 const WINDOW: &str = "signin";
-const PROBE: &str = include_str!("probe.js");
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// Claim runs wait for the window to close, so one left open must not hold them up for good.
 const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
@@ -88,6 +88,12 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
                 let mut signin = Signin { store, is_sign_in, link_page, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
+            });
+            // The limit above needs the app to answer, which it does not while a page's file dialog is open.
+            std::thread::spawn(|| {
+                std::thread::sleep(TIME_LIMIT + Duration::from_secs(5 * 60));
+                let _ = writeln!(std::io::stderr(), "fgcd: the store window did not end by itself");
+                std::process::exit(1);
             });
             Ok(())
         })
@@ -180,7 +186,7 @@ impl Signin {
                 store_window::close_finished_popups(self.window.app_handle());
                 if self.store.platform == attempts::EPIC {
                     let events = self.events.clone();
-                    let _ = self.window.eval_with_callback(PROBE, move |raw| {
+                    let _ = self.window.eval_with_callback(attempts::PROBE, move |raw| {
                         let _ = events.send(SigninEvent::Probed(raw));
                     });
                 }
