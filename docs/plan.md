@@ -245,7 +245,7 @@ fails when upstream has a content script FGCD does not list.
 
 **Not verified**
 
-- Signed in: GOG and Prime Gaming claims, a Steam key won on IndieGala's wheel, code redeeming, the Microsoft frame, and a full game on Steam.
+- Signed in: GOG claims, a Steam key won on IndieGala's wheel, code redeeming, the Microsoft frame, and a full game on Steam.
 - A claim while the display is locked or asleep, and a check that was missed while the Mac slept.
 - The tray's menu items by hand, notifications and the "user is present" check.
 - FGCD on Windows and Linux: it is compiled and its tests run there, no more (see "Windows and Linux").
@@ -425,6 +425,26 @@ Claim now was not used, since it also spins the wheel, which signing in to Indie
 
 **The wheel** was spun later the same evening by a Claim now, in a hidden window, 20 s after the run began. It won GalaSilver.
 A Steam key would go on to upstream's activation on Steam, which is not tried.
+
+## The first Prime Gaming claims (Dec 23 2026)
+
+Signed in by the owner, with Prime, on luna.amazon.com. Signing in turns on Prime Gaming and its Epic offers; Amazon Games offers
+are on by default, and those with a code (GOG, Microsoft, Legacy Games) stay off. Prime's offers cannot be claimed one by one,
+only by kind of store, so a Claim now takes all of them.
+
+- **First run:** Arcadia Fallen, for Amazon Games, was claimed in 3 s. All seven Epic offers ended after 9 s with "its page ended
+  without a report".
+- **The cause:** the owner's Epic account was not linked at Amazon. "Get game" then opens Epic's page in a popup, which a hidden
+  claim window drops. The owner linked it by hand in a window of FGCD's and claimed one offer, CLeM, there. The popup stayed
+  behind as a black window. What is wanted instead is in todo.md.
+- **Second run:** the other six Epic offers were claimed, each in 3 to 4 s, in hidden windows. No captcha showed.
+- **Checked:** a third run asked Amazon again, which listed all eight as claimed. The libraries at Epic and Amazon Games were
+  not looked at.
+
+**Open store** in the tray (`fgcd open <store>`) was built for this: the sign-in window without its change of settings. The
+command is tried; the menu item is not clicked yet.
+
+**Not tried:** a scheduled claim, an offer with a code, a regional Luna site.
 
 ## Steam, tested signed out (Dec 22 2026)
 

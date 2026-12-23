@@ -6,14 +6,15 @@ The way to a finished FGCD, most important first. Then the [open questions](#ope
 A finished item is deleted. An answered question is crossed out and keeps its answer.
 **Owner** marks what only the owner can do, such as signing in to a store.
 
-## Where it stands (Dec 22 2026)
+## Where it stands (Dec 23 2026)
 
 | Store | Real claims by FGCD | Next |
 |---|---|---|
 | Epic | 6: five in runs started by hand, one unattended in a hidden window | see that the sign-in lasts |
 | Steam | 1 free add-on, in a run started by hand | a full game, in a scheduled run |
 | IndieGala | 8 freebies and a spin of the wheel, in runs started by hand | a scheduled run |
-| GOG, Prime Gaming | none, tried signed out only | sign in, then a first claim |
+| Prime Gaming | 7: one for Amazon Games, six for Epic, in runs started by hand | a scheduled run; an offer with a code |
+| GOG | none, tried signed out only | sign in, then a first claim |
 
 **FGCD is finished when** a stranger can download it, open it without a warning, sign in to their stores and then hear from
 it only when a captcha or a store needs them; and when updates reach them.
@@ -44,7 +45,9 @@ Claim now and scheduled runs include it from then on.
   `storage.json` under `local:indieGalaWheelLastPrize`.
 - [ ] **GOG.** Sign in now, but a claim has to wait: on Dec 22 2026 its homepage had no giveaway. Until then a run can only
   show that the sign-in is seen.
-- [ ] **Prime Gaming,** with its codes redeemed at GOG, Microsoft and Legacy Games. The most parts, so last.
+- [ ] **Prime Gaming in a scheduled run.** Claims for Amazon Games and Epic work in runs started by hand (Dec 23 2026).
+- [ ] **Prime Gaming's codes,** redeemed at GOG, Microsoft and Legacy Games; these offers are off until switched on in the
+  window. On Dec 23 2026 there was one, WarBreeds for GOG, until Jan 8 2027. A revealed code must not be lost, so one at a time.
 
 ## 3. Make it the app the owner uses every day
 
@@ -68,6 +71,14 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Notarize the app,** so that macOS opens it without a warning. Needs the owner's Apple account (**owner**).
 - [ ] **Build for Intel Macs too.** The build is for Apple silicon only.
 - [ ] **A first start as a new user:** is upstream's welcome card enough to pick stores and sign in?
+- [ ] **Linking accounts must be easy** (**owner**, Dec 23 2026). Prime Gaming's Epic offers need the Epic account linked at
+  Amazon, and nothing in FGCD says so: seven claims only ended with "its page ended without a report". Wanted:
+  - No black window after linking: it closes by itself. Epic's popup probably asks to be closed when it is done, and wry
+    0.58.2 has no handler for that on macOS (`webViewDidClose`).
+  - Ideally the accounts are linked automatically. As far as known that means agreeing on Amazon's and Epic's pages for the
+    user, and FGCD never clicks in a store page (AGENTS.md). Look for a way that does not need it.
+  - Otherwise FGCD leads the user through it: it says which account is not linked and why that matters, opens the right page,
+    says what to click, and sees when it is done.
 - [ ] **Sign in with Google** opens a small window that stays grey on Epic. Make it work, or tell the user to sign in with
   email and password. Not urgent (**owner**), but many people sign in that way.
 - [ ] **Updates** for an installed FGCD. Without them an old copy stops claiming once a store changes.
@@ -141,7 +152,8 @@ Solved, but each cost time and could again.
 - A window that is never shown gets no animation frames and slow timers, and `BackgroundThrottlingPolicy::Disabled` does not
   change that. A page with an MP4 in it may never finish loading there, so FGCD goes on after 45 s. 20 s was too early: a slow
   Epic page then lost a claim that works.
-- A webview drops popups unless they are allowed, and gives no sign when a page fails to load.
+- A webview drops popups unless they are allowed, and gives no sign when a page fails to load. One that is allowed stays open,
+  empty, after its page asked to be closed.
 
 **Upstream**
 
@@ -153,6 +165,8 @@ Solved, but each cost time and could again.
 - "Captcha passed" only means that it is gone. "Claimed" for Steam only means that Steam answered OK.
 - `local:epicCheck: false` does not stop the request for Epic's list.
 - It lists games on Steam, never add-ons.
+- Its Prime Gaming script expects Amazon to leave the offer's page when an account is not linked. Amazon opens a popup instead,
+  so the script waits 8 s and closes the page without a word.
 
 **Working on the code**
 

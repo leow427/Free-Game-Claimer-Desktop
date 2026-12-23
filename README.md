@@ -5,8 +5,9 @@ Epic Games, Steam, GOG, IndieGala and Prime Gaming. It needs no browser extensio
 left open, so it works for Safari users too. macOS first; it also builds and passes its tests on Windows and Linux,
 but nobody has run it there yet.
 
-**Status: early.** On macOS, FGCD has claimed six Epic games, one of them in an automatic run in the background, and a free
-add-on on Steam. GOG, IndieGala and Prime Gaming have been tried signed out only. There is no release to download yet.
+**Status: early.** On macOS, FGCD has claimed six Epic games, one of them in an automatic run in the background, a free
+add-on on Steam, eight IndieGala freebies and seven Prime Gaming offers. GOG has been tried signed out only. There is no
+release to download yet.
 [docs/todo.md](docs/todo.md) says what is missing, [docs/plan.md](docs/plan.md) what is tested.
 
 ## Based on Free Game Claimer
