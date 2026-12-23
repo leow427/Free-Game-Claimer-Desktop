@@ -343,6 +343,13 @@ app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 - **It is finished** when the installed app has claimed by itself for a week, came through a restart of the Mac, and has
   updated itself once.
 
+**Updates, tried Dec 23 2026** with two signed copies under a test identity, a throwaway key and a server on the same Mac. The
+tray of the older copy found the newer one, put it in its place and started it; its signature was still valid.
+An update was refused, and the app left as it was, when its file had one byte changed, when it was announced under a higher version than
+it was signed for, and when FGCD may not write to the folder it is in. Without an answer from the server nothing happens until
+the next day. How it works and how a release is made: [releasing.md](releasing.md). Not tried: an update from GitHub, and one
+of a notarized app.
+
 ## Linking the Epic account at Amazon (Dec 23 2026)
 
 Prime Gaming's offers for Epic need the user's Epic account linked at Amazon. FGCD leads the user there, and the user agrees on
@@ -358,7 +365,8 @@ Epic's page; FGCD still clicks nothing.
 - **No black window any more:** on macOS the popups of a store window are FGCD's own windows and close within about a second of
   their page, or its opener, asking for it.
 - **Tried** with local pages only: five popups, four of which had to close and did. Not tried with Amazon's and Epic's pages, which needs
-  an account that is not linked.
+  an account that is not linked. The owner's log has the one real popup, from linking by hand on Dec 23 2026: it opened on
+  `www.epicgames.com`, as FGCD expects.
 
 **The wheel:** the run that wins a prize on IndieGala's wheel names it in its summary. The attempt log only says that there was one,
 since the text is the page's and may be a code.

@@ -46,6 +46,9 @@ fn is_false(value: &bool) -> bool {
 pub enum Event {
     AppStarted { version: String },
     AppQuit,
+    Updated { version: String },
+    /// There is a newer version, but it could not be put in place.
+    UpdateFailed { version: String, error: String },
     SigninOpened { store: String },
     StoreOpened { store: String },
     WindowClosed,

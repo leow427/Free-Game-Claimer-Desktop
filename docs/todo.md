@@ -63,15 +63,18 @@ Claim now and scheduled runs include it from then on.
 
 ## 4. Before anyone else can use it
 
-- [ ] **Notarize the app,** so that macOS opens it without a warning. Needs the owner's Apple account (**owner**).
-- [ ] **Build for Intel Macs too.** The build is for Apple silicon only.
+- [ ] **Set up the two keys of a release** (**owner**): Apple's notary service, and the update key, whose public half is still missing
+  in `tauri.conf.json`. [releasing.md](releasing.md) says how.
+- [ ] **Make the files of a release once** with `scripts/release-files.sh`, which also notarizes them, and open the app from the .dmg
+  on an Intel Mac too, if there is one.
 - [ ] **A first start as a new user:** is upstream's welcome card enough to pick stores and sign in?
 - [ ] **Try linking with an Epic account that is not linked at Amazon** (**owner** wants it easy). FGCD now says that it is needed
   and leads there, and the popup closes itself ([plan.md](plan.md#linking-the-epic-account-at-amazon-dec-23-2026)); none of it
   has met the real pages. `link_needed` in the log shows that FGCD saw it.
 - [ ] **Sign in with Google** opens a small window that stays grey on Epic. Make it work, or tell the user to sign in with
   email and password. Not urgent (**owner**), but many people sign in that way.
-- [ ] **Updates** for an installed FGCD. Without them an old copy stops claiming once a store changes.
+- [ ] **See an installed FGCD update itself from GitHub.** It works with test copies (plan.md); it needs a public repository and
+  two releases.
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` ([claiming.md](claiming.md)), at the latest when a store
   stops claiming or the nightly check on GitHub fails. It has not taken an update that changes store code yet; that one also
   needs a dry run.

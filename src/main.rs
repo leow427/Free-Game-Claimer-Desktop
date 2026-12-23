@@ -12,6 +12,7 @@ mod signin;
 mod storage;
 mod store_window;
 mod tray;
+mod update;
 mod upstream;
 mod window;
 
@@ -28,6 +29,7 @@ const USAGE: &str = "usage: fgcd [--login]                 run the tray app and 
        fgcd claim --scheduled        the same without showing a window, if upstream's schedule says it is time
        fgcd signin STORE             open a store's sign-in page: epic, steam, gog, indiegala or prime
        fgcd open STORE               open a store to look around with FGCD's sign-in; changes no settings
+       fgcd update                   put a newer FGCD in this one's place, if there is one; only for the macOS app
        fgcd log                      print the claim attempts and their captcha rate";
 
 const EXIT_USAGE: i32 = 2;
@@ -56,7 +58,10 @@ fn main() {
     notify::prepare();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        first if first.is_none_or(|first| first == autostart::LOGIN_FLAG) && args.len() < 2 => {
+        first if first.is_none_or(|first| [autostart::LOGIN_FLAG, tray::UPDATED_FLAG].contains(&first)) && args.len() < 2 => {
+            if first == Some(tray::UPDATED_FLAG) {
+                wait_for_lock(&data_dir, "tray.lock");
+            }
             let _lock = lock(&data_dir, "tray.lock", "FGCD is already running");
             tray::run(context, &data_dir, open_log(), first.is_some());
         }
@@ -76,6 +81,12 @@ fn main() {
         },
         // The tray's, which it talks to over its standard input and output.
         Some("window") if args.len() == 1 => window::run(context, open_storage()),
+        #[cfg(target_os = "macos")]
+        Some("update") if args.len() == 1 => {
+            // Not under a claim run that an earlier tray left going.
+            let _lock = lock_webview(&data_dir);
+            update::run(context, open_log())
+        }
         Some("log") if args.len() == 1 => match fs::read(&log_path) {
             // A line torn in the middle of a character costs that line only.
             Ok(log) => println!("{}\nlog: {}", attempts::summarize(&String::from_utf8_lossy(&log)), log_path.display()),
@@ -88,6 +99,16 @@ fn main() {
 /// Only one process uses the stores' webview data store at a time. The main window has one of its own.
 fn lock_webview(data_dir: &Path) -> File {
     lock(data_dir, "webview.lock", "a claim run or a store window is open")
+}
+
+/// For the end of the process that has it, up to 10 s.
+fn wait_for_lock(data_dir: &Path, name: &str) {
+    for _ in 0..100 {
+        if File::open(data_dir.join(name)).is_ok_and(|file| file.try_lock().is_ok()) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
 
 /// Held until the process ends, however it ends.
