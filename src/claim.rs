@@ -65,6 +65,8 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 const NOBODY_LISTENS: &str = "Receiving end does not exist";
 
 const LAST_OPENED_KEY: &str = "local:lastOpened";
+/// What IndieGala's wheel gave last, as its page put it.
+const WHEEL_PRIZE_KEY: &str = "local:indieGalaWheelLastPrize";
 
 enum HostEvent {
     /// The background page called Rust.
@@ -76,7 +78,7 @@ enum HostEvent {
     Exchanged(u64, u64, String),
     /// What `execute` returned for call `n`.
     Executed(u64, String),
-    WindowGone(String),
+    WindowGone { label: String, has_crashed: bool },
 }
 
 pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log: Log, mut storage: Storage) -> ! {
@@ -94,11 +96,12 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
     let data_dir = data_dir.to_path_buf();
     let window_events = events.clone();
     // Tauri would reload the page: the background would run twice, and a store page would have lost its claim.
+    // shortcut: elsewhere a crashed page is only given up as one that hangs, use wry's event there once it has one.
     #[cfg(target_os = "macos")]
     let builder = {
         let events = events.clone();
         builder.on_web_content_process_terminate(move |webview| {
-            let _ = events.send(HostEvent::WindowGone(webview.label().into()));
+            let _ = events.send(HostEvent::WindowGone { label: webview.label().into(), has_crashed: true });
         })
     };
     let app = builder
@@ -128,7 +131,7 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
         .expect("the app starts");
     let code = app.run_return(move |_, event| match event {
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } => {
-            let _ = window_events.send(HostEvent::WindowGone(label));
+            let _ = window_events.send(HostEvent::WindowGone { label, has_crashed: false });
         }
         // A run between two claims may have no store window open.
         RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
@@ -186,6 +189,8 @@ struct Host {
     fired: Vec<Alarm>,
     /// Upstream's time of the last run it counts, as it was before this one.
     last_opened: Value,
+    /// The wheel's last prize, as it was before this run.
+    last_prize: Value,
     last_number: u64,
     is_started: bool,
     /// Messages and storage changes.
@@ -206,6 +211,7 @@ impl Host {
         events: Sender<HostEvent>,
     ) -> Host {
         let last_opened = storage.get(LAST_OPENED_KEY).clone();
+        let last_prize = storage.get(WHEEL_PRIZE_KEY).clone();
         Host {
             app,
             background,
@@ -217,6 +223,7 @@ impl Host {
             log,
             storage,
             last_opened,
+            last_prize,
             events,
             handle: Handle::new(),
             tabs: HashMap::new(),
@@ -303,13 +310,17 @@ impl Host {
             let fired = if is_counted { alarms.clone() } else { fired };
             json!(schedule::after_run(alarms, &fired, schedule::is_on_the_hour(storage), now_ms()))
         });
-        let summary = summary::summary(&self.results, self.failure.as_deref());
+        let prize = summary::won_prize(&self.last_prize, self.storage.get(WHEEL_PRIZE_KEY));
+        // It is the page's own text and may be a code, so the log only says that there was one.
+        let logged = summary::with_prize(&self.results, prize.as_ref().map(|_| "a prize"));
+        let results = summary::with_prize(&self.results, prize.as_deref());
+        let summary = summary::summary(&results, self.failure.as_deref());
         let is_scheduled = self.trigger == Trigger::Scheduled;
         let before = self.storage.get(LAST_RUN_KEY);
-        if let Some(run) = summary::last_run(&self.results, self.failure.as_deref(), is_scheduled, before, now_ms()) {
+        if let Some(run) = summary::last_run(&results, self.failure.as_deref(), is_scheduled, before, now_ms()) {
             self.store(LAST_RUN_KEY, run);
         }
-        self.log.record(&Event::ClaimRunEnded { summary: summary.clone() });
+        self.log.record(&Event::ClaimRunEnded { summary: summary::summary(&logged, self.failure.as_deref()) });
         let mode = if self.trigger == Trigger::DryRun { " --dry-run (nothing ordered)" } else { "" };
         // Not `println!`, which panics when nobody reads stdout any more.
         let _ = writeln!(std::io::stdout(), "fgcd claim{mode}: {summary}");
@@ -323,12 +334,15 @@ impl Host {
             HostEvent::Popup(id, url) => self.note_popup(id, &url),
             HostEvent::Exchanged(id, number, raw) => self.handle_reply(id, number, &raw),
             HostEvent::Executed(n, raw) => self.handle_executed(n, &raw),
-            HostEvent::WindowGone(label) => {
+            HostEvent::WindowGone { label, has_crashed } => {
                 if label == BACKGROUND_WINDOW {
                     self.failure.get_or_insert("upstream's background page is gone".into());
                 }
                 // Closed by the user, its page crashed, or `close_tab` closed it a moment ago and now finds nothing.
                 if let Some(id) = label.strip_prefix("tab-").and_then(|id| id.parse().ok()) {
+                    if has_crashed {
+                        self.note_crash(id);
+                    }
                     self.close_tab(id);
                 }
             }

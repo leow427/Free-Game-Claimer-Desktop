@@ -14,6 +14,7 @@ const PRIME: &str = "Prime Gaming";
 pub const CLAIMED: &str = "claimed";
 const SIGNED_OUT: &str = "signed out";
 pub const NOT_REACHED: &str = "not tried, its page did not load or answer";
+const CRASHED: &str = "its page crashed";
 const NOT_LINKED: &str = "needs your Epic account linked at Amazon";
 
 /// A claim tab's attempt, for the log and the run's summary.
@@ -36,6 +37,7 @@ pub struct Claim {
     is_owned: bool,
     /// Its store sent the user to Epic to link the account there.
     needs_link: bool,
+    has_crashed: bool,
     report: Option<&'static str>,
 }
 
@@ -167,6 +169,12 @@ impl Claim {
         self.needs_user.then(|| Next::AskUser { what, may_pass_by_itself: may_pass_by_itself(problem, detail_key) })
     }
 
+    /// The process of its page crashed. Gives the log's line.
+    pub fn crash(&mut self) -> Event {
+        self.has_crashed = true;
+        Event::PageCrashed { store: self.store.clone(), path: self.path.clone() }
+    }
+
     /// The page asked for a popup at `url`. Gives the log's line, once, if that means that the Epic account is not linked.
     pub fn meet_popup(&mut self, url: &Url) -> Option<Event> {
         let is_new = self.store == PRIME && !self.needs_link && link::is_epics(url);
@@ -180,6 +188,8 @@ impl Claim {
             CLAIMED
         } else if self.is_owned {
             "already owned"
+        } else if self.has_crashed {
+            CRASHED
         } else if self.needs_link {
             NOT_LINKED
         } else if let Some(report) = self.report {
@@ -208,13 +218,20 @@ impl Claim {
         })
     }
 
+    /// Its page never took upstream's message, or crashed before the attempt began. From then on the order may be out: a
+    /// Steam page may ask for the license any time after the message, an Epic one goes on by itself from its checkout.
+    /// A second try then waits out upstream's day.
+    fn was_not_tried(&self, result: &str) -> bool {
+        result == NOT_REACHED || result == CRASHED && self.started_at.is_none()
+    }
+
     /// What is left of upstream's `attempts` at Steam's games when this one was not really tried.
     ///
     /// Upstream noted the attempts at all the run's games before it opened the first, and would wait a day to try them
     /// again. Signed out, it opens no more of them, so all are forgotten, as it does itself for IndieGala. No loop:
     /// runs are at least 15 minutes apart, and a scheduled one opens no Steam tab while the store is signed out.
     pub fn steam_attempts_left(&self, result: &str, opened_url: &Url, attempts: &Value) -> Option<Value> {
-        if self.store != STEAM || ![NOT_REACHED, SIGNED_OUT].contains(&result) {
+        if self.store != STEAM || !(result == SIGNED_OUT || self.was_not_tried(result)) {
             return None;
         }
         let is_untried = |link: &str| result == SIGNED_OUT || Url::parse(link).is_ok_and(|link| link == *opened_url);
@@ -224,15 +241,8 @@ impl Claim {
     /// The same for Epic's games. Upstream notes each just before it opens it, and forgets one that found the store
     /// signed out itself.
     pub fn epic_attempts_left(&self, result: &str, attempts: &Value) -> Option<Value> {
-        let key = self.key.as_deref().filter(|_| result == NOT_REACHED)?;
+        let key = self.key.as_deref().filter(|_| self.was_not_tried(result))?;
         Some(listed::without_epic_attempt(attempts, key))
-    }
-
-    /// The same for a Prime Gaming offer that waits for the Epic account to be linked: with upstream's note it would wait
-    /// up to a day after that too.
-    pub fn prime_attempts_left(&self, result: &str, opened_url: &Url, attempts: &Value) -> Option<Value> {
-        let is_this = |link: &str| Url::parse(link).is_ok_and(|link| link == *opened_url);
-        (result == NOT_LINKED).then(|| listed::without_attempts(attempts, is_this))
     }
 
     /// What `link::LINK_PAGE_KEY` is to hold from now on, if this claim tells: its page, or nothing once an offer for
@@ -241,7 +251,7 @@ impl Claim {
         if result == NOT_LINKED {
             return Some(json!(format!("https://{}", self.path)));
         }
-        let is_for_epic = self.store == PRIME && self.path.contains("-epic/dp/");
+        let is_for_epic = self.store == PRIME && link::is_for_epic(&self.path);
         (is_for_epic && self.has_game()).then_some(Value::Null)
     }
 }
@@ -468,13 +478,34 @@ mod tests {
     }
 
     #[test]
-    fn an_offer_that_waits_for_the_link_is_tried_again() {
-        let other = "https://luna.amazon.com/claims/b-epic/dp/2";
-        let attempts = json!({ EPIC_OFFER: "2026-12-23T00:00:00.000Z", other: "2026-12-23T00:01:00.000Z" });
-        let left = |result| claim(EPIC_OFFER).prime_attempts_left(result, &Url::parse(EPIC_OFFER).unwrap(), &attempts);
-        assert_eq!(left(NOT_LINKED), Some(json!({ other: "2026-12-23T00:01:00.000Z" })));
-        assert_eq!(left("its page ended without a report"), None);
-        assert_eq!(left(CLAIMED), None);
+    fn a_crash_ends_a_claim_that_was_not_confirmed() {
+        let mut offer = epic();
+        offer.follow(&health("captcha", "", ""));
+        assert_eq!(offer.crash(), Event::PageCrashed { store: attempts::EPIC.into(), path: "p/a".into() });
+        assert_eq!(offer.result(false), CRASHED);
+        offer.is_told = false;
+        assert_eq!(offer.result(true), CRASHED, "not one that never loaded");
+        offer.follow(&report("claimConfirmed", Value::Null));
+        assert_eq!(offer.result(false), CLAIMED);
+    }
+
+    #[test]
+    fn a_game_whose_page_crashed_is_tried_again_unless_its_order_may_be_out() {
+        let [epics, steams] = ["https://store.epicgames.com/p/a", "https://store.steampowered.com/app/1/A/"];
+        let is_given_back = |address: &str, has_started: bool| {
+            let mut claim = claim(address);
+            if has_started {
+                claim.start(false, 0);
+            }
+            claim.crash();
+            let attempts = json!({ address: "2026-12-22T00:00:00.000Z" });
+            let steam = claim.steam_attempts_left(claim.result(false), &Url::parse(address).unwrap(), &attempts);
+            steam.or(claim.epic_attempts_left(claim.result(false), &attempts)) == Some(json!({}))
+        };
+        for address in [epics, steams] {
+            assert!(is_given_back(address, false), "{address}");
+            assert!(!is_given_back(address, true), "{address}: upstream finds out at its own pace");
+        }
     }
 
     #[test]

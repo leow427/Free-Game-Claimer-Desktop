@@ -7,6 +7,21 @@ use super::game::CLAIMED;
 /// A claim tab that ended: its game's title and how.
 pub type GameResult = (String, &'static str);
 
+const WON: &str = "won on IndieGala's wheel";
+/// The page may write a prize of any length.
+const MAX_PRIZE_CHARS: usize = 60;
+
+/// The prize this run won, by what is stored of the last one `before` the run and `now`.
+pub fn won_prize(before: &Value, now: &Value) -> Option<String> {
+    let label = now["label"].as_str().filter(|_| now != before)?;
+    let label: String = label.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_PRIZE_CHARS).collect();
+    (!label.is_empty()).then_some(label)
+}
+
+pub fn with_prize(results: &[GameResult], prize: Option<&str>) -> Vec<GameResult> {
+    results.iter().cloned().chain(prize.map(|prize| (prize.into(), WON))).collect()
+}
+
 pub fn summary(results: &[GameResult], failure: Option<&str>) -> String {
     match failure {
         Some(failure) => format!("{}; {failure}", summarize(results)),
@@ -36,7 +51,7 @@ pub fn last_run(results: &[GameResult], failure: Option<&str>, is_scheduled: boo
     if is_empty && is_scheduled && before["claimed"] == true {
         return None;
     }
-    let has_claimed = failure.is_none() && results.iter().any(|(_, result)| *result == CLAIMED);
+    let has_claimed = failure.is_none() && results.iter().any(|(_, result)| [CLAIMED, WON].contains(result));
     Some(json!({ "at": now, "summary": summary(results, failure), "claimed": has_claimed }))
 }
 
@@ -49,6 +64,22 @@ mod tests {
         assert_eq!(summarize(&[]), "nothing to claim");
         let results = [("A".into(), "claimed"), ("B".into(), "signed out"), ("C".into(), "claimed")];
         assert_eq!(summarize(&results), "claimed: A, C; signed out: B");
+    }
+
+    #[test]
+    fn a_prize_is_named_by_the_run_that_won_it() {
+        let prize = |label: &str, at: &str| json!({ "label": label, "text": "Code: X-1", "wonAt": at });
+        let yesterdays = prize("10 GalaSilver", "2026-12-22T00:00:00.000Z");
+        let todays = prize("💿 10\n GalaSilver", "2026-12-23T00:00:00.000Z");
+        assert_eq!(won_prize(&yesterdays, &yesterdays), None, "no spin in this run");
+        assert_eq!(won_prize(&Value::Null, &Value::Null), None);
+        assert_eq!(won_prize(&yesterdays, &json!({ "wonAt": "x" })), None, "no label");
+        assert_eq!(won_prize(&yesterdays, &todays).as_deref(), Some("💿 10 GalaSilver"));
+        assert_eq!(won_prize(&Value::Null, &prize(&"é".repeat(99), "x")).unwrap().chars().count(), MAX_PRIZE_CHARS);
+        let results = with_prize(&[("A".into(), CLAIMED)], Some("10 GalaSilver"));
+        assert_eq!(summarize(&results), "claimed: A; won on IndieGala's wheel: 10 GalaSilver");
+        assert_eq!(last_run(&with_prize(&[], Some("x")), None, true, &Value::Null, 2).unwrap()["claimed"], true, "kept in the tray");
+        assert_eq!(summarize(&with_prize(&[], None)), "nothing to claim");
     }
 
     #[test]

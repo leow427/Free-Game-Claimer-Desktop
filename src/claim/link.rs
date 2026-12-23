@@ -1,6 +1,7 @@
 //! Prime Gaming's Epic offers need the user's Epic account linked at Amazon. A claim run that finds it is not keeps the
 //! offer's page, for the tray and the store window to lead the user there.
 
+use serde_json::Value;
 use tauri::Url;
 
 use super::listed;
@@ -10,9 +11,24 @@ use crate::upstream::{https_host, store_host};
 /// The page of an offer that was not claimed for it, without its query.
 pub const LINK_PAGE_KEY: &str = "fgcd:epicLinkPage";
 
+/// When upstream last tried each of Prime Gaming's offers, by its link.
+pub const ATTEMPTS_KEY: &str = "local:primeGamingClaimAttempts";
+
 /// "Get game" opens a popup on Epic's site when the account is not linked, and none when it is.
 pub fn is_epics(popup: &Url) -> bool {
     https_host(popup).is_some_and(|host| host == "epicgames.com" || host.ends_with(".epicgames.com"))
+}
+
+/// Whether an offer, by its address, goes to the user's Epic account: upstream's `detectExternalPlatform`.
+pub fn is_for_epic(offer: &str) -> bool {
+    offer.contains("-epic/dp/")
+}
+
+/// What is left of `ATTEMPTS_KEY` once an offer for Epic was claimed while the link was still asked for: the account is
+/// linked now, so the other offers for Epic need not wait out the day upstream gives each. None when nobody asked.
+pub fn attempts_once_linked(storage: &Storage) -> Option<Value> {
+    let is_asked_for = !storage.get(LINK_PAGE_KEY).is_null();
+    is_asked_for.then(|| listed::without_attempts(storage.get(ATTEMPTS_KEY), is_for_epic))
 }
 
 /// Where the user can link the account, while that is needed: not once the offer is over or claimed some other way, nor
@@ -33,7 +49,7 @@ pub fn is_claimed_at(page: &Url, url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     const PAGE: &str = "https://luna.amazon.com/claims/a-epic/dp/1";
 
@@ -77,6 +93,18 @@ mod tests {
             let listed = json!([{ "title": "A", "link": other }]);
             assert_eq!(needed(&[(LINK_PAGE_KEY, json!(other)), ("local:primeGamingGames", listed)]), None, "{other}");
         }
+    }
+
+    #[test]
+    fn offers_for_epic_are_tried_again_once_the_account_is_linked() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        let [epic, amazon] = ["https://luna.amazon.com/claims/b-epic/dp/2", "https://luna.amazon.com/claims/c-aga/dp/3"];
+        let at = "2026-12-23T00:00:00.000Z";
+        storage.set(ATTEMPTS_KEY, json!({ PAGE: at, epic: at, amazon: at })).unwrap();
+        assert_eq!(attempts_once_linked(&storage), None, "an ordinary claim, linked all along");
+        storage.set(LINK_PAGE_KEY, json!(PAGE)).unwrap();
+        assert_eq!(attempts_once_linked(&storage), Some(json!({ amazon: at })));
     }
 
     #[test]

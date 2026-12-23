@@ -212,10 +212,14 @@ impl Signin {
 
     /// The next run would say so too, but until then the tray would still ask for the link.
     fn note_link(&mut self, url: &Url) {
-        if self.link_page.take_if(|page| link::is_claimed_at(page, url)).is_some()
-            && let Err(error) = self.storage.set(link::LINK_PAGE_KEY, Value::Null)
-        {
-            eprintln!("fgcd: could not clear {}: {error}", link::LINK_PAGE_KEY);
+        if self.link_page.take_if(|page| link::is_claimed_at(page, url)).is_none() {
+            return;
+        }
+        let attempts = link::attempts_once_linked(&self.storage).map(|attempts| (link::ATTEMPTS_KEY, attempts));
+        for (key, value) in attempts.into_iter().chain([(link::LINK_PAGE_KEY, Value::Null)]) {
+            if let Err(error) = self.storage.set(key, value) {
+                eprintln!("fgcd: could not save {key}: {error}");
+            }
         }
     }
 
