@@ -1,4 +1,45 @@
 {
+  "permissions": {
+    "deny": [
+      "Read(~/Library/WebKit/fgcd)",
+      "Read(~/Library/WebKit/io.github.leow427.fgcd)",
+      "Read(~/Library/HTTPStorages/fgcd)",
+      "Read(~/Library/HTTPStorages/fgcd.*)",
+      "Read(~/Library/HTTPStorages/io.github.leow427.fgcd)",
+      "Read(~/Library/HTTPStorages/io.github.leow427.fgcd.*)",
+      "Edit(**/upstream/**)",
+      "Edit(**/.claude/hooks/**)",
+      "Edit(**/.claude/settings.json)",
+      "Edit(**/scripts/check.sh)",
+      "Bash(git reset *--hard*)",
+      "Bash(git clean *)",
+      "Bash(pkill *fgcd*)",
+      "Bash(killall *fgcd*)"
+    ],
+    "ask": [
+      "Bash(cargo run *)",
+      "Bash(target/*/fgcd)",
+      "Bash(target/*/fgcd *)",
+      "Bash(./target/*/fgcd)",
+      "Bash(./target/*/fgcd *)",
+      "Bash(./fgcd *)",
+      "Bash(/*/target/*/fgcd)",
+      "Bash(/*/target/*/fgcd *)",
+      "Bash(~/*/target/*/fgcd)",
+      "Bash(~/*/target/*/fgcd *)",
+      "Bash(open *Claimer*)",
+      "Bash(git push *--force*)",
+      "Bash(git push -f *)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git push * +*)",
+      "Bash(gh release *)",
+      "Bash(gh repo edit *)",
+      "Bash(git restore *)",
+      "Bash(git checkout -- *)",
+      "Bash(git checkout * -- *)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
