@@ -52,6 +52,8 @@ fn main() {
         Storage::open(path.clone()).unwrap_or_else(|error| fail(&format!("cannot read {}: {error}", path.display())))
     };
 
+    #[cfg(target_os = "macos")]
+    notify::prepare();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         first if first.is_none_or(|first| first == autostart::LOGIN_FLAG) && args.len() < 2 => {

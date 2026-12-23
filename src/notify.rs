@@ -12,6 +12,15 @@ fn send(title: &str, body: &str) -> Result<(), String> {
     if macos::is_bundled() { macos::send(title, body) } else { macos::send_as_script_editor(title, body) }
 }
 
+/// At the start of each process: macOS may ask the one whose window is in front whether to show a notification, also when
+/// another process of FGCD's sent it.
+#[cfg(target_os = "macos")]
+pub fn prepare() {
+    if macos::is_bundled() {
+        macos::center();
+    }
+}
+
 /// macOS asks the user once, and later calls change nothing. For when the user is there: FGCD opened by hand.
 #[cfg(target_os = "macos")]
 pub fn ask_permission() {
@@ -81,7 +90,8 @@ mod macos {
         }
     );
 
-    fn center() -> Retained<UNUserNotificationCenter> {
+    /// With its delegate, from the first call on.
+    pub fn center() -> Retained<UNUserNotificationCenter> {
         static HAS_DELEGATE: Once = Once::new();
         let center = UNUserNotificationCenter::currentNotificationCenter();
         HAS_DELEGATE.call_once(|| {
