@@ -31,6 +31,8 @@ pub struct Rate {
 /// run never orders.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Summaries {
+    /// The day of the oldest line: an old log has lost those before it (`Log::trim`).
+    since: Option<String>,
     pub manual: Summary,
     /// This and `dry_run` by store.
     pub auto: BTreeMap<String, Summary>,
@@ -45,6 +47,9 @@ pub fn summarize(log: &str) -> Summaries {
     let mut summaries = Summaries::default();
     let mut epic_starts: Vec<u64> = Vec::new();
     for entry in log.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+        if summaries.since.is_none() {
+            summaries.since = entry["at"].as_str().and_then(|at| at.get(..10)).map(String::from);
+        }
         // Lines from before claim runs existed have no mode: the owner clicked.
         // Lines from before the other stores existed name none: Epic's.
         let store = entry["store"].as_str().unwrap_or(EPIC).to_string();
@@ -105,6 +110,9 @@ impl std::fmt::Display for Summary {
 
 impl std::fmt::Display for Summaries {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        if let Some(since) = &self.since {
+            writeln!(f, "since {since}, the log's oldest line:")?;
+        }
         write!(f, "manual (the owner clicked):\n{}", self.manual)?;
         for (store, summary) in &self.auto {
             write!(f, "\nauto, {store} (fgcd claim):\n{summary}")?;
@@ -207,7 +215,7 @@ mod tests {
         assert_eq!((summaries.dry_run[EPIC].attempts, summaries.dry_run[EPIC].captcha_passed), (1, 1));
         assert!(!summaries.dry_run.contains_key("Steam"));
         let printed = summaries.to_string();
-        assert!(printed.starts_with("manual (the owner clicked):\n  attempts: 1\n"));
+        assert!(printed.starts_with("since 1970-01-01, the log's oldest line:\nmanual (the owner clicked):\n  attempts: 1\n"));
         assert!(printed.contains("auto, Epic Games (fgcd claim):\n  attempts: 3\n  met a captcha: 1 (passed: 0)\n"));
         assert!(printed.contains("\nauto, Steam (fgcd claim):\n  attempts: 1\n"));
         assert!(printed.contains("\nauto dry runs, Epic Games (fgcd claim --dry-run, stop before ordering):\n  attempts: 1\n  met a captcha: 1 (passed: 1)\n"));

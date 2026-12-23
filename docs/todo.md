@@ -52,14 +52,14 @@ Claim now and scheduled runs include it from then on.
 
 - [ ] **Run the installed app instead of the development build.** It keeps its own sessions, so sign in again there
   (**owner**). Build it signed ([claiming.md](claiming.md#building-a-signed-app)). Then check Start at login, the Dock icon, opening it again from the Dock, and Quit during a claim run.
-- [ ] **Notifications of FGCD's own.** They still appear as Script Editor's; a signed app can have its own, `src/notify.rs` says how. Then see by hand: a captcha, a
-  missed giveaway, and that none come while nobody is there.
+- [ ] **See FGCD's own notifications by hand,** in the installed app: a captcha, a missed giveaway, one while a window of FGCD's is in
+  front, a click on one, and that none come while nobody is there. They are built, but macOS shows none before the user
+  agreed to them, so none has been seen yet.
 - [ ] **Try the main window signed in:** a claim started from it, links opening in the browser.
 - [ ] **"Running in Background" in the Dock (macOS 27),** the faint dot, once the main window is closed (**owner** wants it).
   Apple's support page 125671 shows it for an app that goes on after it was quit, without saying which processes count. FGCD
   has no Dock icon of its own now (`LSUIElement`), so that may have to change. The Dock's "Stop Running in Background" would
   have to end FGCD cleanly.
-- [ ] **Keep `attempts.jsonl` from growing for ever.** It is small now, 36 KB.
 
 ## 4. Before anyone else can use it
 
@@ -124,6 +124,11 @@ Answered:
 ## Worth knowing
 
 Solved, but each cost time and could again.
+
+**Notifications**
+
+- macOS reports no error for a notification that it does not show for lack of permission, so FGCD asks for the permission's state
+  before it sends one. A question the user leaves unanswered counts as a no, and macOS does not ask again.
 
 **Sign-ins**
 
