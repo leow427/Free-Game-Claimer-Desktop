@@ -25,8 +25,8 @@ Opening FGCD shows its window, which is the extension's popup: settings, this we
 claimed. Closing it leaves FGCD running in the tray; Open FGCD in the tray menu brings it back. Started at
 login, FGCD opens no window.
 
-The tray menu also has a sign-in window for each store, Claim now, the last run's result and what
-waits for you, Claim automatically (every 6 hours unless you change it in the window) and Start at login.
+The tray menu also has a sign-in window for each store, Open store (the same window to look around in, which
+changes no settings), Claim now, the last run's result and what waits for you, Claim automatically (every 6 hours unless you change it in the window) and Start at login.
 Sign in to each store you want in FGCD's own window and tick "Remember me" where the store has it, or it soon forgets
 you. How long a sign-in lasts is up to the store. FGCD never sees the password.
 

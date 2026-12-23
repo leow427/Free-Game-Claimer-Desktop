@@ -26,10 +26,11 @@ const USAGE: &str = "usage: fgcd [--login]                 run the tray app and 
                                      URL, and exit; --dry-run is Epic only and stops before each order
        fgcd claim --scheduled        the same without showing a window, if upstream's schedule says it is time
        fgcd signin STORE             open a store's sign-in page: epic, steam, gog, indiegala or prime
+       fgcd open STORE               open a store to look around with FGCD's sign-in; changes no settings
        fgcd log                      print the claim attempts and their captcha rate";
 
 const EXIT_USAGE: i32 = 2;
-/// Another claim run or sign-in window has the webview's data store.
+/// Another claim run or store window has the webview's data store.
 const EXIT_BUSY: i32 = 3;
 
 fn main() {
@@ -63,10 +64,10 @@ fn main() {
             }
             Err(error) => usage(&error),
         },
-        Some("signin") if args.len() == 2 => match UPSTREAM.stores.iter().find(|store| store.id == args[1]) {
+        Some(command @ ("signin" | "open")) if args.len() == 2 => match UPSTREAM.stores.iter().find(|store| store.id == args[1]) {
             Some(store) => {
                 let _lock = lock_webview(&data_dir);
-                signin::run(context, store, open_log(), open_storage())
+                signin::run(context, store, command == "signin", open_log(), open_storage())
             }
             None => usage(&format!("unknown store: {}", args[1])),
         },
@@ -83,7 +84,7 @@ fn main() {
 
 /// Only one process uses the stores' webview data store at a time. The main window has one of its own.
 fn lock_webview(data_dir: &Path) -> File {
-    lock(data_dir, "webview.lock", "a claim run or a sign-in window is open")
+    lock(data_dir, "webview.lock", "a claim run or a store window is open")
 }
 
 /// Held until the process ends, however it ends.

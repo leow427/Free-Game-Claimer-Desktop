@@ -10,7 +10,7 @@ Each run is one process (`fgcd claim`). It ends by itself once upstream has noth
 no store page is open, or 5 minutes after upstream goes idle with store pages still open (15 when
 one is shown); it then closes them, prints one line saying what happened and exits. A run that does not end is
 stopped after 2 hours. Exit codes: 0 when the host worked (a game left unclaimed is still 0), 1
-when the host failed, 2 for a usage error, 3 when another run or a sign-in window has the data
+when the host failed, 2 for a usage error, 3 when another run or a store window has the data
 store. Only one process uses the store's sessions at a time; the tray app opens no webview.
 
 The main window is a process of its own too (`fgcd window`, started by the tray). It never opens a store page:
@@ -29,6 +29,9 @@ Sign in once to each store you want, from the tray (Sign in → store) or `fgcd 
 upstream's settings. Tick "Remember me", since a store may otherwise forget you within hours. Once the store shows your
 account, wait a few seconds and close the window; the claim runs use the same session. "Sign in with Google" does not work
 yet.
+
+To look at something in a store with that session, such as which accounts are linked, use Open store in the tray or
+`fgcd open <store>`. Unlike a sign-in it changes no settings. Claim runs wait until its window is closed.
 
 ## The kinds of run
 

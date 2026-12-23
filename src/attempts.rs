@@ -99,6 +99,7 @@ pub enum Event {
     AppStarted { version: String },
     AppQuit,
     SigninOpened { store: String },
+    StoreOpened { store: String },
     WindowClosed,
     UserAgent { value: String },
     Popup { origin: String },

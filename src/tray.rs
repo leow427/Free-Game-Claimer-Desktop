@@ -1,4 +1,4 @@
-//! The tray app: Rust only, no webview. It starts `fgcd claim` and `fgcd signin` as processes of their own, one at a
+//! The tray app: Rust only, no webview. It starts `fgcd claim`, `fgcd signin` and `fgcd open` as processes of their own, one at a
 //! time, by the user's click or the schedule, and shows what they left in storage. The main window (`fgcd window`) is
 //! one more process, which asks for the same things over its standard output.
 
@@ -31,6 +31,7 @@ const MAX_STATUS_CHARS: usize = 90;
 const TITLE: &str = "Free Game Claimer Desktop";
 const CLAIMING: &str = "Claiming";
 const SIGN_IN: &str = "Sign-in window open";
+const STORE: &str = "Store window open";
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 struct Settings {
@@ -273,6 +274,8 @@ impl Tray {
             id => {
                 if let Some(store) = id.strip_prefix("signin-") {
                     self.sign_in(store);
+                } else if let Some(store) = id.strip_prefix("visit-") {
+                    self.start(&["open", store], STORE, true);
                 } else if let Some((platform, link)) = id.strip_prefix("listed ").and_then(|game| game.rsplit_once(' ')) {
                     self.start(&["claim", "--listed", platform, link], CLAIMING, true);
                 } else if let Some(index) = id.strip_prefix("claim-") {
@@ -302,7 +305,7 @@ impl Tray {
             None => self.start(&args, SIGN_IN, true),
             Some(child) if child.args == args => notify::show(TITLE, "That sign-in window is already open."),
             Some(child) => {
-                let ending = if child.what == SIGN_IN { "the open one is closed" } else { "the current run is over" };
+                let ending = if [SIGN_IN, STORE].contains(&child.what) { "the open one is closed" } else { "the current run is over" };
                 notify::show(TITLE, &format!("The sign-in window will open when {ending}."));
                 if !self.sign_ins.iter().any(|waiting| waiting == store) {
                     self.sign_ins.push(store.into());
@@ -353,7 +356,7 @@ impl Tray {
         }
         let what = self.child.as_ref().map(|child| child.what);
         // The first look-up too, or upstream's popup would offer a claim that is then refused.
-        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(|what| what != SIGN_IN) };
+        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(|what| ![SIGN_IN, STORE].contains(&what)) };
         if window.told != Some(state) {
             window.tell(&serde_json::to_string(&state).expect("the state serializes"));
             window.told = Some(state);
@@ -398,11 +401,11 @@ impl Tray {
 fn failure_notice(what: &str, code: Option<i32>) -> Option<&'static str> {
     Some(match code {
         Some(0) => return None,
-        Some(EXIT_BUSY) => "A claim run or a sign-in window is already open.",
+        Some(EXIT_BUSY) => "A claim run or a store window is already open.",
         // It leaves its reason in storage when it can.
         Some(1) if what == CLAIMING => "The claim run did not finish. See \"Last run\" in FGCD's menu.",
         _ if what == CLAIMING => "The claim run stopped unexpectedly.",
-        _ => "The sign-in window closed because of an error.",
+        _ => "The store window closed because of an error.",
     })
 }
 
@@ -489,6 +492,7 @@ fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
         return menu.separator().text("quit", "Quit").build();
     }
     let mut sign_in = SubmenuBuilder::new(app, "Sign in");
+    let mut visit = SubmenuBuilder::new(app, "Open store");
     for (store, signed_in) in UPSTREAM.stores.iter().zip(&view.signed_in) {
         let state = match signed_in {
             Some(true) => " (signed in)",
@@ -497,6 +501,8 @@ fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
         };
         let id = format!("signin-{}", store.id);
         sign_in = sign_in.item(&MenuItemBuilder::with_id(id, format!("{}{state}", store.platform)).enabled(!view.is_busy).build(app)?);
+        let id = format!("visit-{}", store.id);
+        visit = visit.item(&MenuItemBuilder::with_id(id, &store.platform).enabled(!view.is_busy).build(app)?);
     }
     menu = menu
         .separator()
@@ -506,7 +512,7 @@ fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
         let item = MenuItemBuilder::with_id(format!("claim-{index}"), format!("Claim {title}"));
         menu = menu.item(&item.enabled(!view.is_busy).build(app)?);
     }
-    menu = menu.item(&sign_in.build()?);
+    menu = menu.item(&sign_in.build()?).item(&visit.build()?);
     if !view.codes.is_empty() {
         let mut codes = SubmenuBuilder::new(app, "Codes to redeem yourself");
         for (index, (title, page)) in view.codes.iter().enumerate() {
@@ -613,7 +619,7 @@ mod tests {
         assert!(failure_notice(CLAIMING, Some(EXIT_BUSY)).unwrap().contains("already open"));
         assert!(failure_notice(CLAIMING, Some(1)).unwrap().contains("Last run"));
         assert!(failure_notice(CLAIMING, None).unwrap().contains("unexpectedly"));
-        assert!(failure_notice(SIGN_IN, Some(1)).unwrap().contains("sign-in"));
+        assert!(failure_notice(SIGN_IN, Some(1)).unwrap().contains("store window"));
     }
 
     #[test]

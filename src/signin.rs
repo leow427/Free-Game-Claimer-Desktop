@@ -1,6 +1,8 @@
 //! `fgcd signin <store>`: the store's own sign-in page in a window, in a process of its own that ends with the
 //! window. FGCD never sees the password. Upstream's scripts run in it only to record whether the store is signed in;
 //! on Epic the owner may also claim by hand, which the attempt log follows.
+//! `fgcd open <store>` is the same window to look around in, which changes no settings: the sign-in page sends a
+//! signed-in user on to the store.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -30,8 +32,10 @@ enum SigninEvent {
     Closed,
 }
 
-pub fn run(context: tauri::Context, store: &'static Store, log: Log, mut storage: Storage) -> ! {
-    turn_on(store, &mut storage);
+pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log: Log, mut storage: Storage) -> ! {
+    if is_sign_in {
+        turn_on(store, &mut storage);
+    }
     let url = sign_in_url(store, &storage);
     let (events, received) = mpsc::channel();
     let closed = events.clone();
@@ -47,10 +51,15 @@ pub fn run(context: tauri::Context, store: &'static Store, log: Log, mut storage
                 .filter(|script| script.platform == store.platform && !REDEEM_SCRIPTS.contains(&script.id.as_str()))
                 .map(|script| script.registration())
                 .collect();
+            let title = if is_sign_in {
+                // Without it some stores forget the user within a day.
+                format!("Sign in to {} and tick \"Remember me\" (Free Game Claimer Desktop)", store.platform)
+            } else {
+                format!("{} (Free Game Claimer Desktop)", store.platform)
+            };
             let options = store_window::Options {
                 label: WINDOW,
-                // Without it some stores forget the user within a day.
-                title: &format!("Sign in to {} and tick \"Remember me\" (Free Game Claimer Desktop)", store.platform),
+                title: &title,
                 url,
                 is_visible: true,
                 is_dry_run: false,
@@ -66,7 +75,7 @@ pub fn run(context: tauri::Context, store: &'static Store, log: Log, mut storage
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let mut signin = Signin { store, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None };
+                let mut signin = Signin { store, is_sign_in, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
             });
@@ -129,6 +138,8 @@ pub fn sign_in_url(store: &Store, storage: &Storage) -> Url {
 
 struct Signin {
     store: &'static Store,
+    /// Not so for a window only opened to look around.
+    is_sign_in: bool,
     log: Log,
     storage: Storage,
     window: WebviewWindow,
@@ -140,7 +151,8 @@ struct Signin {
 
 impl Signin {
     fn run(&mut self, received: &Receiver<SigninEvent>) {
-        self.log.record(&Event::SigninOpened { store: self.store.platform.clone() });
+        let store = self.store.platform.clone();
+        self.log.record(&if self.is_sign_in { Event::SigninOpened { store } } else { Event::StoreOpened { store } });
         let started = Instant::now();
         let mut polled_at = None;
         let mut acks = Vec::new();
@@ -176,7 +188,9 @@ impl Signin {
                 Ok(SigninEvent::Closed) | Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        forget_problem(self.store, &mut self.storage);
+        if self.is_sign_in {
+            forget_problem(self.store, &mut self.storage);
+        }
         self.tracker.close().iter().for_each(|event| self.log.record(event));
         self.log.record(&Event::WindowClosed);
     }
