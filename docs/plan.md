@@ -356,7 +356,8 @@ Three reviews of all the code (safety, performance, a first-time user) and one c
 had never used FGCD. Nobody found a way to a paid order, around a store's check, or to private data in the log. When idle,
 FGCD needs next to nothing. What they led to:
 
-- **The user hears of a sign-out.** Before, only the menu said that a store had signed them out.
+- **The user hears of a sign-out,** once until they have signed in again. Before, only the menu said that a store had signed them
+  out. It does not remind them, since Epic and Steam are on by default and not everybody uses both; the menu's "!" stays.
 - **A notice counts as told only once it was shown.** One that macOS did not take stays due.
 - **The menu says when FGCD cannot do its job:** notifications are off, the app was moved while it ran, `storage.json` cannot be
   read. It also says when the next check is and how long ago the last run was.

@@ -2,7 +2,7 @@
 //! pending state, the notice and the miss. Times are Unix milliseconds. `fgcd claim` keeps the record; the tray
 //! reads it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -159,18 +159,12 @@ pub struct Told {
     /// That the Epic account is to be linked at Amazon.
     #[serde(default)]
     pub link: bool,
-    /// Stores that are signed out now, and what the user was told of it.
+    /// Stores that are signed out now and the user was told so, once per sign-out.
     #[serde(default)]
-    pub signed_out: BTreeMap<String, SignOutTold>,
+    pub signed_out: BTreeSet<String>,
     /// That FGCD keeps running when its window is closed.
     #[serde(default)]
     pub background: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct SignOutTold {
-    pub times: u32,
-    pub last_at: u64,
 }
 
 /// Shows the notice that is due, if any. What it counts as told is kept only if `show` says it was shown, so otherwise it
@@ -220,28 +214,16 @@ pub fn is_link_notice_due(needed: bool, told: &mut Told, is_user_present: bool) 
 }
 
 /// Tells the user that nothing is claimed at the stores in `signed_out`, which are switched on.
-pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: bool, now: u64) -> Option<String> {
+pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: bool) -> Option<String> {
     // Signed in again or switched off: the next time is news.
-    told.signed_out.retain(|store, _| signed_out.contains(&store.as_str()));
+    told.signed_out.retain(|store| signed_out.contains(&store.as_str()));
     if !is_user_present {
         return None;
     }
-    let due: Vec<&str> =
-        signed_out.iter().copied().filter(|store| is_sign_out_due(told.signed_out.get(*store), now)).collect();
-    for store in &due {
-        let before = told.signed_out.get(*store).map_or(0, |told| told.times);
-        told.signed_out.insert(store.to_string(), SignOutTold { times: before + 1, last_at: now });
-    }
+    let due: Vec<&str> = signed_out.iter().copied().filter(|store| told.signed_out.insert(store.to_string())).collect();
     (!due.is_empty()).then(|| {
         format!("FGCD isn't signed in to {}, so it can't claim there. Click the gift box in the menu bar and choose Sign in.", due.join(", "))
     })
-}
-
-/// `told`: what the user was told of this sign-out so far, nothing at first.
-fn is_sign_out_due(told: Option<&SignOutTold>, now: u64) -> bool {
-    // TODO(human): whether to remind the user, and when to stop. As it is, they are told once and never again.
-    let _ = now;
-    told.is_none()
 }
 
 /// Whether to tell the user now that FGCD goes on without its window, which they just closed: once ever.
@@ -270,7 +252,7 @@ mod tests {
     #[test]
     fn a_sign_out_is_told_once_until_the_store_is_signed_in_again() {
         let mut told = Told::default();
-        let mut notice = |stores: &[&str], is_user_present| signed_out_notice(stores, &mut told, is_user_present, NOW);
+        let mut notice = |stores: &[&str], is_user_present| signed_out_notice(stores, &mut told, is_user_present);
         assert_eq!(notice(&[], true), None);
         assert_eq!(notice(&["Epic Games"], false), None, "nobody there");
         assert!(notice(&["Epic Games"], true).unwrap().contains("Epic Games"));

@@ -309,7 +309,7 @@ impl Tray {
             let needs_link = link::page(&storage).is_some();
             self.tell(|told| flow::is_link_notice_due(needs_link, told, is_user_present).then(|| LINK.into()));
             let signed_out = menu::signed_out(&storage);
-            self.tell(|told| flow::signed_out_notice(&signed_out, told, is_user_present, now));
+            self.tell(|told| flow::signed_out_notice(&signed_out, told, is_user_present));
         }
         let running = self.child.as_ref().map(|child| child.what);
         let waiting: Vec<(&str, &str)> =
