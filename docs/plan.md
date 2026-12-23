@@ -369,6 +369,9 @@ FGCD needs next to nothing. What they led to:
   "Got it", an unused store's "Sign in" stands out, and the window and the menu use the same words.
 - **A sign-in window says when it worked and closes itself** 5 s later, since WebKit writes a cookie up to 5 s late. Prime Gaming's
   stays open: nothing on Amazon's page tells FGCD about the sign-in. "Open store" stays open too, so a claim by hand is made there.
+- **Opening a sign-in window forgets that the store was signed in** (found by the owner in the installed app, Dec 23 2026: "Signed
+  in" beside a login page). The store's page says it again within seconds if it is still so. A "signed out" is kept, since the
+  menu's reminder rests on it.
 - **A popup that stays empty says so in its title** and points to email and password. That is what "Sign in with Google" does.
 - **macOS asks about notifications later,** once the first thing the user started has ended or the window is closed.
 - **IndieGala is left alone while it is off.** Upstream asked it in every run.
@@ -623,7 +626,9 @@ window shown at any point. On macOS the claim window came back behind the active
 
 **On Epic's real pages** it ran for the first time on Dec 23 2026 at 19:13, in a scheduled run, and was not renewed within the
 60 s. The log did not say why, so it now notes what the page shows. In a test copy without cookies, the hidden page loaded
-within about a second, showed no check, and stayed on the sign-in form.
+within about a second, showed no check, and stayed on the sign-in form. An hour after the failed try the owner opened the sign-in
+window themself, with the same cookies: it stayed on the form as well. So Epic had forgotten the sign-in, about a day after
+"Remember me" was ticked.
 
 **Not tried:** a claim that goes through a checkout after a renewal; Windows and Linux, where the window that comes back may take the focus.
 

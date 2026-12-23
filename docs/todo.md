@@ -49,8 +49,9 @@ Claim now and scheduled runs include it from then on.
 
 ## 3. Make it the app the owner uses every day
 
-- [ ] **Run the installed app instead of the development build.** It keeps its own sessions, so sign in again there
-  (**owner**). Build it signed ([claiming.md](claiming.md#building-a-signed-app)). Then check Start at login, the Dock icon, opening it again from the Dock, and Quit during a claim run.
+- [ ] **Run the installed app instead of the development build.** Installed on Dec 23 2026 at 20:09. It keeps its own sessions, so
+  sign in again there (**owner**), also where the window still says "Signed in": that is from the development build. Then check
+  Start at login, the Dock icon, opening it again from the Dock, and Quit during a claim run.
 - [ ] **See FGCD's own notifications by hand,** in the installed app: a captcha, a missed giveaway, one while a window of FGCD's is in
   front, a click on one, and that none come while nobody is there. They are built, but macOS shows none before the user
   agreed to them, so none has been seen yet. It asks once the first thing the user started has ended, or the window is closed.
@@ -100,8 +101,9 @@ Claim now and scheduled runs include it from then on.
 
 1. **When does Epic's sign-in page renew a sign-in by itself, and does it in a hidden window?** Seen twice in a visible one,
    the first time about two hours after Epic had said "signed out". One window in between stayed on the sign-in page. Claim
-   runs try it once in a hidden window. The first of those, on Dec 23 2026, was not signed in within 60 s. Signed out and with
-   no cookies, the page loads there within about a second, shows no check and stays on its form.
+   runs try it once in a hidden window. The first of those, on Dec 23 2026, was not signed in within 60 s. An hour later a
+   visible window with the same cookies stayed on the form too, for 75 s: Epic had really forgotten the owner, so the hidden
+   window was not the reason. Whether a hidden one renews a sign-in that Epic does remember is still open.
 2. **How long does Epic's sign-in last with "Remember me" ticked?** Less than a day, the one time it is known: ticked on
    Dec 22 2026 at 19:11, signed out in the run of Dec 23 at 19:13. Other projects report 30 days, and 8 hours without it.
 3. **Does Steam's sign-in outlast a day?** Part of it is said to expire after about one.
@@ -142,6 +144,9 @@ Solved, but each cost time and could again.
 
 - `local:epicLoggedIn: true` says what the last Epic page showed, not that the session is alive. Only a store page proves it; a
   run with nothing to claim opens none.
+- Steam's and IndieGala's sign-in pages do not say that a visitor is signed out, so upstream's scripts record nothing there and
+  an old "signed in" stays. FGCD forgets it when a sign-in window opens. Until then the label can be wrong: upstream's look-ups for
+  Steam, GOG and IndieGala only ever record "signed in", and a claim is what finds out.
 - Sessions belong to a name: the process name for `cargo` builds on macOS, the bundle identifier for an installed app and on
   Windows and Linux. Another name means signed out. A test copy without `FGCD_DATA_DIR` on Windows or Linux opens the real ones.
 - A cookie without an expiry date is gone when FGCD's process ends. That is what "Remember me" changes.

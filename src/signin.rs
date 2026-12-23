@@ -51,6 +51,7 @@ enum SigninEvent {
 pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log: Log, mut storage: Storage) -> ! {
     if is_sign_in {
         turn_on(store, &mut storage);
+        forget_sign_in(store, &mut storage);
     }
     let link_page = if !is_sign_in && store.id == "prime" { link::page(&storage) } else { None };
     let url = link_page.clone().unwrap_or_else(|| sign_in_url(store, &storage));
@@ -163,6 +164,17 @@ fn turn_on(store: &Store, storage: &mut Storage) {
         if let Err(error) = storage.set(&format!("local:{toggle}"), json!(true)) {
             eprintln!("fgcd: could not switch {} on: {error}", store.platform);
         }
+    }
+}
+
+/// The sign-in pages of Steam and IndieGala record nothing for a signed-out visitor, so an outdated "signed in" would
+/// stay for good. "Signed out" is kept: the tray's request to sign in rests on it.
+fn forget_sign_in(store: &Store, storage: &mut Storage) {
+    let login_key = format!("local:{}", store.login_key);
+    if *storage.get(&login_key) == true
+        && let Err(error) = storage.set(&login_key, Value::Null)
+    {
+        eprintln!("fgcd: could not clear {login_key}: {error}");
     }
 }
 
@@ -330,6 +342,20 @@ mod tests {
         turn_on(store("prime"), &mut storage);
         assert_eq!(storage.get("local:primeGamingClaimGog"), true);
         assert_eq!(storage.get("local:indieGalaCheck"), &Value::Null);
+    }
+
+    #[test]
+    fn opening_a_sign_in_window_forgets_only_that_stores_signed_in() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage.set("local:indieGalaLoggedIn", json!(true)).unwrap();
+        storage.set("local:epicLoggedIn", json!(true)).unwrap();
+        storage.set("local:steamLoggedIn", json!(false)).unwrap();
+        forget_sign_in(store("steam"), &mut storage);
+        assert_eq!(storage.get("local:steamLoggedIn"), false, "the tray still asks for the sign-in");
+        forget_sign_in(store("indiegala"), &mut storage);
+        assert_eq!(storage.get("local:indieGalaLoggedIn"), &Value::Null);
+        assert_eq!(storage.get("local:epicLoggedIn"), true);
     }
 
     #[test]
