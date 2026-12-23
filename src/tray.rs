@@ -271,6 +271,13 @@ impl Tray {
             let body = "Prime Gaming needs your Epic account linked. Choose \"Link your Epic account at Amazon\" in FGCD's menu.";
             notify::show(TITLE, body);
         }
+        // A run going on may be about to renew the sign-in.
+        if self.child.is_none()
+            && let Some(body) = flow::signed_out_notice(&menu::signed_out(&storage), &mut self.settings.told, notify::is_user_present(), now)
+        {
+            self.save_settings();
+            notify::show(TITLE, &body);
+        }
         let running = self.child.as_ref().map(|child| child.what);
         let waiting: Vec<(&str, &str)> =
             pending.games.iter().map(|(key, game)| (key.as_str(), game.title.as_str())).collect();

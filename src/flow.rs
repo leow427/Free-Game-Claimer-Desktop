@@ -159,6 +159,15 @@ pub struct Told {
     /// That the Epic account is to be linked at Amazon.
     #[serde(default)]
     pub link: bool,
+    /// Stores that are signed out now, and what the user was told of it.
+    #[serde(default)]
+    pub signed_out: BTreeMap<String, SignOutTold>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SignOutTold {
+    pub times: u32,
+    pub last_at: u64,
 }
 
 /// The one notification that may be due: at most one a day, and only while the user is at the computer, since one
@@ -194,6 +203,31 @@ pub fn is_link_notice_due(needed: bool, told: &mut Told, is_user_present: bool) 
     is_due
 }
 
+/// Tells the user that nothing is claimed at the stores in `signed_out`, which are switched on.
+pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: bool, now: u64) -> Option<String> {
+    // Signed in again or switched off: the next time is news.
+    told.signed_out.retain(|store, _| signed_out.contains(&store.as_str()));
+    if !is_user_present {
+        return None;
+    }
+    let due: Vec<&str> =
+        signed_out.iter().copied().filter(|store| is_sign_out_due(told.signed_out.get(*store), now)).collect();
+    for store in &due {
+        let before = told.signed_out.get(*store).map_or(0, |told| told.times);
+        told.signed_out.insert(store.to_string(), SignOutTold { times: before + 1, last_at: now });
+    }
+    (!due.is_empty()).then(|| {
+        format!("FGCD isn't signed in to {}, so it can't claim there. Click the gift box in the menu bar and choose Sign in.", due.join(", "))
+    })
+}
+
+/// `told`: what the user was told of this sign-out so far, nothing at first.
+fn is_sign_out_due(told: Option<&SignOutTold>, now: u64) -> bool {
+    // TODO(human): whether to remind the user, and when to stop. As it is, they are told once and never again.
+    let _ = now;
+    told.is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,6 +242,20 @@ mod tests {
             pending.needs_user(KEY, "Some Game", ends_at, true, NOW + u64::from(day) * DAY);
         }
         pending
+    }
+
+    #[test]
+    fn a_sign_out_is_told_once_until_the_store_is_signed_in_again() {
+        let mut told = Told::default();
+        let mut notice = |stores: &[&str], is_user_present| signed_out_notice(stores, &mut told, is_user_present, NOW);
+        assert_eq!(notice(&[], true), None);
+        assert_eq!(notice(&["Epic Games"], false), None, "nobody there");
+        assert!(notice(&["Epic Games"], true).unwrap().contains("Epic Games"));
+        assert_eq!(notice(&["Epic Games"], true), None, "just told");
+        let news = notice(&["Epic Games", "Steam"], true).unwrap();
+        assert!(news.contains("Steam") && !news.contains("Epic Games"), "{news}");
+        assert_eq!(notice(&["Steam"], true), None, "signed in to Epic again");
+        assert!(notice(&["Epic Games", "Steam"], true).unwrap().contains("Epic Games"), "signed out once more");
     }
 
     #[test]

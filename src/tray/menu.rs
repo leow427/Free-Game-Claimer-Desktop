@@ -40,6 +40,12 @@ fn is_switched_on(store: &Store, storage: &Storage) -> bool {
     if ["epic", "steam"].contains(&store.id.as_str()) { *toggle != false } else { *toggle == true }
 }
 
+/// The stores that are on and signed out, as upstream last recorded it.
+pub fn signed_out(storage: &Storage) -> Vec<&'static str> {
+    let is_signed_out = |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == false && is_switched_on(store, storage);
+    UPSTREAM.stores.iter().filter(is_signed_out).map(|store| store.platform.as_str()).collect()
+}
+
 pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], automatic: bool, start_at_login: bool) -> View {
     let last_run = storage.get(LAST_RUN_KEY)["summary"].as_str();
     let mut status = vec![match (running, last_run) {
@@ -61,13 +67,7 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
     let has_problem = *storage.get(BADGE_KEY) == "!";
     // Not from the badge alone, which the main window clears when it opens. During a run, whose badge is "…" until it
     // tells a problem, only then: before that it may still renew Epic's sign-in.
-    let signed_out: Vec<&str> = UPSTREAM
-        .stores
-        .iter()
-        .zip(&signed_in)
-        .filter(|(store, signed_in)| (running.is_none() || has_problem) && **signed_in == Some(false) && is_switched_on(store, storage))
-        .map(|(store, _)| store.platform.as_str())
-        .collect();
+    let signed_out = if running.is_none() || has_problem { signed_out(storage) } else { Vec::new() };
     if !signed_out.is_empty() {
         status.push(format!("Signed out, choose Sign in: {}", signed_out.join(", ")));
     } else if has_problem && waiting.is_empty() {
