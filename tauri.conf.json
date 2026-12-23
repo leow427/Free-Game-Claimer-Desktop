@@ -33,7 +33,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdFQ0Q1MzkxODRENDBFN0YKUldSL0R0U0VrVlBOZm5zWVFrT3h2OWZ4NlhkbWRMWGVDOXFPRkcvRnE4dWQ4OGpIQjdNbUVQV3AK",
       "endpoints": [
         "https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest/download/latest.json"
       ],

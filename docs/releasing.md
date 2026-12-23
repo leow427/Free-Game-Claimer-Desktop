@@ -20,6 +20,9 @@ release needs the owner's word (AGENTS.md).
 
 ## The two keys, set up once by the owner
 
+Both are set up since Dec 23 2026. On a new Mac, do the first step again and copy `fgcd.key` and `fgcd.key.pub` from the backup to
+`~/.tauri/`. Never make a new update key: installed copies would refuse every later update.
+
 1. **Apple's notary service.** It asks for the Apple ID, an app-specific password and the team ID, and keeps them in the
    keychain. Name the profile `fgcd-notary`.
 

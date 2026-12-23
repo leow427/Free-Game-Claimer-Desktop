@@ -61,8 +61,6 @@ Claim now and scheduled runs include it from then on.
 
 ## 4. Before anyone else can use it
 
-- [ ] **Set up the two keys of a release** (**owner**): Apple's notary service, and the update key, whose public half is still missing
-  in `tauri.conf.json`. [releasing.md](releasing.md) says how.
 - [ ] **Have reviewers check all of the code before the release** and medium workers fix what holds up. Then stop: nothing of a
   release is built before the **owner** says so.
 - [ ] **Make the files of a release once** with `scripts/release-files.sh`, which also notarizes them, and open the app from the .dmg
