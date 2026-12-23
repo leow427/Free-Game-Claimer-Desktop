@@ -8,6 +8,7 @@ mod flow;
 mod notify;
 mod pages;
 mod schedule;
+mod sessions;
 mod signin;
 mod storage;
 mod store_window;

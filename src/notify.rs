@@ -1,5 +1,8 @@
 //! Desktop notifications, and whether anyone is there to see one.
 
+#[cfg(target_os = "macos")]
+pub use macos::is_bundled;
+
 /// Never fails a run: a notification that cannot be shown is printed instead.
 pub fn show(title: &str, body: &str) {
     try_show(title, body);

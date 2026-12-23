@@ -372,6 +372,9 @@ FGCD needs next to nothing. What they led to:
 - **Opening a sign-in window forgets that the store was signed in** (found by the owner in the installed app, Dec 23 2026: "Signed
   in" beside a login page). The store's page says it again within seconds if it is still so. A "signed out" is kept, since the
   menu's reminder rests on it.
+- **At its start the tray forgets sign-ins recorded by another build** (`src/sessions.rs`). The installed app had taken over "signed
+  in" for every store from the development build, whose real sign-ins it cannot see. A store that is signed in shows "Sign in" until
+  its page or a claim run says so again.
 - **A popup that stays empty says so in its title** and points to email and password. That is what "Sign in with Google" does.
 - **macOS asks about notifications later,** once the first thing the user started has ended or the window is closed.
 - **IndieGala is left alone while it is off.** Upstream asked it in every run.

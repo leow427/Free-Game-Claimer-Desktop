@@ -22,7 +22,7 @@ use crate::flow::{self, Pending, Told};
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, Storage, write_private};
 use crate::window::{self, State};
-use crate::{EXIT_BUSY, autostart, notify, update};
+use crate::{EXIT_BUSY, autostart, notify, sessions, update};
 use menu::{Own, View};
 
 /// Short, so a run missed asleep starts soon after waking; the wall clock is compared each time.
@@ -60,6 +60,7 @@ struct Settings {
 pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: bool) {
     log.trim();
     log.record(&Event::AppStarted { version: env!("CARGO_PKG_VERSION").into() });
+    sessions::check(&context.config().identifier, data_dir);
     let data_dir = data_dir.to_path_buf();
     let (clicks, clicked) = mpsc::channel();
     if !is_quiet {

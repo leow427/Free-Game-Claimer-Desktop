@@ -149,6 +149,8 @@ Solved, but each cost time and could again.
   Steam, GOG and IndieGala only ever record "signed in", and a claim is what finds out.
 - Sessions belong to a name: the process name for `cargo` builds on macOS, the bundle identifier for an installed app and on
   Windows and Linux. Another name means signed out. A test copy without `FGCD_DATA_DIR` on Windows or Linux opens the real ones.
+  `storage.json` is shared by all of them, so the tray forgets every "signed in" at its start when `fgcd:sessionsOf` is not its own
+  name. `fgcd claim` or `fgcd signin` run by hand from another build can still leave a wrong one: give it an `FGCD_DATA_DIR`.
 - A cookie without an expiry date is gone when FGCD's process ends. That is what "Remember me" changes.
 - WebKit writes a new cookie 1 to 5 s late. Give a sign-in a few seconds before closing its window.
 
