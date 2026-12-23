@@ -3,15 +3,24 @@
 //! half is in tauri.conf.json gets installed. macOS only: the others have no installer yet.
 
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
 /// A newer version is in place.
 pub const EXIT_UPDATED: i32 = 4;
 /// There is a newer version, but it could not be installed.
 pub const EXIT_NOT_INSTALLED: i32 = 5;
 
+/// For the look-up and the download each.
+#[cfg(target_os = "macos")]
+const NETWORK_LIMIT: Duration = Duration::from_secs(10 * 60);
+/// For all of it: no claim run starts meanwhile, also when FGCD is quit and opened again. Longer than the two above.
+#[cfg(target_os = "macos")]
+const LIMIT: Duration = Duration::from_secs(25 * 60);
+
 const INTERVAL_MS: u64 = 24 * 60 * 60 * 1000;
 
-/// Without an answer: right after waking there is often no network yet.
+/// Without an answer or a whole download: right after waking there is often no network yet.
 const RETRY_MS: u64 = 60 * 60 * 1000;
 
 /// The time from which the next check is counted, for one at `at` that ended with `code`.
@@ -40,6 +49,11 @@ fn app_of(exe: &Path) -> Option<PathBuf> {
 #[cfg(target_os = "macos")]
 pub fn run(context: tauri::Context, mut log: crate::attempts::Log) -> ! {
     use crate::attempts::Event;
+    std::thread::spawn(|| {
+        std::thread::sleep(LIMIT);
+        // Only putting it in place can take that long, when macOS refuses it and the updater wants a password after all.
+        std::process::exit(EXIT_NOT_INSTALLED)
+    });
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .build(context)
@@ -54,6 +68,11 @@ pub fn run(context: tauri::Context, mut log: crate::attempts::Log) -> ! {
             eprintln!("fgcd: could not look for an update: {error}");
             1
         }
+        Err(Failed::Download { version, error }) => {
+            eprintln!("fgcd: could not download the update: {error}");
+            log.record(&Event::UpdateFailed { version, reason: "the download did not finish" });
+            1
+        }
         Err(Failed::Install { version, reason }) => {
             log.record(&Event::UpdateFailed { version, reason });
             EXIT_NOT_INSTALLED
@@ -65,26 +84,28 @@ pub fn run(context: tauri::Context, mut log: crate::attempts::Log) -> ! {
 #[cfg(target_os = "macos")]
 enum Failed {
     Check(String),
+    Download { version: String, error: String },
     Install { version: String, reason: &'static str },
 }
 
 /// The version installed, or none when this is the newest.
 #[cfg(target_os = "macos")]
 async fn update(app: &tauri::AppHandle) -> Result<Option<String>, Failed> {
-    use tauri_plugin_updater::UpdaterExt;
-    // For the look-up and the download each. The tray starts no claim run meanwhile.
-    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-    let check = |error: tauri_plugin_updater::Error| Failed::Check(error.to_string());
-    let updater = app.updater_builder().timeout(TIMEOUT).build().map_err(check)?;
+    use tauri_plugin_updater::{Error, UpdaterExt};
+    let check = |error: Error| Failed::Check(error.to_string());
+    let updater = app.updater_builder().timeout(NETWORK_LIMIT).build().map_err(check)?;
     let Some(mut update) = updater.check().await.map_err(check)? else {
         return Ok(None);
     };
     // The look-up's is not handed on to it.
-    update.timeout = Some(TIMEOUT);
+    update.timeout = Some(NETWORK_LIMIT);
     let version = update.version.clone();
-    let failed = |reason, error: tauri_plugin_updater::Error| {
-        eprintln!("fgcd: {reason}: {error}");
-        Failed::Install { version: version.clone(), reason }
+    let failed = |reason: &'static str, error: Error| match error {
+        Error::Reqwest(_) | Error::Network(_) => Failed::Download { version: version.clone(), error: error.to_string() },
+        _ => {
+            eprintln!("fgcd: {reason}: {error}");
+            Failed::Install { version: version.clone(), reason }
+        }
     };
     // The updater would ask for an administrator's password, which nobody may be there to give.
     let is_replaceable = installed_app().is_some_and(|app| is_writable(&app) && app.parent().is_some_and(is_writable));
@@ -92,7 +113,7 @@ async fn update(app: &tauri::AppHandle) -> Result<Option<String>, Failed> {
         return Err(Failed::Install { version, reason: "FGCD may not replace itself where it is" });
     }
     // Its signature is checked here, and once more before it is installed.
-    let file = update.download(|_, _| {}, || {}).await.map_err(|error| failed("the download failed or is not signed as it should be", error))?;
+    let file = update.download(|_, _| {}, || {}).await.map_err(|error| failed("the new version is not signed as it should be", error))?;
     update.install(file).map_err(|error| failed("the new version could not be put in place", error))?;
     Ok(Some(version))
 }

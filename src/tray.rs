@@ -7,6 +7,8 @@ mod menu;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
@@ -56,6 +58,10 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
         #[cfg(target_os = "macos")]
         notify::ask_permission();
     }
+    // Set by the tray's thread. The new version starts only at the very end, since this one cannot end while its menu is
+    // open, and Quit there still means quit.
+    let is_restarting = Arc::new(AtomicBool::new(false));
+    let (restart, quit) = (is_restarting.clone(), is_restarting.clone());
     #[cfg(target_os = "macos")]
     let reopened = clicks.clone();
     let app = tauri::Builder::default()
@@ -71,14 +77,17 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
             let menu_clicks = clicks.clone();
             let tray = builder
                 .on_menu_event(move |app, event| match event.id().as_ref() {
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        quit.store(false, Ordering::Relaxed);
+                        app.exit(0)
+                    }
                     id => {
                         let _ = menu_clicks.send(id.to_string());
                     }
                 })
                 .build(app)?;
             let app = app.handle().clone();
-            std::thread::spawn(move || Tray::new(app, tray, data_dir, clicks).run(&clicked));
+            std::thread::spawn(move || Tray::new(app, tray, data_dir, clicks, restart).run(&clicked));
             Ok(())
         })
         .build(context)
@@ -91,7 +100,12 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
             let _ = reopened.send("open".into());
         }
         // A claim run still going ends by itself: stopping it could cut a checkout short.
-        RunEvent::Exit => log.record(&Event::AppQuit),
+        RunEvent::Exit => {
+            log.record(&Event::AppQuit);
+            if is_restarting.load(Ordering::Relaxed) {
+                start_new_version();
+            }
+        }
         _ => {}
     });
 }
@@ -112,6 +126,8 @@ struct Tray {
     last_scheduled: Option<u64>,
     /// A newer version is in place, to be started once nothing is open.
     is_updated: bool,
+    /// Tells the end of this process to start the new version.
+    is_restarting: Arc<AtomicBool>,
     did_last_read_fail: bool,
     shown: Option<View>,
 }
@@ -139,7 +155,7 @@ impl Window {
 }
 
 impl Tray {
-    fn new(app: AppHandle, tray: TrayIcon, data_dir: PathBuf, clicks: Sender<String>) -> Tray {
+    fn new(app: AppHandle, tray: TrayIcon, data_dir: PathBuf, clicks: Sender<String>, is_restarting: Arc<AtomicBool>) -> Tray {
         let settings = std::fs::read_to_string(data_dir.join("tray.json"))
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
@@ -160,6 +176,7 @@ impl Tray {
             window: None,
             last_scheduled: None,
             is_updated: false,
+            is_restarting,
             did_last_read_fail,
             shown: None,
         }
@@ -223,7 +240,9 @@ impl Tray {
         }
         // Only now, after what the user asked for meanwhile: the new version would know nothing of it.
         if self.is_updated && self.child.is_none() && self.window.is_none() {
-            self.restart();
+            self.is_updated = false;
+            self.is_restarting.store(true, Ordering::Relaxed);
+            self.app.exit(0);
         }
         if self.child.is_none()
             && self.window.is_none()
@@ -411,27 +430,19 @@ impl Tray {
         }
     }
 
-    /// The new version from the same place. It takes over once this process has ended.
-    fn restart(&mut self) {
-        self.is_updated = false;
-        let spawned = std::env::current_exe().and_then(|exe| own_group(Command::new(exe).arg(UPDATED_FLAG)).spawn());
-        match spawned {
-            Ok(_) => {
-                self.app.exit(0);
-                // Nothing is to be started any more.
-                loop {
-                    std::thread::park();
-                }
-            }
-            Err(error) => eprintln!("fgcd: cannot start the new version: {error}"),
-        }
-    }
-
     fn save_settings(&self) {
         let text = serde_json::to_string_pretty(&self.settings).expect("the settings serialize");
         if let Err(error) = write_private(&self.data_dir.join("tray.json"), &text) {
             eprintln!("fgcd: could not save the settings: {error}");
         }
+    }
+}
+
+/// From the same place. It waits for this process to end.
+fn start_new_version() {
+    let spawned = std::env::current_exe().and_then(|exe| own_group(Command::new(exe).arg(UPDATED_FLAG)).spawn());
+    if let Err(error) = spawned {
+        eprintln!("fgcd: cannot start the new version: {error}");
     }
 }
 
