@@ -2,6 +2,8 @@
 //! and read against the wall clock, so a time missed asleep or switched off is due at once. Upstream then decides
 //! whether there is anything to do. Times are Unix milliseconds.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -13,6 +15,11 @@ const MINUTE_MS: u64 = 60_000;
 const MIN_GAP_MS: u64 = 15 * MINUTE_MS;
 /// No alarm of upstream's that fires once is set further ahead.
 const MAX_AHEAD_MS: u64 = 24 * 60 * MINUTE_MS;
+/// After a wake the network takes a while, and macOS may sleep again within seconds.
+const AWAKE_FOR: Duration = Duration::from_secs(60);
+/// In case macOS is wrong about the network.
+const OFFLINE_LIMIT: Duration = Duration::from_secs(60 * 60);
+const SLEPT_FOR: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,8 +68,12 @@ fn others(storage: &Storage, name: &str) -> Vec<Alarm> {
 /// "Once a day at": upstream looks every hour, on the hour. Its `hasClaimHour`: an hour chosen earlier stays stored
 /// under the other schedules and means nothing there; no schedule stored is once a day.
 pub fn is_on_the_hour(storage: &Storage) -> bool {
+    chosen_hour(storage).is_some()
+}
+
+fn chosen_hour(storage: &Storage) -> Option<u64> {
     let is_daily = storage.get("local:claimFrequency").as_str().is_none_or(|frequency| ["", "daily"].contains(&frequency));
-    is_daily && storage.get("local:claimHour").as_u64().is_some_and(|hour| hour < 24)
+    storage.get("local:claimHour").as_u64().filter(|hour| is_daily && *hour < 24)
 }
 
 /// After the run the due alarms started. Each of upstream's alarms makes the same check and its interval counts from
@@ -95,6 +106,90 @@ pub fn is_run_due(alarms: &[Alarm], at_start_only: bool, last_start: Option<u64>
     had_a_rest && (is_first || alarms.iter().any(|alarm| alarm.is_due(now)))
 }
 
+/// Whether a run or an update check that is due may start now. `is_asked`: by the user. `awake_for`: since the last sleep,
+/// none if there was none since FGCD's start. `held_for`: how long it has been due without a network.
+pub fn may_start(is_asked: bool, awake_for: Option<Duration>, is_online: bool, held_for: Duration) -> bool {
+    is_asked || (awake_for.is_none_or(|awake| awake >= AWAKE_FOR) && (is_online || held_for >= OFFLINE_LIMIT))
+}
+
+/// Between two looks at both clocks: the wall clock's step and `Instant`'s, which on macOS stands still during sleep
+/// (std uses CLOCK_UPTIME_RAW).
+// shortcut: on Windows `Instant` goes on during sleep, so no sleep is seen; ask the system once FGCD is tried there.
+pub fn has_slept(wall: Duration, awake: Duration) -> bool {
+    wall.saturating_sub(awake) > SLEPT_FOR
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_online() -> bool {
+    use std::ffi::c_void;
+    use std::ptr::null;
+    #[link(name = "SystemConfiguration", kind = "framework")]
+    unsafe extern "C" {
+        fn SCNetworkReachabilityCreateWithAddress(allocator: *const c_void, address: *const [u32; 4]) -> *const c_void;
+        fn SCNetworkReachabilityGetFlags(target: *const c_void, flags: *mut u32) -> u8;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(object: *const c_void);
+    }
+    // A sockaddr_in for 0.0.0.0, which stands for any network: its length, AF_INET, and zeros.
+    let address = [u32::from_ne_bytes([16, 2, 0, 0]), 0, 0, 0];
+    let mut flags = 0;
+    // SAFETY: the address and the flags outlive the calls, and the target is released once, if there is one.
+    let is_known = unsafe {
+        let target = SCNetworkReachabilityCreateWithAddress(null(), &address);
+        !target.is_null() && {
+            let is_known = SCNetworkReachabilityGetFlags(target, &mut flags) != 0;
+            CFRelease(target);
+            is_known
+        }
+    };
+    !is_known || is_reachable(flags)
+}
+
+// shortcut: always taken as online, ask the system once FGCD is tried there.
+#[cfg(not(target_os = "macos"))]
+pub fn is_online() -> bool {
+    true
+}
+
+/// `flags`: SCNetworkReachabilityFlags.
+#[cfg(any(target_os = "macos", test))]
+fn is_reachable(flags: u32) -> bool {
+    const REACHABLE: u32 = 1 << 1;
+    const CONNECTION_REQUIRED: u32 = 1 << 2;
+    flags & (REACHABLE | CONNECTION_REQUIRED) == REACHABLE
+}
+
+/// For the menu.
+pub fn next_check_line(storage: &Storage, now: u64) -> String {
+    next_check(&alarms(storage.get(ALARMS_KEY)), is_at_start_only(storage), chosen_hour(storage), now)
+}
+
+pub fn is_at_start_only(storage: &Storage) -> bool {
+    *storage.get("local:claimFrequency") == "browser_start"
+}
+
+/// In whole hours, so that the menu is rarely built again. `chosen_hour`: with one, the alarm that repeats only looks
+/// whether it is that hour yet.
+fn next_check(alarms: &[Alarm], at_start_only: bool, chosen_hour: Option<u64>, now: u64) -> String {
+    const HOUR_MS: u64 = 60 * MINUTE_MS;
+    let next = alarms
+        .iter()
+        .filter(|alarm| chosen_hour.is_none() || alarm.period_in_minutes.is_none())
+        .map(|alarm| if alarm.is_due(now) { 0 } else { alarm.scheduled_time as u64 - now })
+        .min();
+    match (next, chosen_hour) {
+        (Some(wait), _) if wait >= HOUR_MS => {
+            let hours = (wait + HOUR_MS / 2) / HOUR_MS;
+            format!("Next check in about {hours} hour{}", if hours == 1 { "" } else { "s" })
+        }
+        (None, Some(hour)) if !alarms.is_empty() => format!("Next check at {hour}:00"),
+        (None, _) if at_start_only => "Next check when FGCD starts".into(),
+        _ => "Next check within the hour".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +207,61 @@ mod tests {
         assert!(!is_run_due(&alarms, false, None, NOW - 1));
         assert!(is_run_due(&alarms, false, None, NOW));
         assert!(is_run_due(&alarms, false, None, NOW + 9 * HOUR));
+    }
+
+    const AN_HOUR: Duration = Duration::from_secs(60 * 60);
+    const A_MINUTE: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn a_run_waits_until_the_computer_is_awake_and_online() {
+        assert!(may_start(false, None, true, Duration::ZERO), "FGCD just started");
+        assert!(may_start(false, Some(A_MINUTE), true, Duration::ZERO), "awake long enough");
+        assert!(!may_start(false, Some(A_MINUTE - Duration::from_secs(1)), true, Duration::ZERO), "just woken");
+        assert!(!may_start(false, None, false, AN_HOUR - Duration::from_secs(1)), "no network");
+        assert!(may_start(false, None, false, AN_HOUR), "no network for an hour");
+        assert!(!may_start(false, Some(Duration::ZERO), false, AN_HOUR), "just woken, and no network for an hour");
+        assert!(may_start(true, Some(Duration::ZERO), false, Duration::ZERO), "asked by the user");
+    }
+
+    #[test]
+    fn a_jump_of_the_clock_is_a_sleep() {
+        let tick = Duration::from_secs(5);
+        assert!(!has_slept(tick, tick));
+        assert!(!has_slept(tick + Duration::from_secs(10), tick));
+        assert!(has_slept(tick + Duration::from_secs(11), tick));
+        assert!(!has_slept(Duration::ZERO, tick), "the clock was set back");
+    }
+
+    #[test]
+    fn a_network_that_must_be_dialled_first_is_none() {
+        assert!(is_reachable(0b10));
+        assert!(!is_reachable(0));
+        assert!(!is_reachable(0b110));
+    }
+
+    #[test]
+    fn the_next_check_is_told_in_whole_hours() {
+        let after = |ms: u64| next_check(&[alarm("checkFreeGames", NOW + ms, Some(360.0))], false, None, NOW);
+        assert_eq!(after(0), "Next check within the hour");
+        assert_eq!(after(HOUR - 1), "Next check within the hour");
+        assert_eq!(after(HOUR), "Next check in about 1 hour");
+        assert_eq!(after(4 * HOUR - MINUTE_MS), "Next check in about 4 hours");
+        assert_eq!(after(4 * HOUR + MINUTE_MS), "Next check in about 4 hours");
+        assert_eq!(after(30 * 24 * HOUR), "Next check within the hour", "the clock was set back, so it is due");
+        assert_eq!(next_check(&[], false, None, NOW), "Next check within the hour", "never ran");
+        let soonest = [alarm("checkFreeGames", NOW + 6 * HOUR, Some(360.0)), alarm("firstClaim", NOW + 2 * HOUR, None)];
+        assert_eq!(next_check(&soonest, false, None, NOW), "Next check in about 2 hours");
+    }
+
+    #[test]
+    fn the_next_check_may_be_at_a_start_or_a_chosen_hour() {
+        let retry = alarm("retryAfterOffline", NOW + 2 * HOUR, None);
+        assert_eq!(next_check(&[], true, None, NOW), "Next check when FGCD starts");
+        assert_eq!(next_check(std::slice::from_ref(&retry), true, None, NOW), "Next check in about 2 hours");
+        // Upstream looks every hour then, only to see whether it is time.
+        let look = alarm("checkFreeGames", NOW + HOUR / 2, Some(60.0));
+        assert_eq!(next_check(std::slice::from_ref(&look), false, Some(18), NOW), "Next check at 18:00");
+        assert_eq!(next_check(&[look, retry], false, Some(18), NOW), "Next check in about 2 hours");
     }
 
     #[test]

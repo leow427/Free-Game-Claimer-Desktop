@@ -10,7 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
@@ -23,18 +23,27 @@ use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, Storage, write_private};
 use crate::window::{self, State};
 use crate::{EXIT_BUSY, autostart, notify, update};
-use menu::View;
+use menu::{Own, View};
 
 /// Short, so a run missed asleep starts soon after waking; the wall clock is compared each time.
 const TICK: Duration = Duration::from_secs(5);
 /// While the main window shows whether a run is going.
 const WINDOW_TICK: Duration = Duration::from_secs(1);
+/// Between two looks at whether notifications are allowed, and after one that could not be shown.
+const NOTICE_REST: Duration = Duration::from_secs(60);
 const ACTIVE_KEY: &str = "local:active";
 const TITLE: &str = "Free Game Claimer Desktop";
 const CLAIMING: &str = "Claiming";
 const SIGN_IN: &str = "Sign-in window open";
 const STORE: &str = "Store window open";
 const UPDATING: &str = "Updating FGCD";
+pub const MOVED: &str = "FGCD was moved. Quit it and open it again.";
+const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is FGCD in your Applications folder? You can also \
+    download it from github.com/leow427/Free-Game-Claimer-Desktop/releases.";
+const UNREADABLE: &str = "FGCD can't read its file storage.json, so it claims nothing. Quit FGCD and open it again.";
+const LINK: &str = "Amazon doesn't know your Epic account yet, so Prime Gaming's Epic games can't be claimed. Click the gift box in \
+    the menu bar and choose \"Link your Epic account at Amazon\".";
+const BACKGROUND: &str = "FGCD keeps running in the menu bar. Click the gift box there to open it again.";
 /// Tells the start after an update, which is quiet as at login and waits for the old version to end.
 pub const UPDATED_FLAG: &str = "--updated";
 
@@ -55,8 +64,6 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
     let (clicks, clicked) = mpsc::channel();
     if !is_quiet {
         let _ = clicks.send("open".to_string());
-        #[cfg(target_os = "macos")]
-        notify::ask_permission();
     }
     // Set by the tray's thread. The new version starts only at the very end, since this one cannot end while its menu is
     // open, and Quit there still means quit.
@@ -87,7 +94,14 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
                 })
                 .build(app)?;
             let app = app.handle().clone();
-            std::thread::spawn(move || Tray::new(app, tray, data_dir, clicks, restart).run(&clicked));
+            std::thread::spawn(move || {
+                let tray_app = app.clone();
+                let run = move || Tray::new(tray_app, tray, data_dir, clicks, restart).run(&clicked);
+                // An icon without its thread would do nothing.
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
+                    app.exit(1);
+                }
+            });
             Ok(())
         })
         .build(context)
@@ -128,7 +142,22 @@ struct Tray {
     is_updated: bool,
     /// Tells the end of this process to start the new version.
     is_restarting: Arc<AtomicBool>,
-    did_last_read_fail: bool,
+    /// Of storage.json, in a row.
+    failed_reads: u32,
+    is_unreadable_told: bool,
+    /// The app is no longer where it was started.
+    is_moved: bool,
+    is_moved_told: bool,
+    are_notices_allowed: bool,
+    did_notice_fail: bool,
+    /// When the two above were last set anew.
+    notices_looked_at: Option<Instant>,
+    /// The wall clock and `Instant` at the last tick.
+    last_tick: (u64, Instant),
+    /// None: no sleep since the start.
+    woke_at: Option<Instant>,
+    /// Since when a run is due and there is no network.
+    offline_since: Option<Instant>,
     shown: Option<View>,
 }
 
@@ -161,8 +190,6 @@ impl Tray {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
         let start_at_login = autostart::is_on(&app.config().identifier);
-        // As if a read had failed: the first one that does is shown at once, or there would be no menu.
-        let did_last_read_fail = true;
         Tray {
             app,
             tray,
@@ -177,7 +204,16 @@ impl Tray {
             last_scheduled: None,
             is_updated: false,
             is_restarting,
-            did_last_read_fail,
+            failed_reads: 0,
+            is_unreadable_told: false,
+            is_moved: false,
+            is_moved_told: false,
+            are_notices_allowed: true,
+            did_notice_fail: false,
+            notices_looked_at: None,
+            last_tick: (now_ms(), Instant::now()),
+            woke_at: None,
+            offline_since: None,
             shown: None,
         }
     }
@@ -194,21 +230,34 @@ impl Tray {
     }
 
     fn tick(&mut self) {
+        let now = now_ms();
+        self.look_at_the_clocks(now);
+        if self.notices_looked_at.is_none_or(|at| at.elapsed() >= NOTICE_REST) {
+            self.are_notices_allowed = notify::is_allowed();
+            self.did_notice_fail = false;
+            self.notices_looked_at = Some(Instant::now());
+        }
         if let Some(child) = &mut self.child
             && let Some(status) = child.process.try_wait().transpose()
         {
             let code = status.ok().and_then(|status| status.code());
+            let is_clicked = child.is_clicked;
             if child.what == UPDATING {
                 self.settings.looked_for_update = self.settings.looked_for_update.map(|at| update::counts_from(code, at));
                 self.save_settings();
                 self.is_updated = code == Some(update::EXIT_UPDATED);
                 if code == Some(update::EXIT_NOT_INSTALLED) {
-                    notify::show(TITLE, "A new version is out but could not be installed. Please download it from GitHub.");
+                    self.show_unasked(NOT_INSTALLED);
                 }
-            } else if let Some(body) = failure_notice(child.what, code).filter(|_| child.is_clicked) {
+            } else if let Some(body) = failure_notice(child.what, code).filter(|_| is_clicked) {
                 notify::show(TITLE, body);
             }
             self.child = None;
+            // Now they know what FGCD is.
+            #[cfg(target_os = "macos")]
+            if is_clicked {
+                notify::ask_permission();
+            }
         }
         self.update_window();
         if self.child.is_none() && !self.sign_ins.is_empty() {
@@ -216,65 +265,120 @@ impl Tray {
             self.sign_in(&store);
             self.update_window();
         }
-        // The file is read again at the next tick, since it may only be being replaced; no run is started without it.
+        // The file is read again at the next tick, since it may only be being replaced; no claim run is started without it.
         let storage = match Storage::open(self.data_dir.join("storage.json")) {
             Ok(storage) => storage,
             Err(error) => {
                 eprintln!("fgcd: cannot read storage.json: {error}");
-                if std::mem::replace(&mut self.did_last_read_fail, true) {
-                    self.draw(menu::unreadable_view());
+                self.failed_reads += 1;
+                if self.failed_reads > 1 {
+                    self.draw(menu::unreadable_view(self.is_claiming()));
+                    if !self.is_unreadable_told && notify::is_user_present() {
+                        self.is_unreadable_told = self.show_unasked(UNREADABLE);
+                    }
+                    // It needs nothing from the file, and may bring the FGCD that can read it.
+                    self.update_fgcd(now);
                 }
                 return;
             }
         };
-        self.did_last_read_fail = false;
-        let now = now_ms();
+        self.failed_reads = 0;
         let alarms = schedule::alarms(storage.get(ALARMS_KEY));
         // utils/scheduling.ts, isActive.
         let is_active = *storage.get(ACTIVE_KEY) != false;
-        let at_start_only = *storage.get("local:claimFrequency") == "browser_start";
-        let is_due = schedule::is_run_due(&alarms, at_start_only, self.last_scheduled, now);
-        if is_active && self.child.is_none() && (std::mem::take(&mut self.is_check_asked) || is_due) {
-            self.start_scheduled(storage.get(INSTALLED_KEY).is_null());
-            self.update_window();
+        let is_due = schedule::is_run_due(&alarms, schedule::is_at_start_only(&storage), self.last_scheduled, now);
+        if !is_due {
+            self.offline_since = None;
+        }
+        if is_active && self.child.is_none() {
+            let is_asked = std::mem::take(&mut self.is_check_asked);
+            if is_asked || (is_due && self.may_start_due_run()) {
+                self.start_scheduled(storage.get(INSTALLED_KEY).is_null());
+                self.update_window();
+            }
         }
         // Only now, after what the user asked for meanwhile: the new version would know nothing of it.
-        if self.is_updated && self.child.is_none() && self.window.is_none() {
+        self.update_fgcd(now);
+        let mut pending = Pending::read(&self.data_dir);
+        // Only in this copy: the next claim run records it.
+        pending.expire(now);
+        // A run going on may be about to settle it.
+        if self.child.is_none() {
+            let is_user_present = notify::is_user_present();
+            self.tell(|told| flow::notice(&pending, told, is_user_present, now));
+            let needs_link = link::page(&storage).is_some();
+            self.tell(|told| flow::is_link_notice_due(needs_link, told, is_user_present).then(|| LINK.into()));
+        }
+        let running = self.child.as_ref().map(|child| child.what);
+        let waiting: Vec<(&str, &str)> =
+            pending.games.iter().map(|(key, game)| (key.as_str(), game.title.as_str())).collect();
+        let own = Own {
+            automatic: is_active,
+            start_at_login: self.start_at_login,
+            is_moved: self.is_moved,
+            is_muted: !self.are_notices_allowed,
+            now,
+        };
+        self.draw(menu::view(&storage, running, &waiting, &own));
+    }
+
+    fn look_at_the_clocks(&mut self, now: u64) {
+        let (last_now, last_instant) = std::mem::replace(&mut self.last_tick, (now, Instant::now()));
+        if schedule::has_slept(Duration::from_millis(now.saturating_sub(last_now)), last_instant.elapsed()) {
+            self.woke_at = Some(Instant::now());
+        }
+    }
+
+    fn may_start_due_run(&mut self) -> bool {
+        let is_online = schedule::is_online();
+        let held_for = if is_online {
+            self.offline_since = None;
+            Duration::ZERO
+        } else {
+            self.offline_since.get_or_insert_with(Instant::now).elapsed()
+        };
+        schedule::may_start(false, self.woke_at.map(|at| at.elapsed()), is_online, held_for)
+    }
+
+    /// Restarts FGCD once a newer version is in place, or looks for one when that is due.
+    fn update_fgcd(&mut self, now: u64) {
+        if self.child.is_some() || self.window.is_some() {
+            return;
+        }
+        if self.is_updated {
             self.is_updated = false;
             self.is_restarting.store(true, Ordering::Relaxed);
             self.app.exit(0);
-        }
-        if self.child.is_none()
-            && self.window.is_none()
-            && !self.is_updated
-            && update::installed_app().is_some()
+        } else if update::installed_app().is_some()
             && update::is_check_due(self.settings.looked_for_update, now)
+            && schedule::may_start(false, self.woke_at.map(|at| at.elapsed()), schedule::is_online(), Duration::ZERO)
         {
             self.settings.looked_for_update = Some(now);
             self.save_settings();
             self.start(&["update"], UPDATING, false);
         }
-        let mut pending = Pending::read(&self.data_dir);
-        // Only in this copy: the next claim run records it.
-        pending.expire(now);
-        // A run going on may be about to settle it.
-        if self.child.is_none()
-            && let Some(body) = flow::notice(&pending, &mut self.settings.told, notify::is_user_present(), now)
-        {
-            self.save_settings();
-            notify::show(TITLE, &body);
+    }
+
+    fn is_claiming(&self) -> bool {
+        self.child.as_ref().is_some_and(|child| is_claim_run(child.what))
+    }
+
+    /// For what the user did not just ask for. Gives whether it was shown; after one that was not, none is tried for a while.
+    fn show_unasked(&mut self, body: &str) -> bool {
+        if !self.are_notices_allowed || self.did_notice_fail {
+            return false;
         }
-        if self.child.is_none()
-            && flow::is_link_notice_due(link::page(&storage).is_some(), &mut self.settings.told, notify::is_user_present())
-        {
+        let is_shown = notify::try_show(TITLE, body);
+        self.did_notice_fail = !is_shown;
+        is_shown
+    }
+
+    fn tell(&mut self, notice: impl FnOnce(&mut Told) -> Option<String>) {
+        let mut told = self.settings.told.clone();
+        if flow::tell(&mut told, notice, |body| self.show_unasked(body)) {
+            self.settings.told = told;
             self.save_settings();
-            let body = "Prime Gaming needs your Epic account linked. Choose \"Link your Epic account at Amazon\" in FGCD's menu.";
-            notify::show(TITLE, body);
         }
-        let running = self.child.as_ref().map(|child| child.what);
-        let waiting: Vec<(&str, &str)> =
-            pending.games.iter().map(|(key, game)| (key.as_str(), game.title.as_str())).collect();
-        self.draw(menu::view(&storage, running, &waiting, is_active, self.start_at_login));
     }
 
     fn draw(&mut self, view: View) {
@@ -373,6 +477,7 @@ impl Tray {
         }
         let spawned = std::env::current_exe()
             .and_then(|exe| Command::new(exe).arg("window").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn());
+        self.is_moved = spawned.as_ref().is_err_and(is_app_gone);
         match spawned {
             Ok(mut process) => {
                 let output = process.stdout.take().expect("its output is piped");
@@ -384,6 +489,7 @@ impl Tray {
                 });
                 self.window = Some(Window { process, told: None });
             }
+            Err(_) if self.is_moved => self.is_moved_told |= notify::try_show(TITLE, MOVED),
             Err(error) => notify::show(TITLE, &format!("The window did not open: {error}.")),
         }
     }
@@ -393,15 +499,18 @@ impl Tray {
             return;
         };
         if let Ok(Some(status)) = window.process.try_wait() {
+            self.window = None;
             if !status.success() {
                 notify::show(TITLE, "The window closed because of an error.");
             }
-            self.window = None;
+            self.tell(|told| {
+                flow::is_background_notice_due(status.success(), told, notify::is_user_present()).then(|| BACKGROUND.into())
+            });
             return;
         }
         let what = self.child.as_ref().map(|child| child.what);
         // The first look-up too, or upstream's popup would offer a claim that is then refused.
-        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(|what| ![SIGN_IN, STORE, UPDATING].contains(&what)) };
+        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(is_claim_run) };
         if window.told != Some(state) {
             window.tell(&serde_json::to_string(&state).expect("the state serializes"));
             window.told = Some(state);
@@ -416,6 +525,7 @@ impl Tray {
             // A claim run gets to finish its checkout when FGCD quits.
             own_group(Command::new(exe).args(args)).spawn()
         });
+        self.is_moved = spawned.as_ref().is_err_and(is_app_gone);
         match spawned {
             Ok(process) => {
                 let args = args.iter().map(|arg| arg.to_string()).collect();
@@ -423,7 +533,14 @@ impl Tray {
             }
             Err(error) => {
                 eprintln!("fgcd: cannot start {args:?}: {error}");
-                if is_clicked {
+                if self.is_moved {
+                    // A scheduled start fails like this again and again.
+                    if is_clicked {
+                        self.is_moved_told |= notify::try_show(TITLE, MOVED);
+                    } else if !self.is_moved_told {
+                        self.is_moved_told = self.show_unasked(MOVED);
+                    }
+                } else if is_clicked {
                     notify::show(TITLE, &format!("FGCD could not start it: {error}."));
                 }
             }
@@ -453,13 +570,23 @@ fn own_group(command: &mut Command) -> &mut Command {
     command
 }
 
+/// Also the first look-up of the games.
+fn is_claim_run(what: &str) -> bool {
+    ![SIGN_IN, STORE, UPDATING].contains(&what)
+}
+
+/// Whether a process did not start because the app is no longer there: on macOS its path stays the one it was started from.
+fn is_app_gone(error: &std::io::Error) -> bool {
+    cfg!(target_os = "macos") && error.kind() == std::io::ErrorKind::NotFound
+}
+
 /// What to tell the user about a process they started.
 fn failure_notice(what: &str, code: Option<i32>) -> Option<&'static str> {
     Some(match code {
         Some(0) => return None,
         Some(EXIT_BUSY) => "A claim run or a store window is already open.",
         // It leaves its reason in storage when it can.
-        Some(1) if what == CLAIMING => "The claim run did not finish. See \"Last run\" in FGCD's menu.",
+        Some(1) if what == CLAIMING => "The claim run did not finish. See \"Last run\" in the menu of the gift box in the menu bar.",
         _ if what == CLAIMING => "The claim run stopped unexpectedly.",
         _ => "The store window closed because of an error.",
     })
@@ -483,6 +610,13 @@ pub fn open_in_browser(page: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_that_was_moved_is_not_found() {
+        use std::io::ErrorKind;
+        assert_eq!(is_app_gone(&ErrorKind::NotFound.into()), cfg!(target_os = "macos"));
+        assert!(!is_app_gone(&ErrorKind::PermissionDenied.into()));
+    }
 
     #[test]
     fn a_process_the_user_started_fails_out_loud() {
