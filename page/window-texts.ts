@@ -3,9 +3,14 @@ type Entry = { message: string; placeholders?: Record<string, { content: string 
 
 const TEXTS: Record<string, string> = {
     accessRequestFailed: "FGCD could not use $SITE$.",
-    claimedEmpty: "Games FGCD claims show up here.",
+    autoClaimSwitch: "Claim automatically",
+    claimNowButtonBusy: "Checking…",
+    claimedEmpty: "Games claimed for you show up here.",
     claimedOlderNote: "Some games claimed earlier may be missing here.",
     frequencyBrowserStart: "When FGCD starts",
+    gamesEmpty: "Nothing here right now. Free games show up after a check.",
+    // Most runs only look and claim nothing. Once one claims, "Claiming 1 of 5" takes its place.
+    headerClaimingStatus: "Checking…",
     healthActionHelp:
         "$STORE$ wants you to do something on a game's page first, such as confirm your age or pass a security check. Press \"Try again\" and do it in the window that opens; the claim then finishes by itself.",
     healthActionHelpListOnly:
@@ -20,14 +25,33 @@ const TEXTS: Record<string, string> = {
         "FGCD couldn't connect to $STORE$, even after retrying. This often clears up by itself. If it keeps happening, check that $STORE$ opens in your browser, and whether a VPN, DNS filter or ad blocker is blocking it.",
     healthNotFreeHelp:
         "$STORE$'s checkout showed a price for a game listed as free, so FGCD placed no order. It tries that game again later.",
+    listOnlySwitch: "Only list free games, don't claim them",
+    // The menu bar's menu says "Sign in" too.
+    loginLogIn: "Sign in",
+    loginLoggedIn: "Signed in",
+    loginSignedOutTooltip: "Not signed in as of the last claim run, so free games can't be claimed. Click to sign in.",
+    loginUncheckedTooltip: "Not checked yet. Click to sign in. Already done? FGCD sees it at its next check.",
+    // Shown above the list, which may well have free games in it.
+    newGamesNone: "nothing new since the last check",
     notificationsRequestFailed: "FGCD could not turn notifications on.",
+    primeClaimOffersFor:
+        "Needs Amazon Prime. For Epic's games, Amazon has to know your Epic account; FGCD asks you to link it once. Claim offers for:",
     scheduleHourTooltip: "The day's check waits for this hour; if FGCD isn't running then, it runs when FGCD next starts that day.",
+    signedOutNotice: "$STORE$: you're not signed in, so FGCD can't claim its free games.",
     sponsorCardButton: "Donate",
     sponsorPillTooltip: "Support FGCD's development",
+    // The card has no Claim now of its own here (window.css).
+    welcomeAutoClaimOff: "Claim automatically is off. Turn it on in Settings, or press Claim now there.",
     // Also shown during the look-up right after the install, which claims nothing.
     welcomeFirstClaimRunning: "FGCD is checking the stores…",
-    welcomeText:
-        "It claims free games with your own store accounts. Epic and Steam are already on; tick the box of any other store you use. Then choose Log in next to each one and sign in once, in the window that opens. Use your email and password, since Google sign-in does not work here yet, and tick Remember me, or the store may soon sign you out. FGCD never sees your password, and it keeps running in the menu bar after you close this window.",
+    // window.css keeps the line breaks.
+    welcomeText: [
+        "1. Epic and Steam are on. Tick any other store you use below.",
+        "2. Choose Sign in next to each one. Use your email and password (Google doesn't work here yet) and tick \"Remember me\". FGCD never sees your password.",
+        "3. FGCD then claims free games by itself.",
+        "You can close this window. FGCD stays in the menu bar as a gift box. Turn on Start at login there, or it stops when your Mac restarts.",
+    ].join("\n"),
+    welcomeTitle: "First, sign in to your stores",
     // Upstream's has the extension's version, which is not FGCD's.
     whatsNewTitle: "What's new",
 };

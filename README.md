@@ -18,27 +18,38 @@ there yet.
 
 ## Use
 
-1. **Open FGCD.** Its window shows your settings, this week's free games and what was claimed. macOS asks if FGCD may send
-   notifications. Choose Allow, or it can't tell you when a game needs you.
+1. **Open FGCD.** Its window shows your settings, this week's free games and what was claimed. FGCD itself is the gift box in
+   the menu bar.
 2. **Pick your stores.** Epic and Steam are already on. Tick the box of any other store you use.
-3. **Log in to each store once.** Choose Log in next to the store and sign in in the window that opens. Tick "Remember me",
-   or the store may forget you within hours. Then close the window.
-4. **Turn on Start at login** in FGCD's menu, so that it keeps going after a restart.
+3. **Sign in to each store once.** Choose Sign in next to the store and use the window that opens. Tick "Remember me", or the
+   store may forget you within hours. The window closes by itself once you are signed in. Only Prime Gaming's you close yourself.
+4. **Allow notifications.** macOS asks after your first sign-in or claim. Choose Allow, or FGCD can't tell you when a game
+   needs you. Its menu says so if they are off.
+5. **Turn on Start at login** in the gift box's menu, so that FGCD keeps going after a restart.
 
-That's it! You can close the window. FGCD keeps running in the menu bar and looks for free games every 6 hours, unless you
-change that in the window.
+That's it! You can close the window. FGCD waits about 30 minutes before its first claim, so you have time to sign in. After
+that it looks for free games every 6 hours, unless you change that in the window.
 
-**Sign in with your email and password.** "Sign in with Google" doesn't work in FGCD yet. If you use Google for a store, you
-can usually add a password in your account there first.
+Your Mac has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
 
-**The menu** also has Claim now, the result of the last run, and Open store, which lets you look around in a store with
-FGCD's sign-in.
+**Sign in with your email and password.** "Sign in with Google" doesn't work in FGCD yet. Apple, Facebook, console accounts
+and passkeys are not tested either. No password yet? "Forgot password" on the store's page is a way to get one.
+
+**The menu** also has Claim now, the result of the last run, Claim automatically, which you can turn off for a while, and Open
+store, which lets you look around in a store with FGCD's sign-in. If you quit while FGCD claims, it finishes that run first.
+
+### What to know about a store
+
+- **Epic Games:** FGCD usually claims one game at a check, because Epic asks for more captchas when claims come close
+  together. Claim now takes them all.
+- **Prime Gaming** needs Amazon Prime. No Epic account? Untick Epic under Prime Gaming in the window.
+- **IndieGala:** signing in also turns on its daily Wheel of Fortune. You can untick it in the window.
 
 ### When a game needs you
 
 - **A captcha:** FGCD never solves one for you. Epic's often goes away by itself, so FGCD waits for that and tries again
   later. If the game still needs you, it gets its own item in the menu. Choose it, solve the captcha, and FGCD does the rest.
-- **You got signed out:** the menu shows which store. Sign in there again.
+- **A store signed you out:** FGCD tells you, and the menu shows which store. Choose Sign in there again.
 - **Prime Gaming games for Epic:** Amazon has to know your Epic account first. If it doesn't, FGCD's menu has "Link your Epic
   account at Amazon". Click "Get game" on the page that opens and agree on Epic's page. You only do this once.
 

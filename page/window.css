@@ -45,3 +45,31 @@
   padding-inline: var(--side);
   background: var(--bg);
 }
+
+/* The welcome text is a list of steps. */
+.welcome-card p {
+  white-space: pre-line;
+}
+
+/* Claiming before any sign-in finds nothing and closes the card for good, so "Got it" is its button. */
+.welcome-card .btn-primary {
+  display: none;
+}
+
+.welcome-card .btn-secondary {
+  background: var(--brand);
+  border-color: transparent;
+  color: var(--on-brand);
+}
+
+.welcome-card .btn-secondary:not(:disabled):hover {
+  background: var(--brand-hover);
+  border-color: transparent;
+}
+
+/* Grey, a store nobody has signed in to yet looked fine. */
+.login-status.unchecked,
+.login-status.unchecked:hover {
+  color: var(--brand);
+  font-weight: 600;
+}
