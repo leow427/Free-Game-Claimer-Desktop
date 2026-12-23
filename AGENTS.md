@@ -35,7 +35,11 @@ an implementation detail.
 - The owner is signed in to the stores in the data store of the binary named `fgcd`. Test under
   another process name (`cp target/debug/fgcd /tmp/fgcd-dev`), which gets an empty data store on macOS; on Windows and Linux only `FGCD_DATA_DIR` gives it one. A bundled app's store is named after its bundle identifier: build a
   test bundle under another identifier and binary name.
-  Never kill a running `fgcd` you did not start, and never place a real order while testing.
+  Never place a real order while testing.
+- Never stop a running `fgcd` you did not start, unless the owner asks in this session to run or restart the real app.
+  Then stop only the tray (`fgcd` with no command; its main window closes with it), by its process id with a plain
+  `kill`. If `fgcd claim`, `fgcd signin` or `fgcd open` is running, leave everything open and tell the owner. A request to
+  test a change is not a request for the real app.
 
 ## Working alongside other sessions
 
