@@ -2,8 +2,10 @@
 //! window. FGCD never sees the password. Upstream's scripts run in it only to record whether the store is signed in;
 //! on Epic the owner may also claim by hand, which the attempt log follows.
 //! `fgcd open <store>` is the same window to look around in, which changes no settings: the sign-in page sends a
-//! signed-in user on to the store.
+//! signed-in user on to the store. For Prime Gaming it opens on the offer to link the Epic account at, while that is
+//! needed (src/claim/link.rs).
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -11,6 +13,7 @@ use serde_json::{Value, json};
 use tauri::{Manager, RunEvent, Url, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Tracker, now_ms};
+use crate::claim::link;
 use crate::pages;
 use crate::storage::{BADGE_KEY, Storage};
 use crate::store_window::{self, Handle, PageEvent};
@@ -35,7 +38,8 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
     if is_sign_in {
         turn_on(store, &mut storage);
     }
-    let url = sign_in_url(store, &storage);
+    let link_page = if !is_sign_in && store.id == "prime" { link::page(&storage) } else { None };
+    let url = link_page.clone().unwrap_or_else(|| sign_in_url(store, &storage));
     let (events, received) = mpsc::channel();
     let closed = events.clone();
     let app = tauri::Builder::default()
@@ -53,6 +57,8 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
             let title = if is_sign_in {
                 // Without it some stores forget the user within a day.
                 format!("Sign in to {} and tick \"Remember me\" (Free Game Claimer Desktop)", store.platform)
+            } else if link_page.is_some() {
+                "Click \"Get game\", then agree on Epic's page to link your Epic account (Free Game Claimer Desktop)".into()
             } else {
                 format!("{} (Free Game Claimer Desktop)", store.platform)
             };
@@ -67,14 +73,19 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
             };
             let (popups, pages) = (events.clone(), events.clone());
             // "Sign in with Google" and the like open a popup.
-            let on_popup = move |url| popups.send(SigninEvent::Popup(url)).is_ok();
+            let (opener, count) = (app.handle().clone(), AtomicU32::new(0));
+            let on_popup = move |url, features| {
+                let _ = popups.send(SigninEvent::Popup(url));
+                let label = format!("{}{}", store_window::POPUP_PREFIX, count.fetch_add(1, Ordering::Relaxed));
+                store_window::open_popup(&opener, &label, features)
+            };
             let on_event = move |event| {
                 let _ = pages.send(SigninEvent::Page(event));
             };
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let mut signin = Signin { store, is_sign_in, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None };
+                let mut signin = Signin { store, is_sign_in, link_page, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
             });
@@ -139,6 +150,8 @@ struct Signin {
     store: &'static Store,
     /// Not so for a window only opened to look around.
     is_sign_in: bool,
+    /// The offer whose claim here shows that the Epic account is linked.
+    link_page: Option<Url>,
     log: Log,
     storage: Storage,
     window: WebviewWindow,
@@ -164,6 +177,7 @@ impl Signin {
                     let _ = events.send(SigninEvent::Page(event));
                 });
                 answers.clear();
+                store_window::close_finished_popups(self.window.app_handle());
                 if self.store.platform == attempts::EPIC {
                     let events = self.events.clone();
                     let _ = self.window.eval_with_callback(PROBE, move |raw| {
@@ -173,9 +187,11 @@ impl Signin {
             }
             match received.recv_timeout(POLL_INTERVAL) {
                 Ok(SigninEvent::Page(PageEvent::Exchanged(raw))) => {
-                    if let Some(exchange) = pages::parse_exchange(&raw, pages::MAX_STORE_BYTES)
-                        && let Some(reply) = exchange.reply
-                    {
+                    let Some(exchange) = pages::parse_exchange(&raw, pages::MAX_STORE_BYTES) else {
+                        continue;
+                    };
+                    self.note_link(&exchange.url);
+                    if let Some(reply) = exchange.reply {
                         acks = reply.entries.iter().map(|entry| (entry.page.clone(), entry.id)).collect();
                         answers = reply.entries.iter().map(|entry| self.answer(&exchange.url, entry)).collect();
                     }
@@ -192,6 +208,19 @@ impl Signin {
         }
         self.tracker.close().iter().for_each(|event| self.log.record(event));
         self.log.record(&Event::WindowClosed);
+    }
+
+    /// The next run would say so too, but until then the tray would still ask for the link.
+    fn note_link(&mut self, url: &Url) {
+        if self.link_page.take_if(|page| link::is_claimed_at(page, url)).is_none() {
+            return;
+        }
+        let attempts = link::attempts_once_linked(&self.storage).map(|attempts| (link::ATTEMPTS_KEY, attempts));
+        for (key, value) in attempts.into_iter().chain([(link::LINK_PAGE_KEY, Value::Null)]) {
+            if let Err(error) = self.storage.set(key, value) {
+                eprintln!("fgcd: could not save {key}: {error}");
+            }
+        }
     }
 
     /// The scripts' own storage keys, and nothing for a message: no background runs here. An entry read twice does

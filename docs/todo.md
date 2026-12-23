@@ -42,8 +42,6 @@ Claim now and scheduled runs include it from then on.
 
 - [ ] **IndieGala's freebies in a scheduled run.** Eight were claimed on Dec 22 2026 in runs started by hand, one game each; a
   run that claims several itself is not seen yet.
-- [ ] **Say what the wheel won.** It works, but a run that only spun it ends with "nothing to claim". The prize is in
-  `storage.json` under `local:indieGalaWheelLastPrize`.
 - [ ] **GOG.** Sign in now, but a claim has to wait: on Dec 22 2026 its homepage had no giveaway. Until then a run can only
   show that the sign-in is seen.
 - [ ] **Prime Gaming in a scheduled run.** Claims for Amazon Games and Epic work in runs started by hand (Dec 23 2026).
@@ -62,21 +60,15 @@ Claim now and scheduled runs include it from then on.
   Apple's support page 125671 shows it for an app that goes on after it was quit, without saying which processes count. FGCD
   has no Dock icon of its own now (`LSUIElement`), so that may have to change. The Dock's "Stop Running in Background" would
   have to end FGCD cleanly.
-- [ ] **A page that crashes** in the middle of a claim. One that hangs or never loads is given up, named and logged.
 
 ## 4. Before anyone else can use it
 
 - [ ] **Notarize the app,** so that macOS opens it without a warning. Needs the owner's Apple account (**owner**).
 - [ ] **Build for Intel Macs too.** The build is for Apple silicon only.
 - [ ] **A first start as a new user:** is upstream's welcome card enough to pick stores and sign in?
-- [ ] **Linking accounts must be easy** (**owner**, Dec 23 2026). Prime Gaming's Epic offers need the Epic account linked at
-  Amazon, and nothing in FGCD says so: seven claims only ended with "its page ended without a report". Wanted:
-  - No black window after linking: it closes by itself. Epic's popup probably asks to be closed when it is done, and wry
-    0.58.2 has no handler for that on macOS (`webViewDidClose`).
-  - Ideally the accounts are linked automatically. As far as known that means agreeing on Amazon's and Epic's pages for the
-    user, and FGCD never clicks in a store page (AGENTS.md). Look for a way that does not need it.
-  - Otherwise FGCD leads the user through it: it says which account is not linked and why that matters, opens the right page,
-    says what to click, and sees when it is done.
+- [ ] **Try linking with an Epic account that is not linked at Amazon** (**owner** wants it easy). FGCD now says that it is needed
+  and leads there, and the popup closes itself ([plan.md](plan.md#linking-the-epic-account-at-amazon-dec-23-2026)); none of it
+  has met the real pages. `link_needed` in the log shows that FGCD saw it.
 - [ ] **Sign in with Google** opens a small window that stays grey on Epic. Make it work, or tell the user to sign in with
   email and password. Not urgent (**owner**), but many people sign in that way.
 - [ ] **Updates** for an installed FGCD. Without them an old copy stops claiming once a store changes.
@@ -156,13 +148,13 @@ Solved, but each cost time and could again.
 - A window that is never shown gets no animation frames and slow timers, and `BackgroundThrottlingPolicy::Disabled` does not
   change that. A page with an MP4 in it may never finish loading there, so FGCD goes on after 45 s. 20 s was too early: a slow
   Epic page then lost a claim that works.
-- A webview drops popups unless they are allowed, and gives no sign when a page fails to load. One that is allowed stays open,
-  empty, after its page asked to be closed.
+- A webview drops popups unless they are allowed, and gives no sign when a page fails to load. wry never
+  closes one that it opened itself on macOS. WebKit then says `true` for `window.closed` in it, which FGCD asks for each second.
 
 **Upstream**
 
 - It notes a try before it opens the page, then waits a day. FGCD takes that note back for a Steam or Epic game whose page
-  was not reached, for a Steam game that found the store signed out, and for an Epic game held for a later run. Upstream does
+  was not reached or crashed before the attempt began, for a Steam game that found the store signed out, and for an Epic game held for a later run. Upstream does
   so itself for an Epic game that found the store signed out. Match an Epic note by product: upstream opens the page with
   `?lang=en-US` added to the link it noted.
 - A run that ended "signed out" still counts as the last check. After signing in, the next one comes only after the interval;
@@ -171,11 +163,14 @@ Solved, but each cost time and could again.
 - `local:epicCheck: false` does not stop the request for Epic's list.
 - It lists games on Steam, never add-ons.
 - Its Prime Gaming script expects Amazon to leave the offer's page when an account is not linked. Amazon opens a popup instead,
-  so the script waits 8 s and closes the page without a word.
+  so the script waits 8 s and closes the page without a word. FGCD gives back the tries of these offers only once the account is
+  seen to be linked.
 
 **Working on the code**
 
 - `dist/` is built into the program: after a change in `page/` or `upstream/`, bundle and then build.
 - Quit FGCD before editing `storage.json` by hand; the tray, the window and a claim run all write to it.
 - Stay out of `upstream/` in the shell: git and worktree commands run there act on the submodule, not on FGCD.
+- WebKit's private `_killWebContentProcessAndResetState`, called on one's own webview in a throwaway build, crashes the page
+  without stopping a process from outside.
 - Tests that search source text must not count on `\n`: Windows checks files out with `\r\n`.

@@ -179,7 +179,9 @@ mod tests {
         assert!(keys.iter().any(|key| key == "epicClaimAttempts"), "the search for keys works");
         keys.extend(UPSTREAM.stores.iter().map(|store| store.toggles[0].clone()));
         for key in keys {
-            assert!(BACKGROUND_BUNDLE.contains(&format!("\"{key}\"")), "storage key {key}");
+            // The wheel's page writes its prize, and the background never reads it.
+            let bundle = if key == "indieGalaWheelLastPrize" { include_str!("../dist/content.js") } else { BACKGROUND_BUNDLE };
+            assert!(bundle.contains(&format!("\"{key}\"")), "storage key {key}");
         }
         for code in [
             // The messages FGCD sends upstream's background, and the one it takes a claim's start from.

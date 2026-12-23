@@ -5,13 +5,16 @@ use std::hash::{BuildHasher, Hasher};
 
 use serde_json::{Value, json};
 use tauri::utils::config::BackgroundThrottlingPolicy;
-use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::webview::{NewWindowFeatures, NewWindowResponse, PageLoadEvent};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
 const CONTENT_BUNDLE: &str = include_str!("../dist/content.js");
 /// Upstream's capture mode: walks Epic's checkout and stops before the order's click.
 const CAPTURE_BUNDLE: &str = include_str!("../dist/content-capture.js");
 const FRAME_BUNDLE: &str = include_str!("../dist/frame.js");
+
+/// How the labels of `open_popup`'s windows start.
+pub const POPUP_PREFIX: &str = "popup-";
 
 pub enum PageEvent {
     /// A new page is in the window.
@@ -83,7 +86,7 @@ pub fn builder<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> WebviewW
 pub fn open(
     app: &AppHandle,
     options: Options,
-    on_popup: impl Fn(Url) -> bool + Send + 'static,
+    on_popup: impl Fn(Url, NewWindowFeatures) -> NewWindowResponse<Wry> + Send + 'static,
     on_event: impl Fn(PageEvent) + Send + Sync + 'static,
 ) -> tauri::Result<WebviewWindow> {
     let bundle = if options.is_dry_run { CAPTURE_BUNDLE } else { CONTENT_BUNDLE };
@@ -97,7 +100,7 @@ pub fn open(
     builder
         // FGCD's own page is out of a store page's reach.
         .on_navigation(|url| !is_own_page(url))
-        .on_new_window(move |url, _| if on_popup(url) { NewWindowResponse::Allow } else { NewWindowResponse::Deny })
+        .on_new_window(on_popup)
         .on_page_load(move |_, payload| {
             on_event(match payload.event() {
                 PageLoadEvent::Started => PageEvent::Started(payload.url().clone()),
@@ -105,6 +108,47 @@ pub fn open(
             });
         })
         .build()
+}
+
+/// A popup a page asked for, tied to that page as in a browser: Epic's and Google's sign-ins answer to `window.opener`.
+///
+/// On macOS a window of FGCD's own, since wry never closes the one it would make: `close_finished_popups` does.
+// shortcut: the webview's own popup elsewhere, use FGCD's there too if one is seen to stay open after its page closed it.
+pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
+    if cfg!(not(target_os = "macos")) {
+        return NewWindowResponse::Allow;
+    }
+    // The webview loads the popup's address by itself once it has the window.
+    let blank = WebviewUrl::External(Url::parse("about:blank").expect("a valid address"));
+    let popup = builder(app, label, blank)
+        .title("Free Game Claimer Desktop")
+        .focused(true)
+        .window_features(features)
+        .on_navigation(|url| !is_own_page(url))
+        .on_document_title_changed(|window, title| {
+            let _ = window.set_title(&title);
+        })
+        .build();
+    match popup {
+        Ok(window) => NewWindowResponse::Create { window },
+        Err(error) => {
+            eprintln!("fgcd: the popup did not open: {error}");
+            NewWindowResponse::Deny
+        }
+    }
+}
+
+/// Closes each popup that its page, or the page that opened it, asked to be closed. WebKit then says so in
+/// `window.closed` and leaves the window to the program. A page that lies about it only closes its own popup.
+pub fn close_finished_popups(app: &AppHandle) {
+    for (_, popup) in app.webview_windows().into_iter().filter(|(label, _)| label.starts_with(POPUP_PREFIX)) {
+        let window = popup.clone();
+        let _ = popup.eval_with_callback("window.closed", move |raw| {
+            if raw == "true" {
+                let _ = window.destroy();
+            }
+        });
+    }
 }
 
 /// In front of every app and kept there: FGCD has no Dock icon to find a covered window by, and macOS may refuse to

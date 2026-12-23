@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use tauri::webview::NewWindowResponse;
 use tauri::{Url, WebviewWindow};
 
 use super::game::Claim;
@@ -153,6 +154,11 @@ impl Host {
         let on_event = move |event| {
             let _ = events.send(HostEvent::Page(id, event));
         };
+        let popups = self.events.clone();
+        let on_popup = move |url, _| {
+            let _ = popups.send(HostEvent::Popup(id, url));
+            NewWindowResponse::Deny
+        };
         let options = store_window::Options {
             label: &format!("tab-{id}"),
             title,
@@ -162,7 +168,7 @@ impl Host {
             handle: &self.handle,
             scripts,
         };
-        let window = store_window::open(&self.app, options, |_| false, on_event).map_err(|error| error.to_string())?;
+        let window = store_window::open(&self.app, options, on_popup, on_event).map_err(|error| error.to_string())?;
         let tab = Tab {
             window,
             opened_url: url.clone(),

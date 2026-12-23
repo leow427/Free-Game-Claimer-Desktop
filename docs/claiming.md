@@ -31,7 +31,8 @@ account, wait a few seconds and close the window; the claim runs use the same se
 yet.
 
 To look at something in a store with that session, such as which accounts are linked, use Open store in the tray or
-`fgcd open <store>`. Unlike a sign-in it changes no settings. Claim runs wait until its window is closed.
+`fgcd open <store>`. Unlike a sign-in it changes no settings. For Prime Gaming it opens on the offer to link the Epic account at,
+while that is needed. Claim runs wait until its window is closed.
 
 ## The kinds of run
 
