@@ -1,10 +1,11 @@
 //! `fgcd signin <store>`: the store's own sign-in page in a window, in a process of its own that ends with the
-//! window. FGCD never sees the password. Upstream's scripts run in it only to record whether the store is signed in;
-//! on Epic the owner may also claim by hand, which the attempt log follows.
-//! `fgcd open <store>` is the same window to look around in, which changes no settings: the sign-in page sends a
-//! signed-in user on to the store. For Prime Gaming it opens on the offer to link the Epic account at, while that is
+//! window. FGCD never sees the password. Upstream's scripts run in it only to record whether the store is signed in,
+//! and once they do, it closes by itself.
+//! `fgcd open <store>` is the same window to look around in, which stays open and changes no settings: the sign-in page
+//! sends a signed-in user on to the store. On Epic the user may also claim by hand in it, which the attempt log follows. For Prime Gaming it opens on the offer to link the Epic account at, while that is
 //! needed (src/claim/link.rs).
 
+use std::io::Write;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -20,12 +21,25 @@ use crate::store_window::{self, Handle, PageEvent};
 use crate::upstream::{Store, UPSTREAM, store_host};
 
 const WINDOW: &str = "signin";
-const PROBE: &str = include_str!("probe.js");
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// Claim runs wait for the window to close, so one left open must not hold them up for good.
 const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
 /// They redeem codes, which is a claim run's work.
 const REDEEM_SCRIPTS: [&str; 2] = ["microsoft", "legacygames"];
+
+/// How long the store has to say "signed in" before the window closes: cookies are written up to 5 s late.
+const CLOSE_AFTER: Duration = Duration::from_secs(5);
+
+/// What the window is there for at the moment, for its title.
+#[derive(Clone, Copy)]
+enum Showing {
+    SignIn,
+    SignedIn,
+    Store,
+    /// The offer to link the Epic account at.
+    Link,
+    Linked,
+}
 
 enum SigninEvent {
     Page(PageEvent),
@@ -54,17 +68,14 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
                 .filter(|script| script.platform == store.platform && !REDEEM_SCRIPTS.contains(&script.id.as_str()))
                 .map(|script| script.registration())
                 .collect();
-            let title = if is_sign_in {
-                // Without it some stores forget the user within a day.
-                format!("Sign in to {} and tick \"Remember me\" (Free Game Claimer Desktop)", store.platform)
-            } else if link_page.is_some() {
-                "Click \"Get game\", then agree on Epic's page to link your Epic account (Free Game Claimer Desktop)".into()
-            } else {
-                format!("{} (Free Game Claimer Desktop)", store.platform)
+            let showing = match &link_page {
+                _ if is_sign_in => Showing::SignIn,
+                Some(_) => Showing::Link,
+                None => Showing::Store,
             };
             let options = store_window::Options {
                 label: WINDOW,
-                title: &title,
+                title: &title(store, showing),
                 url,
                 is_visible: true,
                 is_dry_run: false,
@@ -85,9 +96,15 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let mut signin = Signin { store, is_sign_in, link_page, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None };
+                let mut signin = Signin { store, is_sign_in, link_page, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
+            });
+            // The limit above needs the app to answer, which it does not while a page's file dialog is open.
+            std::thread::spawn(|| {
+                std::thread::sleep(TIME_LIMIT + Duration::from_secs(5 * 60));
+                let _ = writeln!(std::io::stderr(), "fgcd: the store window did not end by itself");
+                std::process::exit(1);
             });
             Ok(())
         })
@@ -111,6 +128,32 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
         _ => {}
     });
     std::process::exit(code)
+}
+
+fn title(store: &Store, showing: Showing) -> String {
+    let name = &store.platform;
+    let what = match showing {
+        // Its page never records a sign-in here, so its window does not close by itself.
+        Showing::SignIn if store.id == "prime" => {
+            format!("Sign in to {name} with your email and password, and tick \"Keep me signed in\", then close this window")
+        }
+        // Without the tick some stores forget the user within a day.
+        Showing::SignIn => format!("Sign in to {name} with your email and password, and tick \"Remember me\""),
+        Showing::SignedIn => return format!("Signed in to {name}. This window closes by itself."),
+        Showing::Store => name.clone(),
+        Showing::Link => "Click \"Get game\", then agree on Epic's page to link your Epic account".into(),
+        Showing::Linked => return "Your Epic account is linked. You can close this window.".into(),
+    };
+    format!("{what} (Free Game Claimer Desktop)")
+}
+
+/// Since when the store has said that the user is signed in, now that its page `recorded` whether they are.
+fn signed_in_since(before: Option<Instant>, is_sign_in: bool, recorded: &Value, now: Instant) -> Option<Instant> {
+    (is_sign_in && *recorded == true).then(|| before.unwrap_or(now))
+}
+
+fn is_done(signed_in_since: Option<Instant>, now: Instant) -> bool {
+    signed_in_since.is_some_and(|since| now.duration_since(since) >= CLOSE_AFTER)
 }
 
 /// Signing in also switches a store on, for whoever starts from the tray: upstream leaves all but Epic and Steam off. These are the switches its popup would turn on.
@@ -159,6 +202,7 @@ struct Signin {
     events: Sender<SigninEvent>,
     tracker: Tracker,
     user_agent: Option<String>,
+    signed_in_since: Option<Instant>,
 }
 
 impl Signin {
@@ -169,7 +213,7 @@ impl Signin {
         let mut polled_at = None;
         let mut acks = Vec::new();
         let mut answers = Vec::new();
-        while started.elapsed() < TIME_LIMIT {
+        while started.elapsed() < TIME_LIMIT && !is_done(self.signed_in_since, Instant::now()) {
             if polled_at.is_none_or(|at: Instant| at.elapsed() >= POLL_INTERVAL) {
                 polled_at = Some(Instant::now());
                 let events = self.events.clone();
@@ -180,7 +224,7 @@ impl Signin {
                 store_window::close_finished_popups(self.window.app_handle());
                 if self.store.platform == attempts::EPIC {
                     let events = self.events.clone();
-                    let _ = self.window.eval_with_callback(PROBE, move |raw| {
+                    let _ = self.window.eval_with_callback(attempts::PROBE, move |raw| {
                         let _ = events.send(SigninEvent::Probed(raw));
                     });
                 }
@@ -221,6 +265,19 @@ impl Signin {
                 eprintln!("fgcd: could not save {key}: {error}");
             }
         }
+        self.show(Showing::Linked);
+    }
+
+    fn show(&self, showing: Showing) {
+        let _ = self.window.set_title(&title(self.store, showing));
+    }
+
+    fn note_sign_in(&mut self, recorded: &Value) {
+        let before = self.signed_in_since;
+        self.signed_in_since = signed_in_since(before, self.is_sign_in, recorded, Instant::now());
+        if self.signed_in_since.is_some() != before.is_some() {
+            self.show(if self.signed_in_since.is_some() { Showing::SignedIn } else { Showing::SignIn });
+        }
     }
 
     /// The scripts' own storage keys, and nothing for a message: no background runs here. An entry read twice does
@@ -230,11 +287,13 @@ impl Signin {
         let mut value = Value::Null;
         if entry.kind == "storageGet" && pages::may_read(&host, &entry.key) {
             value = self.storage.get(&entry.key).clone();
-        } else if entry.kind == "storageSet"
-            && pages::may_write(&host, &entry.key, &entry.value)
-            && let Err(error) = self.storage.set(&entry.key, entry.value.clone())
-        {
-            eprintln!("fgcd: could not save {}: {error}", entry.key);
+        } else if entry.kind == "storageSet" && pages::may_write(&host, &entry.key, &entry.value) {
+            if let Err(error) = self.storage.set(&entry.key, entry.value.clone()) {
+                eprintln!("fgcd: could not save {}: {error}", entry.key);
+            }
+            if entry.key.strip_prefix("local:") == Some(&self.store.login_key) {
+                self.note_sign_in(&entry.value);
+            }
         }
         json!({ "kind": "answer", "answer": { "page": entry.page, "id": entry.id, "value": value } })
     }
@@ -288,6 +347,41 @@ mod tests {
         storage.set(BADGE_KEY, json!("!")).unwrap();
         forget_problem(store("prime"), &mut storage);
         assert_eq!((storage.get(BADGE_KEY), storage.get("local:primeGamingLoggedIn")), (&Value::Null, &Value::Null));
+    }
+
+    #[test]
+    fn a_title_says_what_to_do_in_the_window() {
+        let epic = |showing| title(store("epic"), showing);
+        assert_eq!(epic(Showing::SignIn), "Sign in to Epic Games with your email and password, and tick \"Remember me\" (Free Game Claimer Desktop)");
+        assert_eq!(epic(Showing::SignedIn), "Signed in to Epic Games. This window closes by itself.");
+        assert_eq!(epic(Showing::Store), "Epic Games (Free Game Claimer Desktop)");
+        assert_eq!(
+            title(store("prime"), Showing::SignIn),
+            "Sign in to Prime Gaming with your email and password, and tick \"Keep me signed in\", then close this window (Free Game Claimer Desktop)"
+        );
+        assert!(title(store("prime"), Showing::Link).starts_with("Click \"Get game\""));
+        assert_eq!(title(store("prime"), Showing::Linked), "Your Epic account is linked. You can close this window.");
+    }
+
+    #[test]
+    fn a_sign_in_window_closes_once_the_store_has_said_signed_in_for_a_while() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let (yes, no) = (json!(true), json!(false));
+        assert!(!is_done(None, at(3600)), "nothing recorded");
+
+        let since = signed_in_since(None, true, &yes, at(0));
+        assert!(!is_done(since, at(4)), "the cookies may not be written yet");
+        assert!(is_done(since, at(5)));
+        assert_eq!(signed_in_since(since, true, &yes, at(3)), since, "the next page says so too, which starts no new wait");
+
+        let since = signed_in_since(since, true, &no, at(4));
+        assert!(!is_done(since, at(60)), "signed out after all");
+        let since = signed_in_since(since, true, &yes, at(60));
+        assert!(!is_done(since, at(64)));
+        assert!(is_done(since, at(65)));
+
+        assert_eq!(signed_in_since(None, false, &yes, at(0)), None, "\"Open store\" stays open");
     }
 
     #[test]

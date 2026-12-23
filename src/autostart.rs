@@ -18,11 +18,15 @@ pub fn set(on: bool, id: &str) -> io::Result<()> {
         return platform::remove(id);
     }
     let exe = std::env::current_exe()?;
-    // macOS runs a quarantined app from a random path that is gone after a restart.
-    if exe.components().any(|part| part.as_os_str() == "AppTranslocation") {
+    if is_temporary(&exe) {
         return Err(io::Error::other("move the app to the Applications folder first"));
     }
     platform::add(&exe, id)
+}
+
+/// macOS runs a quarantined app from a random path that is gone after a restart, and a disk image is not opened again.
+fn is_temporary(exe: &Path) -> bool {
+    exe.starts_with("/Volumes") || exe.components().any(|part| part.as_os_str() == "AppTranslocation")
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -152,6 +156,13 @@ mod tests {
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&read.stdout).trim(), "/Applications/A & B <c>.app/Contents/MacOS/fgcd");
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn an_app_that_will_be_gone_does_not_start_at_login() {
+        assert!(is_temporary(Path::new("/private/var/folders/x/AppTranslocation/1/d/F G.app/Contents/MacOS/fgcd")));
+        assert!(is_temporary(Path::new("/Volumes/Free Game Claimer Desktop/F G.app/Contents/MacOS/fgcd")));
+        assert!(!is_temporary(Path::new("/Applications/F G.app/Contents/MacOS/fgcd")));
     }
 
     #[test]

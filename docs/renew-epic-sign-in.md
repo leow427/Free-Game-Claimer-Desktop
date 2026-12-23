@@ -20,7 +20,9 @@ It all happens in the claim run's host, `src/claim/renewal.rs`. Upstream sees on
 4. **Not renewed** means: 60 s have passed, or either window is gone. The host closes the hidden window and passes the kept
    message on, as it would have at once before. The claim window stays hidden, and upstream closes its tab at once. Upstream
    then records "signed out", forgets the attempt and stops, and the tray asks the user to sign in.
-5. Once per run. A second `epicClaimSignedOut`, also after a renewal that seemed to work, is passed on at once.
+5. Not at all while Epic has never said anything about a sign-in: a new user who starts a claim before signing in would wait a
+   minute for nothing.
+6. Once per run. A second `epicClaimSignedOut`, also after a renewal that seemed to work, is passed on at once.
 
 Scheduled runs open no Epic page while the store is recorded as signed out, so a renewal that failed is not repeated every
 few hours: the user is asked, once, as now.
@@ -33,7 +35,9 @@ few hours: the user is asked, once, as now.
 - **The hidden window's page** may only set `local:epicLoggedIn`. Its messages are refused.
 - **The tray** shows "Signed out, choose Sign in" and its "!" for that while nothing runs, and during a run only once the badge
   is "!", which upstream sets when a claim tells a problem. Before that the run may be about to renew the sign-in.
-- **The log** gets `renewal_started` and `renewal_ended` with whether it worked, and no address: a sign-in address carries tokens.
+- **The log** gets `renewal_started` and `renewal_ended` with whether it worked, and between them a `page` line each time the
+  window's page changes (since Dec 23 2026): its site, whether it shows a security check or a captcha and whether Epic says
+  signed in. No address: a sign-in address carries tokens.
   They answer question 1 in todo.md over time.
 
 ## Left out

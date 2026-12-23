@@ -120,9 +120,9 @@ This signs the .app and the .dmg with the Developer ID certificate in the keycha
 a build without the certificate still works and no name gets into the repository. Without notarization macOS still
 warns about a downloaded copy. [releasing.md](releasing.md) says how the notarized files of a release are made.
 
-A bundled app shows notifications of its own. macOS asks for permission the first time FGCD is opened by hand, not when it
-starts at login. If the question is refused or left unanswered, none are shown until FGCD is switched on in System Settings,
-Notifications. An unbundled build's notifications appear as Script Editor's.
+A bundled app shows notifications of its own. macOS asks for permission once the first thing the user started, such as a
+sign-in, has ended or the window is closed: by then they know what FGCD is. If the question is refused or left unanswered, none
+are shown until FGCD is switched on in System Settings, Notifications, and the menu says so. An unbundled build's notifications appear as Script Editor's.
 
 ## Trying a build without touching your session
 

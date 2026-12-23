@@ -121,12 +121,16 @@ pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> 
     // The webview loads the popup's address by itself once it has the window.
     let blank = WebviewUrl::External(Url::parse("about:blank").expect("a valid address"));
     let popup = builder(app, label, blank)
-        .title("Free Game Claimer Desktop")
+        // "Sign in with Google" stays an empty page. A page that loads puts its own title here.
+        .title("Stays empty? Close this and use your email and password")
         .focused(true)
         .window_features(features)
         .on_navigation(|url| !is_own_page(url))
         .on_document_title_changed(|window, title| {
-            let _ = window.set_title(&title);
+            // An empty page has none, and it is the one that needs the title above.
+            if !title.is_empty() {
+                let _ = window.set_title(&title);
+            }
         })
         .build();
     match popup {

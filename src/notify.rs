@@ -2,9 +2,27 @@
 
 /// Never fails a run: a notification that cannot be shown is printed instead.
 pub fn show(title: &str, body: &str) {
-    if let Err(error) = send(title, body) {
+    try_show(title, body);
+}
+
+/// The same; gives whether the system took it.
+pub fn try_show(title: &str, body: &str) -> bool {
+    let sent = send(title, body);
+    if let Err(error) = &sent {
         eprintln!("fgcd: no notification shown ({error}): {title}: {body}");
     }
+    sent.is_ok()
+}
+
+/// Whether the user lets FGCD show notifications. Without an answer from macOS in time, nothing says that they do not.
+#[cfg(target_os = "macos")]
+pub fn is_allowed() -> bool {
+    !macos::is_bundled() || macos::is_authorized().unwrap_or(true)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn is_allowed() -> bool {
+    true
 }
 
 #[cfg(target_os = "macos")]
@@ -21,7 +39,8 @@ pub fn prepare() {
     }
 }
 
-/// macOS asks the user once, and later calls change nothing. For when the user is there: FGCD opened by hand.
+/// macOS asks the user once, and later calls change nothing. For when the user is there and knows what FGCD is:
+/// an unanswered question counts as a no.
 #[cfg(target_os = "macos")]
 pub fn ask_permission() {
     if macos::is_bundled() {
@@ -117,17 +136,22 @@ mod macos {
         center().requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert, &answered);
     }
 
-    /// Returns once macOS has it, since the process may end right after.
-    pub fn send(title: &str, body: &str) -> Result<(), String> {
+    pub fn is_authorized() -> Result<bool, String> {
         let center = center();
-        // Without permission macOS takes a notification, reports no error and shows nothing.
         let status = answer(|sender| {
             center.getNotificationSettingsWithCompletionHandler(&RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
                 // SAFETY: macOS passes settings that live as long as the call.
                 let _ = sender.send(unsafe { settings.as_ref() }.authorizationStatus());
             }));
         })?;
-        if status != UNAuthorizationStatus::Authorized {
+        Ok(status == UNAuthorizationStatus::Authorized)
+    }
+
+    /// Returns once macOS has it, since the process may end right after.
+    pub fn send(title: &str, body: &str) -> Result<(), String> {
+        let center = center();
+        // Without permission macOS takes a notification, reports no error and shows nothing.
+        if !is_authorized()? {
             return Err("FGCD has no permission; System Settings, Notifications".into());
         }
         let content = UNMutableNotificationContent::new();

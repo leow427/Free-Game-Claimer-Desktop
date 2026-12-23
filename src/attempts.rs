@@ -16,7 +16,9 @@ pub use summary::summarize;
 use tracker::PageState;
 pub use tracker::{Tracker, parse_probe};
 
-/// The only store whose checkout the probe (probe.js) can follow.
+/// Reads an Epic page's state, for `parse_probe`.
+pub const PROBE: &str = include_str!("probe.js");
+/// The only store whose checkout it can follow.
 pub const EPIC: &str = "Epic Games";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

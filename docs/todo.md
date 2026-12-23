@@ -24,9 +24,10 @@ it only when a captcha or a store needs them; and when updates reach them. What 
 
 - [ ] **Sign-ins that last.** Check Steam from Dec 23 2026, 19:20, and Epic daily for a week and after a restart of the
   Mac. For Steam a fix is described in plan.md, in case it has forgotten the user.
-- [ ] **See Epic's sign-in renewed without the user.** Built Dec 22 2026 ([design](renew-epic-sign-in.md)) and tried with
-  stand-in pages only. The next time Epic says "signed out", look for `renewal_ended` in the log: `renewed` says whether it
-  worked. It comes closest to the owner's goal of signing in only once. Question 1 below is what is not known yet.
+- [ ] **See Epic's sign-in renewed without the user.** The first real try, on Dec 23 2026 at 19:13, failed after its 60 s
+  ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
+  Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
+  once. Questions 1 and 2 below are what is not known yet.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.
 - [ ] **A captcha in a hidden window:** see whether it goes away there too. If not, the captcha plan in plan.md has to change.
 - [ ] **See the pacing rules work live:** Epic checkouts 3 hours apart, a 24-hour giveaway tried again the same day, Epic's
@@ -52,7 +53,8 @@ Claim now and scheduled runs include it from then on.
   (**owner**). Build it signed ([claiming.md](claiming.md#building-a-signed-app)). Then check Start at login, the Dock icon, opening it again from the Dock, and Quit during a claim run.
 - [ ] **See FGCD's own notifications by hand,** in the installed app: a captcha, a missed giveaway, one while a window of FGCD's is in
   front, a click on one, and that none come while nobody is there. They are built, but macOS shows none before the user
-  agreed to them, so none has been seen yet.
+  agreed to them, so none has been seen yet. It asks once the first thing the user started has ended, or the window is closed.
+- [ ] **See the menu's new lines for real:** the next check, the app moved while it runs, and notifications switched off.
 - [ ] **Try the main window signed in:** a claim started from it, links opening in the browser.
 - [ ] **"Running in Background" in the Dock (macOS 27),** the faint dot, once the main window is closed (**owner** wants it).
   Apple's support page 125671 shows it for an app that goes on after it was quit, without saying which processes count. FGCD
@@ -61,11 +63,13 @@ Claim now and scheduled runs include it from then on.
 
 ## 4. Before anyone else can use it
 
-- [ ] **Have reviewers check all of the code before the release** and medium workers fix what holds up. Then stop: nothing of a
-  release is built before the **owner** says so.
+- [ ] **Stop before the release.** The reviews are done ([plan.md](plan.md#the-reviews-before-the-first-release-dec-23-2026)),
+  but nothing of a release is built before the **owner** says so.
+- [ ] **Two checks for `scripts/release-files.sh`,** if the **owner** agrees: that it builds what is on GitHub's `main`, and that the
+  version was not released before.
+- [ ] **Start at login on by default?** (**owner**) It is off now, so FGCD claims nothing after a restart until it is opened.
 - [ ] **Make the files of a release once** with `scripts/release-files.sh`, which also notarizes them, and open the app from the .dmg
   on an Intel Mac too, if there is one.
-- [ ] **A first start as a new user:** is upstream's welcome card enough to pick stores and sign in?
 - [ ] **Try linking with an Epic account that is not linked at Amazon** (**owner** wants it easy). FGCD now says that it is needed
   and leads there, and the popup closes itself ([plan.md](plan.md#linking-the-epic-account-at-amazon-dec-23-2026)); none of it
   has met the real pages. `link_needed` in the log shows that FGCD saw it.
@@ -76,7 +80,8 @@ Claim now and scheduled runs include it from then on.
   needs a dry run.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Make the repository public and set up GitHub Sponsors** (**owner**). Problem reports and Donate lead there. A search of
-  the whole history for home paths and private email addresses found none (Dec 22 2026); look again just before. The
+  the whole history for home paths and private email addresses found none (Dec 22 2026); look again just before, at the
+  authors of GitHub's own merge commits too. The
   `feat/*` and `spike/*` branches are merged and can go.
 - [ ] **A first release.**
 
@@ -95,15 +100,17 @@ Claim now and scheduled runs include it from then on.
 
 1. **When does Epic's sign-in page renew a sign-in by itself, and does it in a hidden window?** Seen twice in a visible one,
    the first time about two hours after Epic had said "signed out". One window in between stayed on the sign-in page. Claim
-   runs now try it once in a hidden window and log `renewal_started` and `renewal_ended`, which will answer it.
-2. **How long does Epic's sign-in last with "Remember me" ticked?** Ticked on Dec 22 2026, 19:11. Other projects report 30
-   days, and 8 hours without it.
+   runs try it once in a hidden window. The first of those, on Dec 23 2026, was not signed in within 60 s. Signed out and with
+   no cookies, the page loads there within about a second, shows no check and stays on its form.
+2. **How long does Epic's sign-in last with "Remember me" ticked?** Less than a day, the one time it is known: ticked on
+   Dec 22 2026 at 19:11, signed out in the run of Dec 23 at 19:13. Other projects report 30 days, and 8 hours without it.
 3. **Does Steam's sign-in outlast a day?** Part of it is said to expire after about one.
 4. **Does a captcha go away by itself in a hidden window?** In visible ones three did, after about two minutes.
 5. **Do checkouts far apart avoid captchas?** So far 8 of 11 within 3 hours of another met one, 0 of 2 later ones. Both later
    ones were 24-hour giveaways, so it may be the kind of game instead. `fgcd log` keeps count.
 6. **Does a claim work with the display locked or asleep?**
-7. **Does a check missed while the Mac slept run soon after it wakes?** Built so, not seen with a real sleep.
+7. **Does a check missed while the Mac slept run soon after it wakes?** Built so, a minute after it woke and once there is a
+   network. Not seen with a real sleep.
 8. **What makes macOS 27 mark an app as "Running in Background"?**
 9. **Why does Google's sign-in window stay grey?** Google may refuse embedded webviews on purpose. Do Apple, passkeys and the
    other sign-ins work?
