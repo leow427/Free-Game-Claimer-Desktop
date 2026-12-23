@@ -356,6 +356,10 @@ The owner asked for a window that looks like the extension, as light and fast as
 - **`storage.json` has several writers now:** each write takes `storage.lock`, re-reads the file and changes one key,
   starting from what is in the file (`Storage::update`). A claim run passes the window's changes on to upstream's
   background.
+- **`storage.json` says its own format** (Dec 23 2026): `fgcd:format`, now 1, written with every change. It is apart from
+  `fgcd:upstreamVersion`, the extension's. A file without it is format 1. A file with another number is not read and never
+  overwritten, so going back to an older FGCD claims nothing instead of spoiling the file. A release that changes the format
+  raises `FORMAT` in `src/storage.rs` and converts older files there.
 - **Before the first run** the page is given the welcome card and "Every 6 hours" without storing them.
 - **"Signed out" and the "!" in the tray come from the login keys of the stores that are on,** not from the badge, which
   upstream's popup clears when it opens. The badge still stands for other problems. Prime Gaming's page does not say who
@@ -535,6 +539,13 @@ checkout after a renewal; Windows and Linux, where the window that comes back ma
 **Known limits:** upstream's script reads the sign-in state for at most 5 s per page, so a store page that shows it later counts
 as not renewed, and the user is asked. A claim page that does not load again after a renewal costs the game its usual wait of a
 day, like any Epic page that does not load (todo.md).
+
+## Upstream's newest version, checked every night (Dec 23 2026)
+
+`.github/workflows/upstream.yml` runs `npm run update-upstream` every night on Linux and keeps nothing of it: the pin stays
+where it is. When it fails GitHub emails the owner, which is GitHub's own notice for a failed run, and does so every night
+until FGCD's side is fixed. When the pin is already the newest version nothing is built. It does not see a change of
+meaning, so the diff still has to be read; the run's log lists the commits and files.
 
 ## Windows and Linux (Dec 22 2026)
 

@@ -105,6 +105,9 @@ and clippy. Then, by hand:
 When a step fails the new version stays checked out, so that FGCD's side can be fixed against it. This goes back to
 the old one, from FGCD's folder: `git submodule update upstream && npm run bundle && cargo build`. Never edit `upstream/` or run `npm install` in it.
 
+GitHub runs the same command every night (`.github/workflows/upstream.yml`) and emails when it fails. It moves no pin: a new
+version is still taken by hand as above. `gh workflow run upstream.yml` starts it now.
+
 ## Building a signed app
 
 ```bash

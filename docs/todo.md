@@ -83,7 +83,8 @@ Claim now and scheduled runs include it from then on.
   email and password. Not urgent (**owner**), but many people sign in that way.
 - [ ] **Updates** for an installed FGCD. Without them an old copy stops claiming once a store changes.
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` ([claiming.md](claiming.md)), at the latest when a store
-  stops claiming. It has not taken an update that changes store code yet; that one also needs a dry run.
+  stops claiming or the nightly check on GitHub fails. It has not taken an update that changes store code yet; that one also
+  needs a dry run.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Texts for strangers:** pictures in the README, what FGCD stores and where, how to remove it, that a store may not
   like automatic claims, and the licenses of what is built in.

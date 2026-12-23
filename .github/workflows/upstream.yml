@@ -1,0 +1,42 @@
+# Checks FGCD against the extension's newest version, before its users meet a change that breaks it. Moves no pin.
+# GitHub emails the owner when a scheduled run fails. In a public repository it switches the schedule off after 60 days
+# without a commit, and emails about that too.
+name: Newest upstream
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # As in checks.yml, whose cache this uses.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # Without the submodule: the script gets it, with the history it lists.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install WebKitGTK and the tray library
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - run: npm ci
+      - run: npm run update-upstream

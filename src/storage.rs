@@ -9,6 +9,12 @@ use std::time::SystemTime;
 
 use serde_json::{Map, Value};
 
+/// The version of the file's format, apart from upstream's version: raise it when FGCD's own keys change their meaning or
+/// shape, and convert older files in `parse`. A file without the number is format 1.
+const FORMAT: u64 = 1;
+/// Only in the file, never among the values.
+const FORMAT_KEY: &str = "fgcd:format";
+
 pub struct Storage {
     /// None: a dry run, which keeps nothing.
     path: Option<PathBuf>,
@@ -27,7 +33,8 @@ pub struct Change {
 }
 
 impl Storage {
-    /// A missing file is empty storage; an unreadable one is an error, so it is never overwritten.
+    /// A missing file is empty storage; an unreadable one, or one from a newer FGCD, is an error, so it is never
+    /// overwritten.
     pub fn open(path: PathBuf) -> io::Result<Storage> {
         let mut storage = Storage { path: Some(path), values: Map::new(), modified: None, unseen: Vec::new() };
         storage.read()?;
@@ -42,7 +49,7 @@ impl Storage {
         // Before the text, so a write between the two is read again later rather than missed.
         let modified = modified(path);
         let values: Map<String, Value> = match fs::read_to_string(path) {
-            Ok(text) => serde_json::from_str(&text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?,
+            Ok(text) => parse(&text)?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
             Err(error) => return Err(error),
         };
@@ -102,11 +109,23 @@ impl Storage {
 
     fn save(&mut self) -> io::Result<()> {
         if let Some(path) = &self.path {
-            write_private(path, &serde_json::to_string_pretty(&self.values)?)?;
+            let mut file = self.values.clone();
+            file.insert(FORMAT_KEY.into(), FORMAT.into());
+            write_private(path, &serde_json::to_string_pretty(&file)?)?;
             self.modified = modified(path);
         }
         Ok(())
     }
+}
+
+fn parse(text: &str) -> io::Result<Map<String, Value>> {
+    let invalid = |error: String| io::Error::new(io::ErrorKind::InvalidData, error);
+    let mut values: Map<String, Value> = serde_json::from_str(text).map_err(|error| invalid(error.to_string()))?;
+    let format = values.remove(FORMAT_KEY).unwrap_or(FORMAT.into());
+    if format != FORMAT {
+        return Err(invalid(format!("its format is {format} and this FGCD knows {FORMAT}; a newer FGCD may have written it")));
+    }
+    Ok(values)
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -220,6 +239,29 @@ mod tests {
         add(&mut window, "b").unwrap();
         add(&mut run, "c").unwrap();
         assert_eq!(run.get("fgcd:alarms"), &json!(["a", "b", "c"]));
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_file_says_its_format_and_a_newer_one_is_left_alone() {
+        let path = scratch_path("format");
+        let on_disk = || serde_json::from_str::<Value>(&fs::read_to_string(&path).unwrap()).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, r#"{"local:counter": 1}"#).unwrap();
+        let mut storage = Storage::open(path.clone()).unwrap();
+        storage.set("local:counter", json!(2)).unwrap();
+        assert_eq!(on_disk(), json!({ "fgcd:format": 1, "local:counter": 2 }), "a file without a number is format 1");
+        assert_eq!(storage.refresh().unwrap(), []);
+        let mut reopened = Storage::open(path.clone()).unwrap();
+        assert_eq!(reopened.values().len(), 1, "the number is not a value");
+        reopened.set("local:counter", json!(3)).unwrap();
+
+        for newer in [json!({ "fgcd:format": 2 }), json!({ "fgcd:format": "x" })] {
+            fs::write(&path, newer.to_string()).unwrap();
+            assert!(Storage::open(path.clone()).is_err());
+            assert!(storage.set("local:counter", json!(4)).is_err(), "nor by a process that was already running");
+            assert_eq!(on_disk(), newer);
+        }
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
