@@ -52,8 +52,10 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            let builder = TrayIconBuilder::new().title("FGCD").tooltip(TITLE).show_menu_on_left_click(true);
-            // Only macOS shows a text in the menu bar.
+            let builder = TrayIconBuilder::new().tooltip(TITLE).show_menu_on_left_click(true);
+            // One color, which macOS picks to suit the menu bar.
+            #[cfg(target_os = "macos")]
+            let builder = builder.icon_templated(tauri::include_image!("icons/tray.png"));
             #[cfg(not(target_os = "macos"))]
             let builder = builder.icon(app.default_window_icon().expect("the bundle has an icon").clone());
             let menu_clicks = clicks.clone();
@@ -217,8 +219,8 @@ impl Tray {
 
     fn draw(&mut self, view: View) {
         if self.shown.as_ref() != Some(&view) {
-            let title = if view.needs_user { "FGCD !" } else { "FGCD" };
-            let _ = self.tray.set_title(Some(title));
+            // Beside the mark. Only macOS shows a text in the menu bar.
+            let _ = self.tray.set_title(view.needs_user.then_some("!"));
             match menu::build_menu(&self.app, &view) {
                 Ok(menu) => {
                     let _ = self.tray.set_menu(Some(menu));
