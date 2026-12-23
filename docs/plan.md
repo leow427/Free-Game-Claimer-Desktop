@@ -472,7 +472,9 @@ with local stand-ins, lost a claim that works otherwise. Tried live: Train Simul
 
 **No silent loss.** A claim whose page never took upstream's message is named in the run's summary and logged as
 `page_not_reached`, except for a game that links only to a store's front page. A claim that ends without a report while its
-store is signed out says "signed out". In both cases Steam's games are tried again in the next run, not a day later.
+store is signed out says "signed out". In both cases Steam's games are tried again in the next run, not a day later. So is
+an Epic game whose page never took the message (Dec 23 2026; covered by a test, not seen live yet). For one that found the
+store signed out, upstream does it itself. A page that never loads is opened again in every run until the giveaway ends.
 
 **Open: does Steam's sign-in outlast a day?** It holds from one run to the next. Public sources: Steam's web token lasts about a day, and Steam's own
 pages renew it through login.steampowered.com from a longer-lived cookie. FGCD asks for the list and the owned games from

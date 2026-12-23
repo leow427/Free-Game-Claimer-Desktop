@@ -9,7 +9,7 @@ use tauri::Url;
 use super::game::{Claim, NOT_REACHED, Next, Report};
 use super::options::Trigger;
 use super::renewal::{EPIC_LOGIN_KEY, reported_sign_in};
-use super::tabs::{LAST_EPIC_CHECKOUT_KEY, Reload};
+use super::tabs::{EPIC_ATTEMPTS_KEY, LAST_EPIC_CHECKOUT_KEY, Reload};
 use super::{Host, HostEvent, NOBODY_LISTENS};
 use crate::attempts::{Event, now_ms};
 use crate::notify;
@@ -262,10 +262,16 @@ impl Host {
         if result == NOT_REACHED {
             self.log.record(&Event::PageNotReached { store: claim.store.clone(), path: claim.path.clone() });
         }
-        if let Some(attempts) = claim.steam_attempts_left(result, opened_url, self.storage.get(STEAM_ATTEMPTS_KEY))
-            && let Err(error) = self.store_for_page(STEAM_ATTEMPTS_KEY, attempts)
-        {
-            let _ = writeln!(std::io::stderr(), "fgcd: could not save {STEAM_ATTEMPTS_KEY}: {error}");
+        let attempts_left = [
+            (STEAM_ATTEMPTS_KEY, claim.steam_attempts_left(result, opened_url, self.storage.get(STEAM_ATTEMPTS_KEY))),
+            (EPIC_ATTEMPTS_KEY, claim.epic_attempts_left(result, self.storage.get(EPIC_ATTEMPTS_KEY))),
+        ];
+        for (key, attempts) in attempts_left {
+            if let Some(attempts) = attempts
+                && let Err(error) = self.store_for_page(key, attempts)
+            {
+                let _ = writeln!(std::io::stderr(), "fgcd: could not save {key}: {error}");
+            }
         }
         if let Some(event) = claim.end(result, is_dry_run) {
             self.log.record(&event);

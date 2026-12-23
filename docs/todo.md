@@ -62,8 +62,6 @@ Claim now and scheduled runs include it from then on.
   have to end FGCD cleanly.
 - [ ] **Decide what the menu bar shows:** a mark, or the text "FGCD" (**owner**). A mark is drawn, not built in.
 - [ ] **A page that crashes** in the middle of a claim. One that hangs or never loads is given up, named and logged.
-- [ ] **An Epic page that never loads** still costs the game a day, or 3 hours when the giveaway ends soon. Steam's games are
-  tried again in the next run; do the same for Epic.
 - [ ] **Keep `attempts.jsonl` from growing for ever.** It is small now, 36 KB.
 
 ## 4. Before anyone else can use it
@@ -158,9 +156,10 @@ Solved, but each cost time and could again.
 
 **Upstream**
 
-- It notes a try before it opens the page, then waits a day. FGCD takes that note back for a Steam game whose page was not
-  reached or that found the store signed out, and for an Epic game held for a later run. Upstream does so itself for an Epic
-  game that found the store signed out.
+- It notes a try before it opens the page, then waits a day. FGCD takes that note back for a Steam or Epic game whose page
+  was not reached, for a Steam game that found the store signed out, and for an Epic game held for a later run. Upstream does
+  so itself for an Epic game that found the store signed out. Match an Epic note by product: upstream opens the page with
+  `?lang=en-US` added to the link it noted.
 - A run that ended "signed out" still counts as the last check. After signing in, the next one comes only after the interval;
   [claiming.md](claiming.md#making-a-check-due-now) says how to have it now.
 - "Captcha passed" only means that it is gone. "Claimed" for Steam only means that Steam answered OK.

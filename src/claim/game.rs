@@ -207,6 +207,13 @@ impl Claim {
         let is_untried = |link: &str| result == SIGNED_OUT || Url::parse(link).is_ok_and(|link| link == *opened_url);
         Some(listed::without_attempts(attempts, is_untried))
     }
+
+    /// The same for Epic's games. Upstream notes each just before it opens it, and forgets one that found the store
+    /// signed out itself.
+    pub fn epic_attempts_left(&self, result: &str, attempts: &Value) -> Option<Value> {
+        let key = self.key.as_deref().filter(|_| result == NOT_REACHED)?;
+        Some(listed::without_epic_attempt(attempts, key))
+    }
 }
 
 /// The steps in a checkout's note ("Get 0s > captcha 4s; 6s in all; ..."), only those on this list.
@@ -396,6 +403,20 @@ mod tests {
         assert_eq!(left(&steam, SIGNED_OUT), Some(json!({})), "upstream opens no more of them");
         assert_eq!(left(&steam, CLAIMED), None);
         assert_eq!(left(&epic(), NOT_REACHED), None);
+    }
+
+    #[test]
+    fn an_epic_game_whose_page_did_not_come_is_tried_again() {
+        // Noted as in Epic's list, opened with upstream's language added.
+        let opened = || claim("https://store.epicgames.com/p/a?lang=en-US");
+        let [a, b] = ["https://store.epicgames.com/p/a", "https://store.epicgames.com/p/b"];
+        let attempts = json!({ a: "2026-12-22T00:00:00.000Z", b: "2026-12-22T00:01:00.000Z" });
+        let left = |claim: &Claim, result| claim.epic_attempts_left(result, &attempts);
+        assert_eq!(left(&opened(), NOT_REACHED), Some(json!({ b: "2026-12-22T00:01:00.000Z" })));
+        for tried in [CLAIMED, SIGNED_OUT, "a captcha needs you", "its page ended without a report"] {
+            assert_eq!(left(&opened(), tried), None, "{tried}: upstream's note stays as upstream left it");
+        }
+        assert_eq!(left(&claim("https://store.steampowered.com/app/1/A/"), NOT_REACHED), None);
     }
 
     #[test]

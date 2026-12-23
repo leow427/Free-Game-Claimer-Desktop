@@ -52,6 +52,11 @@ pub fn without_attempts(attempts: &Value, is_untried: impl Fn(&str) -> bool) -> 
     attempts
 }
 
+/// `key`: Epic's product. Its page is opened by another link than the one noted: upstream adds `?lang=en-US`.
+pub fn without_epic_attempt(attempts: &Value, key: &str) -> Value {
+    without_attempts(attempts, |link| epic_product_key(link).as_deref() == Some(key))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,10 +108,9 @@ mod tests {
             "https://store.epicgames.com/en-US/p/b": "2026-12-22T00:01:00.000Z",
         });
         let left = json!({ "https://store.epicgames.com/en-US/p/a": "2026-12-22T00:00:00.000Z" });
-        let is_b = |link: &str| epic_product_key(link).as_deref() == Some("p/b");
-        assert_eq!(without_attempts(&attempts, is_b), left);
+        assert_eq!(without_epic_attempt(&attempts, "p/b"), left);
         assert_eq!(without_attempts(&attempts, |_| true), json!({}));
-        assert_eq!(without_attempts(&Value::Null, is_b), Value::Null);
+        assert_eq!(without_epic_attempt(&Value::Null, "p/b"), Value::Null);
     }
 
     #[test]

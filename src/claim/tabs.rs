@@ -15,7 +15,7 @@ use crate::store_window;
 use crate::upstream::{UPSTREAM, epic_product_key, store_host};
 
 /// When upstream last tried each Epic game, by its link.
-const EPIC_ATTEMPTS_KEY: &str = "local:epicClaimAttempts";
+pub const EPIC_ATTEMPTS_KEY: &str = "local:epicClaimAttempts";
 /// When the last Epic checkout started, whatever started its run.
 pub const LAST_EPIC_CHECKOUT_KEY: &str = "fgcd:lastEpicCheckout";
 /// A video in a hidden page can keep it from ever finishing, and upstream gives a page up after 60 s. Not much sooner:
@@ -131,8 +131,7 @@ impl Host {
             }
             QuietTry::HoldForNextRun => {
                 // Upstream noted the attempt just before it asked for the tab, and would wait a day to try again.
-                let is_held = |link: &str| epic_product_key(link).as_deref() == Some(key);
-                let attempts = listed::without_attempts(self.storage.get(EPIC_ATTEMPTS_KEY), is_held);
+                let attempts = listed::without_epic_attempt(self.storage.get(EPIC_ATTEMPTS_KEY), key);
                 self.store_for_page(EPIC_ATTEMPTS_KEY, attempts)?;
                 self.log.record(&Event::HeldForNextRun { product: key.into() });
                 Err("held for the next run".into())
