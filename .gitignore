@@ -3,5 +3,7 @@
 /node_modules
 /dist
 .DS_Store
-.claude/
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
 CLAUDE.md
