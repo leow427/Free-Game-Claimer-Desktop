@@ -367,8 +367,10 @@ FGCD needs next to nothing. What they led to:
 - **The window leads a new user to the sign-ins.** The click-through pressed "Claim now" on the welcome card before signing in
   anywhere: that found "no new games" above a list of five, and closed the card for good. The card now lists the steps and has only
   "Got it", an unused store's "Sign in" stands out, and the window and the menu use the same words.
-- **A sign-in window says when it worked and closes itself** 5 s later, since WebKit writes a cookie up to 5 s late. Prime Gaming's
-  stays open: nothing on Amazon's page tells FGCD about the sign-in. "Open store" stays open too, so a claim by hand is made there.
+- **A sign-in window says when it worked and closes itself** 5 s later, since WebKit writes a cookie up to 5 s late. "Open
+  store" stays open, so a claim by hand is made there. Prime Gaming's script records a sign-in only when a run asks it to, so
+  after the owner's sign-in on Dec 23 2026 the window stayed open and the store looked signed out. In the windows the user opens,
+  FGCD's page bundle now calls upstream's `detectAndRecordLoginState` for it.
 - **Opening a sign-in window forgets that the store was signed in** (found by the owner in the installed app, Dec 23 2026: "Signed
   in" beside a login page). The store's page says it again within seconds if it is still so. A "signed out" is kept, since the
   menu's reminder rests on it.
@@ -454,8 +456,8 @@ The owner asked for a window that looks like the extension, as light and fast as
   raises `FORMAT` in `src/storage.rs` and converts older files there.
 - **Before the first run** the page is given the welcome card and "Every 6 hours" without storing them.
 - **"Signed out" and the "!" in the tray come from the login keys of the stores that are on,** not from the badge, which
-  upstream's popup clears when it opens. The badge still stands for other problems. Prime Gaming's page does not say who
-  is signed in unless a run asks, so its state is unknown after its sign-in window closes.
+  upstream's popup clears when it opens. The badge still stands for other problems. Prime Gaming's state is unknown after its
+  sign-in window closes, unless its page said "signed in".
 - **A card's Claim is answered with an error once no claim run is going,** so that upstream's button is free again.
 - **Links:** Log in opens FGCD's sign-in window, also when clicked during a run: the tray opens each one asked for when
   the run has ended. Donate, Contact, problem reports and the GitHub link go to FGCD's

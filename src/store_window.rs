@@ -38,9 +38,15 @@ impl Handle {
     }
 
     /// The bundle wrapped with the configuration it expects. A frame never gets the secret.
-    fn script(&self, bundle: &str, is_frame: bool, scripts: &[Value]) -> String {
+    fn script(&self, bundle: &str, is_frame: bool, asks_sign_in: bool, scripts: &[Value]) -> String {
         let secret = if is_frame { "" } else { &self.secret };
-        let config = json!({ "handle": self.name, "secret": secret, "frameToken": self.frame_token, "scripts": scripts });
+        let config = json!({
+            "handle": self.name,
+            "secret": secret,
+            "frameToken": self.frame_token,
+            "scripts": scripts,
+            "asksSignIn": asks_sign_in,
+        });
         format!("(() => {{\nconst __fgcdConfig = {config};\n{bundle}\n}})();\n")
     }
 
@@ -70,6 +76,8 @@ pub struct Options<'a> {
     pub url: Url,
     pub is_visible: bool,
     pub is_dry_run: bool,
+    /// Its Prime Gaming pages record whether the user is signed in, without a background to ask them.
+    pub asks_sign_in: bool,
     pub handle: &'a Handle,
     /// Registrations of the content scripts that may run in it.
     pub scripts: &'a [Value],
@@ -93,9 +101,9 @@ pub fn open(
     let mut builder = builder(app, options.label, WebviewUrl::External(options.url))
         .title(options.title)
         .visible(options.is_visible)
-        .initialization_script(options.handle.script(bundle, false, options.scripts));
+        .initialization_script(options.handle.script(bundle, false, options.asks_sign_in, options.scripts));
     if options.scripts.iter().any(|script| script["allFrames"] == true) {
-        builder = builder.initialization_script_for_all_frames(options.handle.script(FRAME_BUNDLE, true, options.scripts));
+        builder = builder.initialization_script_for_all_frames(options.handle.script(FRAME_BUNDLE, true, false, options.scripts));
     }
     builder
         // FGCD's own page is out of a store page's reach.
@@ -186,12 +194,19 @@ mod tests {
     fn a_frame_gets_no_secret() {
         let handle = Handle::new();
         let scripts = [json!({ "id": "microsoft" })];
-        let frame = handle.script("bundle", true, &scripts);
+        let frame = handle.script("bundle", true, false, &scripts);
         assert!(!frame.contains(&handle.secret));
         assert!(frame.contains(&handle.frame_token));
-        let page = handle.script("bundle", false, &scripts);
+        let page = handle.script("bundle", false, false, &scripts);
         assert!(page.contains(&handle.secret) && page.find("__fgcdConfig").unwrap() < page.find("bundle").unwrap());
         assert_ne!(Handle::new().secret, handle.secret);
+    }
+
+    #[test]
+    fn a_page_is_told_whether_to_ask_for_the_sign_in() {
+        let handle = Handle::new();
+        assert!(handle.script("bundle", false, true, &[]).contains(r#""asksSignIn":true"#));
+        assert!(handle.script("bundle", false, false, &[]).contains(r#""asksSignIn":false"#));
     }
 
     #[test]

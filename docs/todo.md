@@ -14,7 +14,7 @@ A finished item is deleted. An answered question is crossed out and keeps its an
 | Steam | 1 free add-on, in a run started by hand | a full game, in a scheduled run |
 | IndieGala | 8 freebies and a spin of the wheel, in runs started by hand | a scheduled run |
 | Prime Gaming | 7: one for Amazon Games, six for Epic, in runs started by hand | a scheduled run; an offer with a code |
-| GOG | none, tried signed out only | sign in, then a first claim |
+| GOG | none; signed in on Dec 23 2026 | a first claim |
 
 **FGCD is finished when** a stranger can download it, open it without a warning, sign in to their stores and then hear from
 it only when a captcha or a store needs them; and when updates reach them. What the first release has and leaves out is in
@@ -41,8 +41,8 @@ Claim now and scheduled runs include it from then on.
 
 - [ ] **IndieGala's freebies in a scheduled run.** Eight were claimed on Dec 22 2026 in runs started by hand, one game each; a
   run that claims several itself is not seen yet.
-- [ ] **GOG.** Sign in now, but a claim has to wait: on Dec 22 2026 its homepage had no giveaway. Until then a run can only
-  show that the sign-in is seen.
+- [ ] **GOG.** The owner signed in on Dec 23 2026, through a popup of external-accounts.gog.com, and FGCD saw it. A claim has to
+  wait for a giveaway: on Dec 22 2026 its homepage had none.
 - [ ] **Prime Gaming in a scheduled run.** Claims for Amazon Games and Epic work in runs started by hand (Dec 23 2026).
 - [ ] **Prime Gaming's codes,** redeemed at GOG, Microsoft and Legacy Games; these offers are off until switched on in the
   window. On Dec 23 2026 there was one, WarBreeds for GOG, until Jan 8 2027. A revealed code must not be lost, so one at a time.

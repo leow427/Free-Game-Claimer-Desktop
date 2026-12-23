@@ -80,6 +80,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
                 url,
                 is_visible: true,
                 is_dry_run: false,
+                asks_sign_in: store.id == "prime",
                 handle: &handle,
                 scripts: &scripts,
             };
@@ -134,12 +135,11 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
 fn title(store: &Store, showing: Showing) -> String {
     let name = &store.platform;
     let what = match showing {
-        // Its page never records a sign-in here, so its window does not close by itself.
-        Showing::SignIn if store.id == "prime" => {
-            format!("Sign in to {name} with your email and password, and tick \"Keep me signed in\", then close this window")
-        }
         // Without the tick some stores forget the user within a day.
-        Showing::SignIn => format!("Sign in to {name} with your email and password, and tick \"Remember me\""),
+        Showing::SignIn => {
+            let tick = if store.id == "prime" { "Keep me signed in" } else { "Remember me" };
+            format!("Sign in to {name} with your email and password, and tick \"{tick}\"")
+        }
         Showing::SignedIn => return format!("Signed in to {name}. This window closes by itself."),
         Showing::Store => name.clone(),
         Showing::Link => "Click \"Get game\", then agree on Epic's page to link your Epic account".into(),
@@ -179,12 +179,12 @@ fn forget_sign_in(store: &Store, storage: &mut Storage) {
 }
 
 /// Only a run records these again, so they would stay in the tray after the sign-in they asked for: upstream's "!",
-/// and "signed out" for Prime Gaming, whose page does not say who is signed in unless a run asks it.
+/// and "signed out" for Prime Gaming, whose page may not have said otherwise before the window closed.
 fn forget_problem(store: &Store, storage: &mut Storage) {
     let login_key = format!("local:{}", store.login_key);
     let forgotten: &[&str] = match storage.get(&login_key) {
-        _ if store.id == "prime" => &[&login_key, BADGE_KEY],
         Value::Bool(true) => &[BADGE_KEY],
+        _ if store.id == "prime" => &[&login_key, BADGE_KEY],
         _ => &[],
     };
     for key in forgotten {
@@ -376,6 +376,16 @@ mod tests {
     }
 
     #[test]
+    fn prime_gamings_signed_in_stays_after_its_window() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage.set(BADGE_KEY, json!("!")).unwrap();
+        storage.set("local:primeGamingLoggedIn", json!(true)).unwrap();
+        forget_problem(store("prime"), &mut storage);
+        assert_eq!((storage.get(BADGE_KEY), storage.get("local:primeGamingLoggedIn")), (&Value::Null, &json!(true)));
+    }
+
+    #[test]
     fn a_title_says_what_to_do_in_the_window() {
         let epic = |showing| title(store("epic"), showing);
         assert_eq!(epic(Showing::SignIn), "Sign in to Epic Games with your email and password, and tick \"Remember me\" (Free Game Claimer Desktop)");
@@ -383,7 +393,7 @@ mod tests {
         assert_eq!(epic(Showing::Store), "Epic Games (Free Game Claimer Desktop)");
         assert_eq!(
             title(store("prime"), Showing::SignIn),
-            "Sign in to Prime Gaming with your email and password, and tick \"Keep me signed in\", then close this window (Free Game Claimer Desktop)"
+            "Sign in to Prime Gaming with your email and password, and tick \"Keep me signed in\" (Free Game Claimer Desktop)"
         );
         assert!(title(store("prime"), Showing::Link).starts_with("Click \"Get game\""));
         assert_eq!(title(store("prime"), Showing::Linked), "Your Epic account is linked. You can close this window.");
