@@ -1,45 +1,87 @@
 # Free Game Claimer Desktop
 
-Free Game Claimer Desktop (FGCD) is a background app with a tray icon that claims free games from
-Epic Games, Steam, GOG, IndieGala and Prime Gaming. It needs no browser extension and no browser
-left open, so it works for Safari users too. macOS first; it also builds and passes its tests on Windows and Linux,
-but nobody has run it there yet.
+Free Game Claimer Desktop (FGCD) claims free games for you from Epic Games, Steam, GOG, IndieGala and Prime Gaming. It sits
+in the menu bar of your Mac and works in the background. It needs no browser extension and no open browser, so it's also for
+people who use Safari.
 
-**Status: early.** On macOS, FGCD has claimed six Epic games, one of them in an automatic run in the background, a free
-add-on on Steam, eight IndieGala freebies and seven Prime Gaming offers. GOG has been tried signed out only. There is no
-release to download yet.
-[docs/todo.md](docs/todo.md) says what is missing, [docs/plan.md](docs/plan.md) what is tested.
+<img src="docs/images/free-games.png" width="300" alt="FGCD's window with this week's free games">
 
-## Based on Free Game Claimer
+**Status: early.** FGCD has claimed games on Epic, IndieGala and Prime Gaming and a free add-on on Steam. GOG is built in but
+hasn't been tested with a real giveaway yet. [docs/todo.md](docs/todo.md) says what is missing.
 
-FGCD is a port of [Free Game Claimer](https://github.com/spin311/epic-free-games-claim) by
-spin311, a browser extension for Chrome and Firefox. The store logic is theirs and runs unchanged:
-FGCD plays the browser around it. If FGCD is useful to you,
-[sponsor the original author](https://github.com/sponsors/spin311).
+## Install
 
-The extension's source is in `upstream/` as a git submodule, pinned to the version FGCD was last
-checked against. [docs/claiming.md](docs/claiming.md#taking-a-new-upstream-version) says how to take a new one.
+There is no download yet, the first release is being prepared. Until then you can [build it yourself](#build).
+
+FGCD needs macOS 14 or newer and runs on Apple silicon and Intel. It also builds on Windows and Linux, but nobody has run it
+there yet.
 
 ## Use
 
-Opening FGCD shows its window, which is the extension's popup: settings, this week's free games and what was
-claimed. Closing it leaves FGCD running in the tray; Open FGCD in the tray menu brings it back. Started at
-login, FGCD opens no window.
+1. **Open FGCD.** Its window shows your settings, this week's free games and what was claimed. macOS asks if FGCD may send
+   notifications. Choose Allow, or it can't tell you when a game needs you.
+2. **Pick your stores.** Epic and Steam are already on. Tick the box of any other store you use.
+3. **Log in to each store once.** Choose Log in next to the store and sign in in the window that opens. Tick "Remember me",
+   or the store may forget you within hours. Then close the window.
+4. **Turn on Start at login** in FGCD's menu, so that it keeps going after a restart.
 
-The tray menu also has a sign-in window for each store, Open store (the same window to look around in, which
-changes no settings), Claim now, the last run's result and what waits for you, Claim automatically (every 6 hours unless you change it in the window) and Start at login.
-Sign in to each store you want in FGCD's own window and tick "Remember me" where the store has it, or it soon forgets
-you. How long a sign-in lasts is up to the store. FGCD never sees the password.
+That's it! You can close the window. FGCD keeps running in the menu bar and looks for free games every 6 hours, unless you
+change that in the window.
 
-A captcha is never solved for you. Epic's can go away by itself after about two minutes, so an
-automatic run waits for that, and it keeps Epic checkouts 3 hours apart unless a giveaway ends soon. A game that
-still needs you gets its own item in the menu, which shows the store's page so you can solve the captcha there.
-FGCD tells you at most once a day, and only while you are at the computer.
+**Sign in with your email and password.** "Sign in with Google" doesn't work in FGCD yet. If you use Google for a store, you
+can usually add a password in your account there first.
+
+**The menu** also has Claim now, the result of the last run, and Open store, which lets you look around in a store with
+FGCD's sign-in.
+
+### When a game needs you
+
+- **A captcha:** FGCD never solves one for you. Epic's often goes away by itself, so FGCD waits for that and tries again
+  later. If the game still needs you, it gets its own item in the menu. Choose it, solve the captcha, and FGCD does the rest.
+- **You got signed out:** the menu shows which store. Sign in there again.
+- **Prime Gaming games for Epic:** Amazon has to know your Epic account first. If it doesn't, FGCD's menu has "Link your Epic
+  account at Amazon". Click "Get game" on the page that opens and agree on Epic's page. You only do this once.
+
+FGCD tells you about games that wait for you at most once a day, and only while you are at the computer.
+
+## Good to know
+
+- **It uses your own accounts, at your own risk.** Some stores may not like claims made by a program. FGCD goes slowly and
+  doesn't disguise itself, but read a store's rules if you aren't sure.
+- **It never buys anything.** It only places orders that cost nothing. If a checkout shows a price, it stops.
+- **It never sees your passwords.** You type them into the store's own page.
+- **Nothing is sent to anyone else.** FGCD talks to the stores you use and, once there are releases, to GitHub to look for a new
+  version. There are no statistics and no account with FGCD.
+
+### What FGCD keeps on your Mac
+
+| Folder in your Library | What is in it |
+|---|---|
+| `Application Support/io.github.leow427.fgcd` | your settings, the claimed games and a log of the claims |
+| `WebKit/io.github.leow427.fgcd`, `Caches/io.github.leow427.fgcd` and what starts with that name in `HTTPStorages` | your sign-ins to the stores, and copies of their pages |
+| `LaunchAgents/io.github.leow427.fgcd.plist` | only with Start at login |
+
+### Remove it
+
+1. Turn off Start at login in FGCD's menu, then choose Quit.
+2. Move the app to the Trash.
+3. To delete your settings and sign-ins too, open Finder, choose Go > Go to Folder, enter `~/Library` and delete the files
+   and folders above.
+
+The games stay in your store accounts.
+
+## Based on Free Game Claimer
+
+FGCD is a port of [Free Game Claimer](https://github.com/spin311/epic-free-games-claim) by spin311, a browser extension for
+Chrome and Firefox. The store logic is theirs and runs unchanged: FGCD plays the browser around it. If FGCD is useful to you,
+[sponsor the original author](https://github.com/sponsors/spin311)!
+
+The extension's source is in `upstream/` as a git submodule, pinned to the version FGCD was last checked against.
+[docs/claiming.md](docs/claiming.md#taking-a-new-upstream-version) says how to take a new one.
 
 ## Build
 
-Needs Rust and Node.js 22. The extension's scripts are bundled by npm; `cargo build` fails until
-the bundle is there.
+Needs Rust and Node.js 22. The extension's scripts are bundled by npm, and `cargo build` fails until the bundle is there.
 
 ```bash
 git clone --recurse-submodules <this repo>
@@ -51,9 +93,10 @@ cargo run -- log                  # claim attempts and their captcha rate
 npx tauri build                   # macOS: the .app and a .dmg in target/release/bundle/
 ```
 
-[docs/claiming.md](docs/claiming.md) says how runs work and how to try a build without touching
-your session.
+[docs/claiming.md](docs/claiming.md) says how runs work and how to try a build without touching your session.
+[docs/plan.md](docs/plan.md) has the decisions and what is tested.
 
 ## License
 
-[GPL-3.0](LICENSE), the same as the extension it is derived from.
+[GPL-3.0](LICENSE), the same as the extension it is derived from. FGCD also contains other people's open source code, mostly
+under the MIT and Apache 2.0 licenses. `Cargo.lock` and `package-lock.json` list all of it.

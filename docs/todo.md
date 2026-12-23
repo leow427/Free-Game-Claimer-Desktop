@@ -69,15 +69,11 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Try linking with an Epic account that is not linked at Amazon** (**owner** wants it easy). FGCD now says that it is needed
   and leads there, and the popup closes itself ([plan.md](plan.md#linking-the-epic-account-at-amazon-dec-23-2026)); none of it
   has met the real pages. `link_needed` in the log shows that FGCD saw it.
-- [ ] **Sign in with Google** opens a small window that stays grey on Epic. Make it work, or tell the user to sign in with
-  email and password. Not urgent (**owner**), but many people sign in that way.
 - [ ] **Updates** for an installed FGCD. Without them an old copy stops claiming once a store changes.
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` ([claiming.md](claiming.md)), at the latest when a store
   stops claiming or the nightly check on GitHub fails. It has not taken an update that changes store code yet; that one also
   needs a dry run.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
-- [ ] **Texts for strangers:** pictures in the README, what FGCD stores and where, how to remove it, that a store may not
-  like automatic claims, and the licenses of what is built in.
 - [ ] **Make the repository public and set up GitHub Sponsors** (**owner**). Problem reports and Donate lead there. A search of
   the whole history for home paths and private email addresses found none (Dec 22 2026); look again just before. The
   `feat/*` and `spike/*` branches are merged and can go.
@@ -86,6 +82,8 @@ Claim now and scheduled runs include it from then on.
 ## 5. Later
 
 - [ ] **Windows and Linux:** try each on a real machine. Both build and pass the tests; plan.md lists what is known to differ.
+- [ ] **Sign in with Google** opens a small window that stays grey on Epic. The README and the first start say to use email and
+  password. Many people sign in with Google, so make it work if it can.
 - [ ] Languages other than English.
 - [ ] The smaller limits marked `shortcut:` in the code.
 
