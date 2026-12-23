@@ -165,6 +165,7 @@ impl Host {
             url: url.clone(),
             is_visible: is_shown,
             is_dry_run: self.trigger == Trigger::DryRun,
+            asks_sign_in: false,
             handle: &self.handle,
             scripts,
         };

@@ -21,8 +21,8 @@ there yet.
 1. **Open FGCD.** Its window shows your settings, this week's free games and what was claimed. FGCD itself is the gift box in
    the menu bar.
 2. **Pick your stores.** Epic and Steam are already on. Tick the box of any other store you use.
-3. **Sign in to each store once.** Choose Sign in next to the store and use the window that opens. Tick "Remember me", or the
-   store may forget you within hours. The window closes by itself once you are signed in. Only Prime Gaming's you close yourself.
+3. **Sign in to each store once.** Choose Sign in next to the store and use the window that opens. Tick "Remember me"
+   ("Keep me signed in" at Amazon), or the store may forget you within hours. The window closes by itself once you are signed in.
 4. **Allow notifications.** macOS asks after your first sign-in or claim. Choose Allow, or FGCD can't tell you when a game
    needs you. Its menu says so if they are off.
 5. **Turn on Start at login** in the gift box's menu, so that FGCD keeps going after a restart.

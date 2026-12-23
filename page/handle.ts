@@ -14,6 +14,8 @@ declare const __fgcdConfig: {
     frameToken: string;
     // The content scripts that may run here, as upstream's background registered them.
     scripts: Registration[];
+    // A window the user signs in at, where no background asks the page whether they are signed in.
+    asksSignIn: boolean;
 };
 
 // `page` and `id` together name an entry for good: Rust acts on each once and then acknowledges it.
@@ -47,6 +49,7 @@ let isLeaving = false;
 let topOrigins: string[] = [];
 
 export const scripts = (): Registration[] => __fgcdConfig.scripts;
+export const asksSignIn = (): boolean => __fgcdConfig.asksSignIn;
 
 export function addContentListener(listener: ContentListener): void {
     listeners.push(listener);
