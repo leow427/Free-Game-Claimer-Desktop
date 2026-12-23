@@ -1,9 +1,8 @@
 //! `fgcd signin <store>`: the store's own sign-in page in a window, in a process of its own that ends with the
-//! window. FGCD never sees the password. Upstream's scripts run in it only to record whether the store is signed in;
-//! on Epic the owner may also claim by hand, which the attempt log follows. The window closes by itself
-//! once they record a sign-in.
-//! `fgcd open <store>` is the same window to look around in, which changes no settings: the sign-in page sends a
-//! signed-in user on to the store. For Prime Gaming it opens on the offer to link the Epic account at, while that is
+//! window. FGCD never sees the password. Upstream's scripts run in it only to record whether the store is signed in,
+//! and once they do, it closes by itself.
+//! `fgcd open <store>` is the same window to look around in, which stays open and changes no settings: the sign-in page
+//! sends a signed-in user on to the store. On Epic the user may also claim by hand in it, which the attempt log follows. For Prime Gaming it opens on the offer to link the Epic account at, while that is
 //! needed (src/claim/link.rs).
 
 use std::io::Write;

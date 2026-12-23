@@ -363,13 +363,20 @@ FGCD needs next to nothing. What they led to:
 - **A due run waits** until the Mac has been awake for a minute and has a network. Offline, a run used to start about every 18
   minutes; one started in a short wake during the night was cut off by the next sleep. After an hour without a network it
   starts anyway, in case macOS is wrong. What the user starts never waits.
+- **The window leads a new user to the sign-ins.** The click-through pressed "Claim now" on the welcome card before signing in
+  anywhere: that found "no new games" above a list of five, and closed the card for good. The card now lists the steps and has only
+  "Got it", an unused store's "Sign in" stands out, and the window and the menu use the same words.
+- **A sign-in window says when it worked and closes itself** 5 s later, since WebKit writes a cookie up to 5 s late. Prime Gaming's
+  stays open: nothing on Amazon's page tells FGCD about the sign-in. "Open store" stays open too, so a claim by hand is made there.
+- **A popup that stays empty says so in its title** and points to email and password. That is what "Sign in with Google" does.
 - **macOS asks about notifications later,** once the first thing the user started has ended or the window is closed.
 - **IndieGala is left alone while it is off.** Upstream asked it in every run.
 - **A store window ends itself** five minutes after its hour, even when its page hangs.
 - **Start at login refuses an app opened from a disk image,** which would be gone at the next start.
 - **If the menu bar part fails inside, FGCD ends** instead of leaving an icon that does nothing.
 
-**Tried with unit tests only:** a real sleep, a missing network, a moved app, and the notifications.
+**Tried with unit tests only:** a real sleep, a missing network, a moved app, the notifications, and a sign-in window that closes
+after a real sign-in.
 
 **Left as it is:** the window asks for changes four times a second while it is open, which costs little.
 
@@ -421,7 +428,7 @@ The owner asked for a window that looks like the extension, as light and fast as
   uses memory only while open. The two talk over stdin and stdout: clicks go to the tray, busy and claiming come back.
 - **It opens when the user starts FGCD and from the tray's "Open FGCD".** Start at login passes `--login` and opens
   nothing. An entry written by an earlier build lacks the flag; switch Start at login off and on once.
-- **"Auto-claim" and the tray's "Claim automatically" are one setting**, upstream's `local:active`. Switching it on
+- **"Claim automatically" in the window and in the menu are one setting**, upstream's `local:active`. Switching it on
   starts a scheduled run, in which upstream decides whether one is due. While something else runs, that check waits.
 - **A schedule change runs upstream's own `initializeAlarms`** in the window (`schedule.js`, loaded only then), and
   "Notify about new games" its `handleNotifySwitch`. A chosen hour counts only under "Once a day"; it stays stored
