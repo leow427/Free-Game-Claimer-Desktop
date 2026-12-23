@@ -40,11 +40,14 @@ struct Settings {
 
 /// `is_quiet`: started at login, so no window opens.
 pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: bool) {
+    log.trim();
     log.record(&Event::AppStarted { version: env!("CARGO_PKG_VERSION").into() });
     let data_dir = data_dir.to_path_buf();
     let (clicks, clicked) = mpsc::channel();
     if !is_quiet {
         let _ = clicks.send("open".to_string());
+        #[cfg(target_os = "macos")]
+        notify::ask_permission();
     }
     #[cfg(target_os = "macos")]
     let reopened = clicks.clone();

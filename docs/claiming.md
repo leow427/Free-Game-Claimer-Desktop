@@ -79,7 +79,8 @@ Claim now does not wait, but it shows its windows. To see a scheduled run at onc
 `attempts.jsonl` in the data directory (`fgcd log` summarises it): when a run starts and ends
 and why, each message a store page sent by action name, refused messages, shown windows, games
 left for you, claim pages that did not load or answer, tries to renew Epic's sign-in and whether they worked, and missed giveaways. Addresses are logged without their query string; nothing
-that identifies an account is kept. Upstream's own activity log is in `storage.json` under
+that identifies an account is kept. When FGCD starts and the file is over 5 MB, it keeps the newest 2.5 MB; `fgcd log` says from
+which day its totals count. Upstream's own activity log is in `storage.json` under
 `local:activityLog`.
 
 ## Taking a new upstream version
@@ -117,6 +118,10 @@ APPLE_SIGNING_IDENTITY="Developer ID Application" npx tauri build
 This signs the .app and the .dmg with the Developer ID certificate in the keychain. It is not in `tauri.conf.json`, so that
 a build without the certificate still works and no name gets into the repository. Without notarization macOS still
 warns about a downloaded copy.
+
+A bundled app shows notifications of its own. macOS asks for permission the first time FGCD is opened by hand, not when it
+starts at login. If the question is refused or left unanswered, none are shown until FGCD is switched on in System Settings,
+Notifications. An unbundled build's notifications appear as Script Editor's.
 
 ## Trying a build without touching your session
 

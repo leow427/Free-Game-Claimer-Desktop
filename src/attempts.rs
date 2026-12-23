@@ -5,8 +5,8 @@ mod summary;
 mod tracker;
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
-use std::path::Path;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -110,31 +110,81 @@ pub enum Event {
     ClaimRunEnded { summary: String },
 }
 
+/// Years of claim runs.
+const MAX_BYTES: u64 = 5_000_000;
+/// Half at most: `trim_file` copies the newest part over the oldest, and the two may not overlap.
+const KEPT_BYTES: u64 = MAX_BYTES / 2;
+
 /// The attempt log file, user-only. Every line also goes to stdout.
-pub struct Log(File);
+pub struct Log {
+    file: File,
+    path: PathBuf,
+}
 
 impl Log {
     pub fn open(path: &Path) -> std::io::Result<Log> {
         fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        // Windows locks no file that is open for appending only.
+        let file = OpenOptions::new().create(true).read(true).append(true).open(path)?;
         // Also tightens a log created by an earlier run.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             file.set_permissions(fs::Permissions::from_mode(0o600))?;
         }
-        Ok(Log(file))
+        Ok(Log { file, path: path.into() })
     }
 
     pub fn record(&mut self, event: &Event) {
         let line = log_line(event, now_ms());
-        // One write per line: the tray app and a claim run it started append to the same file.
-        if let Err(error) = self.0.write_all(format!("{line}\n").as_bytes()) {
+        if let Err(error) = self.append(&line) {
             eprintln!("fgcd: could not write the attempt log: {error}");
         }
         // println! panics, and so ends a claim run, once nobody reads stdout.
         let _ = writeln!(std::io::stdout(), "{line}");
     }
+
+    /// One write per line: the tray app and a claim run it started append to the same file.
+    fn append(&mut self, line: &str) -> std::io::Result<()> {
+        // Only against `trim`. A file system without locks still gets its lines.
+        let _ = self.file.lock();
+        let written = self.file.write_all(format!("{line}\n").as_bytes());
+        let _ = self.file.unlock();
+        written
+    }
+
+    /// Drops the oldest lines of a log that has grown too large.
+    pub fn trim(&self) {
+        if let Err(error) = trim_file(&self.path) {
+            eprintln!("fgcd: could not shorten the attempt log: {error}");
+        }
+    }
+}
+
+/// In place, since other processes have the file open: after a rename they would write to one nobody reads. They append,
+/// so their next line goes to the new end, and the lock keeps them from writing meanwhile. What can go wrong: a run
+/// started by an FGCD from before the lock may lose a line written in these milliseconds; stopped halfway, the
+/// file keeps its newest lines and has a torn line and some lines twice.
+fn trim_file(path: &Path) -> std::io::Result<()> {
+    // Not the log's own handle, which can write at the end only.
+    let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+    file.lock()?;
+    if file.metadata()?.len() <= MAX_BYTES {
+        return Ok(());
+    }
+    file.seek(SeekFrom::End(-(KEPT_BYTES as i64)))?;
+    let mut newest = Vec::new();
+    file.read_to_end(&mut newest)?;
+    let newest = whole_lines(&newest);
+    file.rewind()?;
+    file.write_all(newest)?;
+    file.set_len(newest.len() as u64)
+}
+
+/// Without the first line, which the cut may have torn.
+fn whole_lines(tail: &[u8]) -> &[u8] {
+    let end = tail.iter().position(|byte| *byte == b'\n').map_or(tail.len(), |at| at + 1);
+    &tail[end..]
 }
 
 pub fn now_ms() -> u64 {
@@ -206,6 +256,50 @@ mod tests {
         let page: Value = serde_json::from_str(&log_line(&Event::Page(serde_json::from_value(page).unwrap()), 0)).unwrap();
         assert_eq!(page["event"], "page");
         assert_eq!(page["signed_in"], true);
+    }
+
+    #[test]
+    fn a_cut_log_starts_with_a_whole_line() {
+        assert_eq!(whole_lines(b"rn\"}\n{\"a\":1}\n{\"b\":2}\n"), b"{\"a\":1}\n{\"b\":2}\n");
+        assert_eq!(whole_lines(b"\n{\"a\":1}\n"), b"{\"a\":1}\n");
+        assert_eq!(whole_lines(b"torn"), b"");
+    }
+
+    #[test]
+    fn trimming_keeps_the_newest_lines_and_loses_none_written_meanwhile() {
+        let directory = std::env::temp_dir().join(format!("fgcd-log-test-{}", std::process::id()));
+        let path = directory.join("attempts.jsonl");
+        let log = Log::open(&path).unwrap();
+        fs::write(&path, "{\"small\":true}\n").unwrap();
+        log.trim();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{\"small\":true}\n", "nothing to trim");
+
+        let old: String = (0..400_000).map(|n| format!("{{\"old\":{n}}}\n")).collect();
+        assert!(old.len() as u64 > MAX_BYTES);
+        fs::write(&path, &old).unwrap();
+        // Each with a handle of its own, as other processes have.
+        let writers: Vec<_> = (0..4)
+            .map(|writer| {
+                let mut log = Log::open(&path).unwrap();
+                std::thread::spawn(move || (0..2_000).for_each(|n| log.append(&format!("{{\"new\":[{writer},{n}]}}")).unwrap()))
+            })
+            .collect();
+        log.trim();
+        writers.into_iter().for_each(|writer| writer.join().unwrap());
+
+        let text = fs::read_to_string(&path).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        drop(log);
+        fs::remove_dir_all(&directory).unwrap();
+        assert!((text.len() as u64) < MAX_BYTES);
+        let lines: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).expect("no line is torn")).collect();
+        let kept: Vec<u64> = lines.iter().filter_map(|line| line["old"].as_u64()).collect();
+        assert!(kept.iter().copied().eq(400_000 - kept.len() as u64..400_000), "the newest, each once and in order");
+        assert_eq!(lines.iter().filter(|line| line["new"].is_array()).count(), 4 * 2_000);
     }
 
     #[test]
