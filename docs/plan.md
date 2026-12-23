@@ -321,6 +321,24 @@ them has been needed live yet.
   the background and fails when one is not on `src/pages.rs`'s lists, so an upstream update cannot drop a claim
   message unnoticed. It reads literal action names only; its `shortcut:` comments say what it can miss.
 
+## The first release (decided Dec 23 2026)
+
+The owner wants to be faster without racing. What takes long now is seeing FGCD work by itself, so the owner uses the installed
+app from now on, whose sign-ins are its own, and the rest is built meanwhile.
+
+- **In it:** macOS only, signed and notarized, for Apple silicon and Intel; updates that arrive by themselves; notifications of
+  FGCD's own; help with linking the Epic account at Amazon; a store page that crashes costs no game; texts for strangers.
+- **Later:** Windows and Linux, Prime Gaming's codes, "Sign in with Google" (the texts say to use email and password), linking
+  accounts without the user, macOS 27's "Running in Background" mark, other languages. GOG is in it as "not tested yet" unless
+  it gives a game away before.
+- **Claim now with several Epic games stays as it is.** In the one real run of several all games were claimed, though most
+  met a captcha.
+- **The menu bar shows a mark,** the icon's gift box in one color (`icons/tray.svg`), with a "!" beside it when something waits
+  for the user. Without the D-pad: this small, it reads as a first-aid cross.
+- **The repository becomes public** once the version to release passes its tests. The owner is asked again before that.
+- **It is finished** when the installed app has claimed by itself for a week, came through a restart of the Mac, and has
+  updated itself once.
+
 ## Open after the review of Dec 21 2026
 
 1. **Fixed Dec 22 2026: Prime Gaming was reported as a problem on every run.** With the `declarativeNetRequest`
@@ -558,5 +576,5 @@ meaning, so the diff still has to be read; the run's log lists the commits and f
   owner's sessions. With `FGCD_DATA_DIR` set FGCD changes its identifier, which gives it sessions of its own.
 - The setting that keeps a hidden window from being slowed works on macOS only, so a hidden checkout may stall.
 - On Linux the main window has a webview folder of its own, since two processes on one cookie file could lose a sign-in.
-- The Windows tray cannot show "FGCD !"; a waiting captcha shows only in the menu and the notification.
+- The Windows tray cannot show the "!"; a waiting captcha shows only in the menu and the notification.
 - No installer format is chosen for either, and `fgcd log` probably prints nothing in a Windows release build.
