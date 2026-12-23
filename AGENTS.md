@@ -39,10 +39,12 @@ an implementation detail.
 
 ## Working alongside other sessions
 
-- One writer per working tree. The owner's main session works and commits on `main` directly.
-- Any other session uses a branch and a git worktree of its own, commits there and does not merge; the main
-  session reviews and merges, and then pushes `main` (the owner's standing wish, Dec 22 2026). Nobody else pushes, and
-  releases, force-pushes and making the repository public need the owner's word each time.
+- One writer per working tree. Any session but the owner's main one uses a git worktree of its own.
+- Nobody commits on `main`. Every session works on a branch, pushes it and opens a pull request when the task is done. It
+  merges that itself once every check on GitHub has passed, and never past a failed or missing one (the owner's rule,
+  Dec 23 2026). GitHub does not check macOS, so `scripts/check.sh` has to pass on the Mac first.
+- Ask the owner first when a change touches releases, deploys, secrets, deleting data or the checks themselves. Releases,
+  force-pushes and making the repository public need the owner's word each time.
 - A decision or a test result that others need goes into `docs/plan.md`. An answered question is crossed out in
   `docs/todo.md`, and a trap that cost time goes under "Worth knowing" there.
 
