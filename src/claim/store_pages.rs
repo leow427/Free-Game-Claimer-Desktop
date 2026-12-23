@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use tauri::Url;
 
 use super::game::{Claim, NOT_REACHED, Next, Report};
+use super::link;
 use super::options::Trigger;
 use super::renewal::{EPIC_LOGIN_KEY, reported_sign_in};
 use super::tabs::{EPIC_ATTEMPTS_KEY, LAST_EPIC_CHECKOUT_KEY, Reload};
@@ -207,6 +208,19 @@ impl Host {
         }
     }
 
+    pub fn note_crash(&mut self, id: u64) {
+        if let Some(claim) = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut()) {
+            self.log.record(&claim.crash());
+        }
+    }
+
+    pub fn note_popup(&mut self, id: u64, url: &Url) {
+        let claim = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut());
+        if let Some(event) = claim.and_then(|claim| claim.meet_popup(url)) {
+            self.log.record(&event);
+        }
+    }
+
     fn start_attempt(&mut self, id: u64) {
         let dry_run = self.trigger == Trigger::DryRun;
         let now = now_ms();
@@ -262,9 +276,12 @@ impl Host {
         if result == NOT_REACHED {
             self.log.record(&Event::PageNotReached { store: claim.store.clone(), path: claim.path.clone() });
         }
+        let link_page = claim.link_page(result);
+        let is_linked = link_page == Some(Value::Null);
         let attempts_left = [
             (STEAM_ATTEMPTS_KEY, claim.steam_attempts_left(result, opened_url, self.storage.get(STEAM_ATTEMPTS_KEY))),
             (EPIC_ATTEMPTS_KEY, claim.epic_attempts_left(result, self.storage.get(EPIC_ATTEMPTS_KEY))),
+            (link::ATTEMPTS_KEY, is_linked.then(|| link::attempts_once_linked(&self.storage)).flatten()),
         ];
         for (key, attempts) in attempts_left {
             if let Some(attempts) = attempts
@@ -272,6 +289,9 @@ impl Host {
             {
                 let _ = writeln!(std::io::stderr(), "fgcd: could not save {key}: {error}");
             }
+        }
+        if let Some(page) = link_page {
+            self.store(link::LINK_PAGE_KEY, page);
         }
         if let Some(event) = claim.end(result, is_dry_run) {
             self.log.record(&event);

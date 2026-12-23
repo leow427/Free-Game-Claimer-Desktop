@@ -223,7 +223,10 @@ bundled app.
 
 The webview reports nothing for a page that fails to load, so a request page not loaded after 10 s is closed and
 upstream's own retry opens a fresh one. A page whose process crashes, or that takes no message for 65 s, is
-closed; for the background's own page the run fails. `cargo build` refuses a `dist/` older than its sources, and the bundling
+closed; for the background's own page the run fails. A claim page that crashes (macOS) ends with "its page crashed", is logged as
+`page_crashed`, and the run goes on. An Epic or Steam game is then tried again in the next run, unless its attempt had begun
+(`checkout_started`), since the order may be out. Tried signed out on Dec 23 2026 with Epic and IndieGala.
+`cargo build` refuses a `dist/` older than its sources, and the bundling
 fails when upstream has a content script FGCD does not list.
 
 **Tried live, signed out, as `fgcd-dev` with `FGCD_DATA_DIR` set**
@@ -249,7 +252,7 @@ fails when upstream has a content script FGCD does not list.
 - A claim while the display is locked or asleep, and a check that was missed while the Mac slept.
 - The tray's menu items by hand, notifications and the "user is present" check.
 - FGCD on Windows and Linux: it is compiled and its tests run there, no more (see "Windows and Linux").
-- Recovery from a crashed page, and that quitting an FGCD started at login leaves
+- Recovery from a page that crashes in a signed-in checkout, and that quitting an FGCD started at login leaves
   its claim run alone.
 
 ## First signed-in dry run (Dec 21 2026)
@@ -338,6 +341,26 @@ app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 - **The repository becomes public** once the version to release passes its tests. The owner is asked again before that.
 - **It is finished** when the installed app has claimed by itself for a week, came through a restart of the Mac, and has
   updated itself once.
+
+## Linking the Epic account at Amazon (Dec 23 2026)
+
+Prime Gaming's offers for Epic need the user's Epic account linked at Amazon. FGCD leads the user there, and the user agrees on
+Epic's page; FGCD still clicks nothing.
+
+- **How it is seen:** a popup on Epic's site from a Prime Gaming claim means that the account is not linked. The claim ends with
+  "needs your Epic account linked at Amazon" and logs `link_needed`.
+- **How the user gets there:** the tray says so once and has the item "Link your Epic account at Amazon", which opens the offer's
+  page. The page is kept in `fgcd:epicLinkPage` until an offer for Epic is claimed, in a run or by hand in that window. The tray
+  stops asking once the offer is over or these offers are switched off.
+- **When the offers are tried again:** they keep upstream's 24 hours between tries. Once an offer for Epic is claimed while
+  the link was asked for, the tries of all of them are given back.
+- **No black window any more:** on macOS the popups of a store window are FGCD's own windows and close within about a second of
+  their page, or its opener, asking for it.
+- **Tried** with local pages only: five popups, four of which had to close and did. Not tried with Amazon's and Epic's pages, which needs
+  an account that is not linked.
+
+**The wheel:** the run that wins a prize on IndieGala's wheel names it in its summary. The attempt log only says that there was one,
+since the text is the page's and may be a code.
 
 ## Open after the review of Dec 21 2026
 

@@ -15,6 +15,7 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, RunEvent};
 
 use crate::attempts::{Event, Log, now_ms};
+use crate::claim::link;
 use crate::flow::{self, Pending, Told};
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, Storage, write_private};
@@ -211,6 +212,13 @@ impl Tray {
             self.save_settings();
             notify::show(TITLE, &body);
         }
+        if self.child.is_none()
+            && flow::is_link_notice_due(link::page(&storage).is_some(), &mut self.settings.told, notify::is_user_present())
+        {
+            self.save_settings();
+            let body = "Prime Gaming needs your Epic account linked. Choose \"Link your Epic account at Amazon\" in FGCD's menu.";
+            notify::show(TITLE, body);
+        }
         let running = self.child.as_ref().map(|child| child.what);
         let waiting: Vec<(&str, &str)> =
             pending.games.iter().map(|(key, game)| (key.as_str(), game.title.as_str())).collect();
@@ -239,6 +247,8 @@ impl Tray {
             "retry-epic" => self.start(&["claim", "--epic"], CLAIMING, true),
             // Upstream then decides whether a check is due.
             "check" => self.is_check_asked = true,
+            // Opens on the offer's page while the link is needed.
+            "link-epic" => self.start(&["open", "prime"], STORE, true),
             "automatic" => {
                 let is_active = self.shown.as_ref().is_some_and(|view| view.automatic);
                 let stored = Storage::open(self.data_dir.join("storage.json"))

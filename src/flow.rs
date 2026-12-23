@@ -156,6 +156,9 @@ impl Pending {
 pub struct Told {
     pub last_notice_at: u64,
     pub missed: Vec<String>,
+    /// That the Epic account is to be linked at Amazon.
+    #[serde(default)]
+    pub link: bool,
 }
 
 /// The one notification that may be due: at most one a day, and only while the user is at the computer, since one
@@ -182,6 +185,13 @@ pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u6
     told.last_notice_at = now;
     told.missed = pending.missed.keys().cloned().collect();
     Some(lines.join("\n"))
+}
+
+/// Whether to tell the user now that the Epic account is to be linked: once, until that is no longer `needed`.
+pub fn is_link_notice_due(needed: bool, told: &mut Told, is_user_present: bool) -> bool {
+    let is_due = needed && !told.link && is_user_present;
+    told.link = needed && (told.link || is_due);
+    is_due
 }
 
 #[cfg(test)]
@@ -336,6 +346,19 @@ mod tests {
         let next = looked_at(recorded, &mut told, NOW + 4 * DAY).unwrap();
         assert!(next.contains("Another") && !next.contains("Some Game"), "{next}");
         assert_eq!(told.missed, [KEY], "replaced by the current keys");
+    }
+
+    #[test]
+    fn the_link_is_asked_for_once_each_time_it_is_needed() {
+        // As an FGCD from before the link wrote it.
+        let mut told: Told = serde_json::from_str(r#"{ "last_notice_at": 1, "missed": [] }"#).unwrap();
+        assert!(!is_link_notice_due(false, &mut told, true));
+        assert!(!is_link_notice_due(true, &mut told, false), "nobody there");
+        assert!(is_link_notice_due(true, &mut told, true));
+        assert!(!is_link_notice_due(true, &mut told, true));
+        assert!(!is_link_notice_due(true, &mut told, false));
+        assert!(!is_link_notice_due(false, &mut told, true), "linked");
+        assert!(is_link_notice_due(true, &mut told, true), "no longer linked");
     }
 
     #[test]

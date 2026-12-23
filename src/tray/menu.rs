@@ -3,6 +3,7 @@
 use tauri::AppHandle;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 
+use crate::claim::link;
 use crate::storage::{BADGE_KEY, LAST_RUN_KEY, Storage};
 use crate::upstream::{Store, UPSTREAM, store_host};
 
@@ -20,6 +21,8 @@ pub struct View {
     pub signed_in: Vec<Option<bool>>,
     /// Games that wait for the user: title and Epic's page.
     pub waiting: Vec<(String, String)>,
+    /// Prime Gaming's offers wait for the user to link the Epic account at Amazon.
+    pub needs_link: bool,
     /// Codes a run could not redeem by itself: title and page.
     pub codes: Vec<(String, String)>,
     pub automatic: bool,
@@ -47,6 +50,10 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
     if !waiting.is_empty() {
         let titles: Vec<&str> = waiting.iter().map(|(_, title)| *title).collect();
         status.push(format!("Needs you: {}", titles.join(", ")));
+    }
+    let needs_link = link::page(storage).is_some();
+    if needs_link {
+        status.push("Prime Gaming needs your Epic account linked at Amazon".into());
     }
     let signed_in: Vec<Option<bool>> =
         UPSTREAM.stores.iter().map(|store| storage.get(&format!("local:{}", store.login_key)).as_bool()).collect();
@@ -80,13 +87,14 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
     View {
         status: status.iter().map(|line| shorten(line)).collect(),
         is_unreadable: false,
-        needs_user: !waiting.is_empty() || !signed_out.is_empty() || has_problem,
+        needs_user: !waiting.is_empty() || needs_link || !signed_out.is_empty() || has_problem,
         is_busy: running.is_some(),
         signed_in,
         waiting: waiting
             .iter()
             .map(|(key, title)| (shorten(title), format!("https://store.epicgames.com/en-US/{key}")))
             .collect(),
+        needs_link,
         codes,
         automatic,
         start_at_login,
@@ -128,6 +136,9 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
     for (index, (title, _)) in view.waiting.iter().enumerate() {
         let item = MenuItemBuilder::with_id(format!("claim-{index}"), format!("Claim {title}"));
         menu = menu.item(&item.enabled(!view.is_busy).build(app)?);
+    }
+    if view.needs_link {
+        menu = menu.item(&MenuItemBuilder::with_id("link-epic", "Link your Epic account at Amazon").enabled(!view.is_busy).build(app)?);
     }
     menu = menu.item(&sign_in.build()?).item(&visit.build()?);
     if !view.codes.is_empty() {
@@ -199,6 +210,23 @@ mod tests {
         let only_badge = [badge];
         assert_eq!(status(&only_badge, &[]), ["The last run met a problem with a store"]);
         assert_eq!(status(&only_badge, &[("p/b", "B")]), ["Needs you: B"]);
+    }
+
+    #[test]
+    fn the_menu_asks_for_the_epic_account_to_be_linked() {
+        let page = "https://luna.amazon.com/claims/a-epic/dp/1";
+        let mut storage = storage(&[
+            (link::LINK_PAGE_KEY, json!(page)),
+            ("local:primeGamingCheck", json!(true)),
+            ("local:primeGamingClaimEpic", json!(true)),
+            ("local:primeGamingGames", json!([{ "title": "A", "link": page }])),
+        ]);
+        let asked = view(&storage, None, &[], true, false);
+        assert_eq!(asked.status, ["No run yet", "Prime Gaming needs your Epic account linked at Amazon"]);
+        assert!(asked.needs_link && asked.needs_user);
+        storage.set(link::LINK_PAGE_KEY, Value::Null).unwrap();
+        let linked = view(&storage, None, &[], true, false);
+        assert!(!linked.needs_link && !linked.needs_user);
     }
 
     #[test]
