@@ -10,7 +10,7 @@ A finished item is deleted. An answered question is crossed out and keeps its an
 
 | Store | Real claims by FGCD | Next |
 |---|---|---|
-| Epic | 6: five in runs started by hand, one unattended in a hidden window | see that the sign-in lasts |
+| Epic | 7: six in runs started by hand, one unattended in a hidden window | see that the sign-in lasts |
 | Steam | 1 free add-on, in a run started by hand | a full game, in a scheduled run |
 | IndieGala | 8 freebies and a spin of the wheel, in runs started by hand | a scheduled run |
 | Prime Gaming | 7: one for Amazon Games, six for Epic, in runs started by hand | a scheduled run; an offer with a code |
@@ -22,8 +22,9 @@ it only when a captcha or a store needs them; and when updates reach them. What 
 
 ## 1. Prove that it keeps claiming by itself
 
-- [ ] **Sign-ins that last.** Check Steam from Dec 23 2026, 19:20, and Epic daily for a week and after a restart of the
-  Mac. For Steam a fix is described in plan.md, in case it has forgotten the user.
+- [ ] **Sign-ins that last.** In the installed app the owner signed in to Epic at 22:06 and to Steam at 22:36 on Dec 23 2026.
+  Check both daily for a week and after a restart of the Mac. For Steam a fix is described in plan.md, in case it has forgotten
+  the user.
 - [ ] **See Epic's sign-in renewed without the user.** The first real try, on Dec 23 2026 at 19:13, failed after its 60 s
   ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
@@ -42,16 +43,16 @@ Claim now and scheduled runs include it from then on.
 - [ ] **IndieGala's freebies in a scheduled run.** Eight were claimed on Dec 22 2026 in runs started by hand, one game each; a
   run that claims several itself is not seen yet.
 - [ ] **GOG.** The owner signed in on Dec 23 2026, through a popup of external-accounts.gog.com, and FGCD saw it. A claim has to
-  wait for a giveaway: on Dec 22 2026 its homepage had none.
+  wait for a giveaway: on Dec 22 and 23 2026 its homepage had none.
 - [ ] **Prime Gaming in a scheduled run.** Claims for Amazon Games and Epic work in runs started by hand (Dec 23 2026).
 - [ ] **Prime Gaming's codes,** redeemed at GOG, Microsoft and Legacy Games; these offers are off until switched on in the
   window. On Dec 23 2026 there was one, WarBreeds for GOG, until Jan 8 2027. A revealed code must not be lost, so one at a time.
 
 ## 3. Make it the app the owner uses every day
 
-- [ ] **Run the installed app instead of the development build.** Installed on Dec 23 2026 at 20:09. It keeps its own sessions, so
-  sign in again there (**owner**), also where the window still says "Signed in": that is from the development build. Then check
-  Start at login, the Dock icon, opening it again from the Dock, and Quit during a claim run.
+- [ ] **Run the installed app instead of the development build.** Installed on Dec 23 2026, signed in to all five stores, and
+  its first run claimed a game. Still to check: Start at login, the Dock icon, opening it again from the Dock, and Quit during a
+  claim run.
 - [ ] **See FGCD's own notifications by hand,** in the installed app: a captcha, a missed giveaway, one while a window of FGCD's is in
   front, a click on one, and that none come while nobody is there. They are built, but macOS shows none before the user
   agreed to them, so none has been seen yet. It asks once the first thing the user started has ended, or the window is closed.
@@ -116,10 +117,10 @@ Claim now and scheduled runs include it from then on.
 8. **What makes macOS 27 mark an app as "Running in Background"?**
 9. **Why does Google's sign-in window stay grey?** Google may refuse embedded webviews on purpose. Do Apple, passkeys and the
    other sign-ins work?
-10. **Does the installed app claim as well as the development build?** Its sessions are kept elsewhere.
 
 Answered:
 
+- ~~Does the installed app claim as well as the development build?~~ Yes, on Epic: its first run on Dec 23 2026 claimed a game.
 - ~~Can Epic's sign-in come back without the user?~~ Yes, in a visible window: twice on Dec 22 2026 the store showed the owner
   as signed in 7 to 9 s after Epic's sign-in page opened, and the owner had clicked nothing. For the rest see question 1.
 - ~~Does Epic serve an embedded webview?~~ Yes, as it is, with no change to the user agent.
