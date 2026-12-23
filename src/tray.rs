@@ -7,6 +7,8 @@ mod menu;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
@@ -20,7 +22,7 @@ use crate::flow::{self, Pending, Told};
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, Storage, write_private};
 use crate::window::{self, State};
-use crate::{EXIT_BUSY, autostart, notify};
+use crate::{EXIT_BUSY, autostart, notify, update};
 use menu::View;
 
 /// Short, so a run missed asleep starts soon after waking; the wall clock is compared each time.
@@ -32,14 +34,20 @@ const TITLE: &str = "Free Game Claimer Desktop";
 const CLAIMING: &str = "Claiming";
 const SIGN_IN: &str = "Sign-in window open";
 const STORE: &str = "Store window open";
+const UPDATING: &str = "Updating FGCD";
+/// Tells the start after an update, which is quiet as at login and waits for the old version to end.
+pub const UPDATED_FLAG: &str = "--updated";
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 struct Settings {
     #[serde(default)]
     told: Told,
+    /// Kept, so that a version that turns out not to be newer cannot restart FGCD over and over.
+    #[serde(default)]
+    looked_for_update: Option<u64>,
 }
 
-/// `is_quiet`: started at login, so no window opens.
+/// `is_quiet`: started at login or after an update, so no window opens.
 pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: bool) {
     log.trim();
     log.record(&Event::AppStarted { version: env!("CARGO_PKG_VERSION").into() });
@@ -50,6 +58,10 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
         #[cfg(target_os = "macos")]
         notify::ask_permission();
     }
+    // Set by the tray's thread. The new version starts only at the very end, since this one cannot end while its menu is
+    // open, and Quit there still means quit.
+    let is_restarting = Arc::new(AtomicBool::new(false));
+    let (restart, quit) = (is_restarting.clone(), is_restarting.clone());
     #[cfg(target_os = "macos")]
     let reopened = clicks.clone();
     let app = tauri::Builder::default()
@@ -65,14 +77,17 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
             let menu_clicks = clicks.clone();
             let tray = builder
                 .on_menu_event(move |app, event| match event.id().as_ref() {
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        quit.store(false, Ordering::Relaxed);
+                        app.exit(0)
+                    }
                     id => {
                         let _ = menu_clicks.send(id.to_string());
                     }
                 })
                 .build(app)?;
             let app = app.handle().clone();
-            std::thread::spawn(move || Tray::new(app, tray, data_dir, clicks).run(&clicked));
+            std::thread::spawn(move || Tray::new(app, tray, data_dir, clicks, restart).run(&clicked));
             Ok(())
         })
         .build(context)
@@ -85,7 +100,12 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
             let _ = reopened.send("open".into());
         }
         // A claim run still going ends by itself: stopping it could cut a checkout short.
-        RunEvent::Exit => log.record(&Event::AppQuit),
+        RunEvent::Exit => {
+            log.record(&Event::AppQuit);
+            if is_restarting.load(Ordering::Relaxed) {
+                start_new_version();
+            }
+        }
         _ => {}
     });
 }
@@ -104,6 +124,10 @@ struct Tray {
     clicks: Sender<String>,
     window: Option<Window>,
     last_scheduled: Option<u64>,
+    /// A newer version is in place, to be started once nothing is open.
+    is_updated: bool,
+    /// Tells the end of this process to start the new version.
+    is_restarting: Arc<AtomicBool>,
     did_last_read_fail: bool,
     shown: Option<View>,
 }
@@ -131,7 +155,7 @@ impl Window {
 }
 
 impl Tray {
-    fn new(app: AppHandle, tray: TrayIcon, data_dir: PathBuf, clicks: Sender<String>) -> Tray {
+    fn new(app: AppHandle, tray: TrayIcon, data_dir: PathBuf, clicks: Sender<String>, is_restarting: Arc<AtomicBool>) -> Tray {
         let settings = std::fs::read_to_string(data_dir.join("tray.json"))
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
@@ -151,6 +175,8 @@ impl Tray {
             clicks,
             window: None,
             last_scheduled: None,
+            is_updated: false,
+            is_restarting,
             did_last_read_fail,
             shown: None,
         }
@@ -171,8 +197,15 @@ impl Tray {
         if let Some(child) = &mut self.child
             && let Some(status) = child.process.try_wait().transpose()
         {
-            let notice = status.ok().and_then(|status| failure_notice(child.what, status.code()));
-            if let Some(body) = notice.filter(|_| child.is_clicked) {
+            let code = status.ok().and_then(|status| status.code());
+            if child.what == UPDATING {
+                self.settings.looked_for_update = self.settings.looked_for_update.map(|at| update::counts_from(code, at));
+                self.save_settings();
+                self.is_updated = code == Some(update::EXIT_UPDATED);
+                if code == Some(update::EXIT_NOT_INSTALLED) {
+                    notify::show(TITLE, "A new version is out but could not be installed. Please download it from GitHub.");
+                }
+            } else if let Some(body) = failure_notice(child.what, code).filter(|_| child.is_clicked) {
                 notify::show(TITLE, body);
             }
             self.child = None;
@@ -204,6 +237,22 @@ impl Tray {
         if is_active && self.child.is_none() && (std::mem::take(&mut self.is_check_asked) || is_due) {
             self.start_scheduled(storage.get(INSTALLED_KEY).is_null());
             self.update_window();
+        }
+        // Only now, after what the user asked for meanwhile: the new version would know nothing of it.
+        if self.is_updated && self.child.is_none() && self.window.is_none() {
+            self.is_updated = false;
+            self.is_restarting.store(true, Ordering::Relaxed);
+            self.app.exit(0);
+        }
+        if self.child.is_none()
+            && self.window.is_none()
+            && !self.is_updated
+            && update::installed_app().is_some()
+            && update::is_check_due(self.settings.looked_for_update, now)
+        {
+            self.settings.looked_for_update = Some(now);
+            self.save_settings();
+            self.start(&["update"], UPDATING, false);
         }
         let mut pending = Pending::read(&self.data_dir);
         // Only in this copy: the next claim run records it.
@@ -352,7 +401,7 @@ impl Tray {
         }
         let what = self.child.as_ref().map(|child| child.what);
         // The first look-up too, or upstream's popup would offer a claim that is then refused.
-        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(|what| ![SIGN_IN, STORE].contains(&what)) };
+        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(|what| ![SIGN_IN, STORE, UPDATING].contains(&what)) };
         if window.told != Some(state) {
             window.tell(&serde_json::to_string(&state).expect("the state serializes"));
             window.told = Some(state);
@@ -364,12 +413,8 @@ impl Tray {
             return;
         }
         let spawned = std::env::current_exe().and_then(|exe| {
-            let mut command = Command::new(exe);
-            // launchd, which starts FGCD at login, kills what is left of its process group when it quits. In a group
-            // of its own a claim run gets to finish its checkout.
-            #[cfg(unix)]
-            std::os::unix::process::CommandExt::process_group(&mut command, 0);
-            command.args(args).spawn()
+            // A claim run gets to finish its checkout when FGCD quits.
+            own_group(Command::new(exe).args(args)).spawn()
         });
         match spawned {
             Ok(process) => {
@@ -391,6 +436,21 @@ impl Tray {
             eprintln!("fgcd: could not save the settings: {error}");
         }
     }
+}
+
+/// From the same place. It waits for this process to end.
+fn start_new_version() {
+    let spawned = std::env::current_exe().and_then(|exe| own_group(Command::new(exe).arg(UPDATED_FLAG)).spawn());
+    if let Err(error) = spawned {
+        eprintln!("fgcd: cannot start the new version: {error}");
+    }
+}
+
+/// launchd, which starts FGCD at login, kills what is left of its process group when it quits.
+fn own_group(command: &mut Command) -> &mut Command {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    command
 }
 
 /// What to tell the user about a process they started.
