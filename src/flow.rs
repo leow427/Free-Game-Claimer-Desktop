@@ -162,12 +162,26 @@ pub struct Told {
     /// Stores that are signed out now, and what the user was told of it.
     #[serde(default)]
     pub signed_out: BTreeMap<String, SignOutTold>,
+    /// That FGCD keeps running when its window is closed.
+    #[serde(default)]
+    pub background: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SignOutTold {
     pub times: u32,
     pub last_at: u64,
+}
+
+/// Shows the notice that is due, if any. What it counts as told is kept only if `show` says it was shown, so otherwise it
+/// stays due. Gives whether `told` changed.
+pub fn tell(told: &mut Told, notice: impl FnOnce(&mut Told) -> Option<String>, show: impl FnOnce(&str) -> bool) -> bool {
+    let mut next = told.clone();
+    let is_kept = notice(&mut next).is_none_or(|body| show(&body)) && next != *told;
+    if is_kept {
+        *told = next;
+    }
+    is_kept
 }
 
 /// The one notification that may be due: at most one a day, and only while the user is at the computer, since one
@@ -182,11 +196,13 @@ pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u6
         pending.missed.iter().filter(|(key, _)| !told.missed.contains(key)).collect();
     let mut lines = Vec::new();
     if !urgent.is_empty() {
-        lines.push(format!("{} needs you to pass a check. Choose it in FGCD's menu.", urgent.join(", ")));
+        let choice = if let [title] = urgent[..] { format!("choose \"Claim {title}\"") } else { "claim them there".into() };
+        let titles = urgent.join(", ");
+        lines.push(format!("{titles}: the store wants to see that you're human. Click the gift box in the menu bar and {choice}."));
     }
     if !untold.is_empty() {
         let titles: Vec<&str> = untold.iter().map(|(_, (title, _))| title.as_str()).collect();
-        lines.push(format!("The giveaway ended before it was claimed: {}.", titles.join(", ")));
+        lines.push(format!("FGCD didn't claim these before the giveaway ended: {}.", titles.join(", ")));
     }
     if lines.is_empty() {
         return None;
@@ -226,6 +242,13 @@ fn is_sign_out_due(told: Option<&SignOutTold>, now: u64) -> bool {
     // TODO(human): whether to remind the user, and when to stop. As it is, they are told once and never again.
     let _ = now;
     told.is_none()
+}
+
+/// Whether to tell the user now that FGCD goes on without its window, which they just closed: once ever.
+pub fn is_background_notice_due(was_closed: bool, told: &mut Told, is_user_present: bool) -> bool {
+    let is_due = was_closed && !told.background && is_user_present;
+    told.background |= is_due;
+    is_due
 }
 
 #[cfg(test)]
@@ -368,7 +391,8 @@ mod tests {
         assert_eq!(pending.expire(NOW + DAY), ["Some Game"]);
         assert!(pending.expire(NOW + DAY).is_empty());
         let mut told = Told::default();
-        assert!(notice(&pending, &mut told, true, NOW + DAY).unwrap().contains("ended before"));
+        let told_of = notice(&pending, &mut told, true, NOW + DAY).unwrap();
+        assert_eq!(told_of, "FGCD didn't claim these before the giveaway ended: Some Game.");
         assert_eq!(notice(&pending, &mut told, true, NOW + 3 * DAY), None);
     }
 
@@ -407,6 +431,49 @@ mod tests {
         assert!(!is_link_notice_due(true, &mut told, false));
         assert!(!is_link_notice_due(false, &mut told, true), "linked");
         assert!(is_link_notice_due(true, &mut told, true), "no longer linked");
+    }
+
+    #[test]
+    fn the_captcha_notice_says_where_to_click() {
+        let mut pending = pending_after(3, None);
+        assert_eq!(
+            notice(&pending, &mut Told::default(), true, NOW).unwrap(),
+            "Some Game: the store wants to see that you're human. Click the gift box in the menu bar and choose \"Claim Some Game\"."
+        );
+        for _ in 0..3 {
+            pending.needs_user("p/another", "Another", None, true, NOW);
+        }
+        assert_eq!(
+            notice(&pending, &mut Told::default(), true, NOW).unwrap(),
+            "Another, Some Game: the store wants to see that you're human. Click the gift box in the menu bar and claim them there."
+        );
+    }
+
+    #[test]
+    fn only_what_was_shown_counts_as_told() {
+        let pending = pending_after(3, None);
+        let mut told = Told::default();
+        assert!(!tell(&mut told, |told| notice(&pending, told, true, NOW), |_| false));
+        assert_eq!(told, Told::default(), "still due");
+        assert!(tell(&mut told, |told| notice(&pending, told, true, NOW), |body| body.contains("Some Game")));
+        assert_eq!(told.last_notice_at, NOW);
+        assert!(!tell(&mut told, |told| notice(&pending, told, true, NOW), |_| panic!("told already")));
+
+        told.link = true;
+        let is_changed = tell(&mut told, |told| is_link_notice_due(false, told, true).then(String::new), |_| panic!("nothing to say"));
+        assert!(is_changed && !told.link, "what is forgotten needs no notification");
+    }
+
+    #[test]
+    fn that_fgcd_keeps_running_is_told_once_ever() {
+        // As an FGCD from before this notice wrote it.
+        let mut told: Told = serde_json::from_str(r#"{ "last_notice_at": 1, "missed": [] }"#).unwrap();
+        assert!(!is_background_notice_due(false, &mut told, true), "the window is open, or ended with an error");
+        assert!(!is_background_notice_due(true, &mut told, false), "nobody there");
+        assert!(is_background_notice_due(true, &mut told, true));
+        assert!(!is_background_notice_due(true, &mut told, true));
+        assert!(!is_background_notice_due(false, &mut told, true));
+        assert!(!is_background_notice_due(true, &mut told, true), "once ever");
     }
 
     #[test]

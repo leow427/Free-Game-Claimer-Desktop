@@ -4,10 +4,23 @@ use tauri::AppHandle;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 
 use crate::claim::link;
+use crate::schedule;
 use crate::storage::{BADGE_KEY, LAST_RUN_KEY, Storage};
+use crate::tray::{MOVED, is_claim_run};
 use crate::upstream::{Store, UPSTREAM, store_host};
 
 const MAX_STATUS_CHARS: usize = 90;
+
+/// What the tray itself knows.
+pub struct Own {
+    pub automatic: bool,
+    pub start_at_login: bool,
+    /// The app is no longer where it was started, so none of its processes can be.
+    pub is_moved: bool,
+    /// Notifications are off.
+    pub is_muted: bool,
+    pub now: u64,
+}
 
 /// What the menu shows; it is built again only when this changes.
 #[derive(Debug, Default, PartialEq)]
@@ -17,6 +30,7 @@ pub struct View {
     pub is_unreadable: bool,
     pub needs_user: bool,
     pub is_busy: bool,
+    pub is_claiming: bool,
     /// By store, as upstream last recorded it.
     pub signed_in: Vec<Option<bool>>,
     /// Games that wait for the user: title and Epic's page.
@@ -29,9 +43,9 @@ pub struct View {
     pub start_at_login: bool,
 }
 
-pub fn unreadable_view() -> View {
+pub fn unreadable_view(is_claiming: bool) -> View {
     let status = vec!["Cannot read storage.json, so nothing is claimed".into()];
-    View { status, is_unreadable: true, needs_user: true, ..View::default() }
+    View { status, is_unreadable: true, needs_user: true, is_claiming, ..View::default() }
 }
 
 /// utils/platformToggles.ts, resolvePlatformToggles: unset, Epic and Steam are on and the others off.
@@ -46,13 +60,25 @@ pub fn signed_out(storage: &Storage) -> Vec<&'static str> {
     UPSTREAM.stores.iter().filter(is_signed_out).map(|store| store.platform.as_str()).collect()
 }
 
-pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], automatic: bool, start_at_login: bool) -> View {
-    let last_run = storage.get(LAST_RUN_KEY)["summary"].as_str();
-    let mut status = vec![match (running, last_run) {
+pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], own: &Own) -> View {
+    let last_run = storage.get(LAST_RUN_KEY);
+    let mut status = vec![match (running, last_run["summary"].as_str()) {
         (Some(what), _) => format!("{what}…"),
-        (None, Some(summary)) => format!("Last run: {summary}"),
+        (None, Some(summary)) => format!("Last run, {}: {summary}", ago(own.now, last_run["at"].as_u64().unwrap_or(own.now))),
         (None, None) => "No run yet".into(),
     }];
+    if own.is_moved {
+        status.push(MOVED.into());
+    } else if running.is_none() {
+        status.push(if own.automatic {
+            schedule::next_check_line(storage, own.now)
+        } else {
+            "Claim automatically is off, so FGCD checks nothing by itself".into()
+        });
+    }
+    if own.is_muted {
+        status.push("Notifications are off, so FGCD can't tell you when it needs you".into());
+    }
     if !waiting.is_empty() {
         let titles: Vec<&str> = waiting.iter().map(|(_, title)| *title).collect();
         status.push(format!("Needs you: {}", titles.join(", ")));
@@ -87,8 +113,9 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
     View {
         status: status.iter().map(|line| shorten(line)).collect(),
         is_unreadable: false,
-        needs_user: !waiting.is_empty() || needs_link || !signed_out.is_empty() || has_problem,
+        needs_user: own.is_moved || !waiting.is_empty() || needs_link || !signed_out.is_empty() || has_problem,
         is_busy: running.is_some(),
+        is_claiming: running.is_some_and(is_claim_run),
         signed_in,
         waiting: waiting
             .iter()
@@ -96,9 +123,25 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
             .collect(),
         needs_link,
         codes,
-        automatic,
-        start_at_login,
+        automatic: own.automatic,
+        start_at_login: own.start_at_login,
     }
+}
+
+/// In whole hours or days, so that the menu is rarely built again.
+fn ago(now: u64, at: u64) -> String {
+    // A time ahead of now means the clock was set back.
+    let hours = now.saturating_sub(at) / (60 * 60 * 1000);
+    let (count, unit) = if hours < 24 { (hours, "hour") } else { (hours / 24, "day") };
+    match count {
+        0 => "just now".into(),
+        1 => format!("1 {unit} ago"),
+        _ => format!("{count} {unit}s ago"),
+    }
+}
+
+fn quit_label(is_claiming: bool) -> &'static str {
+    if is_claiming { "Quit (this run still finishes)" } else { "Quit" }
 }
 
 fn shorten(text: &str) -> String {
@@ -114,7 +157,7 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
         menu = menu.item(&MenuItemBuilder::new(line).enabled(false).build(app)?);
     }
     if view.is_unreadable {
-        return menu.separator().text("quit", "Quit").build();
+        return menu.separator().text("quit", quit_label(view.is_claiming)).build();
     }
     let mut sign_in = SubmenuBuilder::new(app, "Sign in");
     let mut visit = SubmenuBuilder::new(app, "Open store");
@@ -152,7 +195,7 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
         .item(&CheckMenuItemBuilder::with_id("automatic", "Claim automatically").checked(view.automatic).build(app)?)
         .item(&CheckMenuItemBuilder::with_id("login", "Start at login").checked(view.start_at_login).build(app)?)
         .separator()
-        .text("quit", "Quit")
+        .text("quit", quit_label(view.is_claiming))
         .build()
 }
 
@@ -161,6 +204,11 @@ mod tests {
     use super::*;
     use crate::tray::CLAIMING;
     use serde_json::{Value, json};
+
+    const HOUR_MS: u64 = 60 * 60 * 1000;
+    const NOW: u64 = 1_800_000_000_000;
+    const OWN: Own = Own { automatic: true, start_at_login: false, is_moved: false, is_muted: false, now: NOW };
+    const NEXT: &str = "Next check within the hour";
 
     fn storage(values: &[(&str, Value)]) -> Storage {
         let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
@@ -174,15 +222,15 @@ mod tests {
     #[test]
     fn the_menu_says_what_runs_what_waits_and_who_is_signed_in() {
         let storage = storage(&[
-            (LAST_RUN_KEY, json!({ "at": 1, "summary": "claimed: A" })),
+            (LAST_RUN_KEY, json!({ "at": NOW - 2 * HOUR_MS, "summary": "claimed: A" })),
             ("local:epicLoggedIn", json!(true)),
             ("local:gogLoggedIn", json!(false)),
         ]);
-        let idle = view(&storage, None, &[], true, false);
-        assert_eq!(idle.status, ["Last run: claimed: A"]);
+        let idle = view(&storage, None, &[], &OWN);
+        assert_eq!(idle.status, ["Last run, 2 hours ago: claimed: A", NEXT]);
         assert_eq!(idle.signed_in, [Some(true), None, Some(false), None, None]);
         assert!(!idle.needs_user && !idle.is_busy);
-        let busy = view(&storage, Some("Claiming"), &[("p/b", "B")], true, false);
+        let busy = view(&storage, Some("Claiming"), &[("p/b", "B")], &OWN);
         assert_eq!(busy.status, ["Claiming…", "Needs you: B"]);
         assert_eq!(busy.waiting, [("B".into(), "https://store.epicgames.com/en-US/p/b".into())]);
         assert_eq!(crate::upstream::epic_product_key(&busy.waiting[0].1).as_deref(), Some("p/b"));
@@ -191,11 +239,44 @@ mod tests {
     }
 
     #[test]
+    fn the_last_run_says_when() {
+        assert_eq!(ago(NOW, NOW + HOUR_MS), "just now", "the clock was set back");
+        assert_eq!(ago(NOW, NOW - HOUR_MS + 1), "just now");
+        assert_eq!(ago(NOW, NOW - HOUR_MS), "1 hour ago");
+        assert_eq!(ago(NOW, NOW - 24 * HOUR_MS + 1), "23 hours ago");
+        assert_eq!(ago(NOW, NOW - 24 * HOUR_MS), "1 day ago");
+        assert_eq!(ago(NOW, NOW - 80 * HOUR_MS), "3 days ago");
+    }
+
+    #[test]
+    fn the_menu_says_when_fgcd_cannot_do_its_job() {
+        let storage = storage(&[]);
+        let of = |own: Own| view(&storage, None, &[], &own);
+        let off = of(Own { automatic: false, ..OWN });
+        assert_eq!(off.status, ["No run yet", "Claim automatically is off, so FGCD checks nothing by itself"]);
+        let muted = of(Own { is_muted: true, ..OWN });
+        assert_eq!(muted.status, ["No run yet", NEXT, "Notifications are off, so FGCD can't tell you when it needs you"]);
+        assert!(!muted.needs_user);
+        let moved = of(Own { is_moved: true, ..OWN });
+        assert_eq!(moved.status, ["No run yet", "FGCD was moved. Quit it and open it again."]);
+        assert!(moved.needs_user);
+    }
+
+    #[test]
+    fn quit_says_that_a_claim_run_goes_on() {
+        let label = |running| quit_label(view(&storage(&[]), running, &[], &OWN).is_claiming);
+        assert_eq!(label(Some(CLAIMING)), "Quit (this run still finishes)");
+        assert_eq!(label(Some(crate::tray::SIGN_IN)), "Quit");
+        assert_eq!(label(None), "Quit");
+    }
+
+    #[test]
     fn the_menu_says_why_a_store_needs_the_user() {
         let status = |values: &[(&str, Value)], waiting: &[(&str, &str)]| {
-            let view = view(&storage(values), None, waiting, true, false);
+            let view = view(&storage(values), None, waiting, &OWN);
             assert!(view.needs_user);
-            view.status[1..].to_vec()
+            assert_eq!(view.status[1], NEXT);
+            view.status[2..].to_vec()
         };
         let badge = (BADGE_KEY, json!("!"));
         let signed_out = [
@@ -221,25 +302,25 @@ mod tests {
             ("local:primeGamingClaimEpic", json!(true)),
             ("local:primeGamingGames", json!([{ "title": "A", "link": page }])),
         ]);
-        let asked = view(&storage, None, &[], true, false);
-        assert_eq!(asked.status, ["No run yet", "Prime Gaming needs your Epic account linked at Amazon"]);
+        let asked = view(&storage, None, &[], &OWN);
+        assert_eq!(asked.status, ["No run yet", NEXT, "Prime Gaming needs your Epic account linked at Amazon"]);
         assert!(asked.needs_link && asked.needs_user);
         storage.set(link::LINK_PAGE_KEY, Value::Null).unwrap();
-        let linked = view(&storage, None, &[], true, false);
+        let linked = view(&storage, None, &[], &OWN);
         assert!(!linked.needs_link && !linked.needs_user);
     }
 
     #[test]
     fn signed_out_is_said_during_a_run_once_it_told_a_problem() {
         let mut storage = storage(&[("local:epicLoggedIn", json!(false))]);
-        assert!(view(&storage, None, &[], true, false).needs_user);
+        assert!(view(&storage, None, &[], &OWN).needs_user);
         storage.set(BADGE_KEY, json!("…")).unwrap();
-        let busy = view(&storage, Some(CLAIMING), &[], true, false);
+        let busy = view(&storage, Some(CLAIMING), &[], &OWN);
         assert_eq!(busy.status, ["Claiming…"]);
         assert_eq!(busy.signed_in[0], Some(false));
         assert!(!busy.needs_user);
         storage.set(BADGE_KEY, json!("!")).unwrap();
-        let told = view(&storage, Some(CLAIMING), &[], true, false);
+        let told = view(&storage, Some(CLAIMING), &[], &OWN);
         assert_eq!(told.status, ["Claiming…", "Signed out, choose Sign in: Epic Games"]);
         assert!(told.needs_user);
     }
@@ -254,7 +335,7 @@ mod tests {
                 { "code": "no title" },
             ]),
         )]);
-        let codes = view(&storage, None, &[], true, false).codes;
+        let codes = view(&storage, None, &[], &OWN).codes;
         assert_eq!(codes[0], ("A: X-1".into(), "https://www.gog.com/redeem/X-1".into()));
         assert_eq!(codes[1], ("B: open the page for the code".into(), String::new()));
         assert_eq!(codes.len(), 2);
