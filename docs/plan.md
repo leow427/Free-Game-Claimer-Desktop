@@ -623,7 +623,9 @@ window shown at any point. On macOS the claim window came back behind the active
 
 **On Epic's real pages** it ran for the first time on Dec 23 2026 at 19:13, in a scheduled run, and was not renewed within the
 60 s. The log did not say why, so it now notes what the page shows. In a test copy without cookies, the hidden page loaded
-within about a second, showed no check, and stayed on the sign-in form.
+within about a second, showed no check, and stayed on the sign-in form. An hour after the failed try the owner opened the sign-in
+window themself, with the same cookies: it stayed on the form as well. So Epic had forgotten the sign-in, about a day after
+"Remember me" was ticked.
 
 **Not tried:** a claim that goes through a checkout after a renewal; Windows and Linux, where the window that comes back may take the focus.
 
