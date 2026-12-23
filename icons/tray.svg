@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="860" viewBox="82 70 860 860">
+  <!-- The menu bar's mark: the icon's box and bow, without the D-pad, which reads as a first-aid cross this small. macOS
+       takes only the shape and picks the color. icons/tray.png is made from it: npx tauri icon icons/tray.svg -p 44 -o <folder> -->
+  <path d="M512 340C498 248 420 182 346 194C278 206 280 298 342 320C398 338 456 340 512 340C568 340 626 338 682 320C744 298 746 206 678 194C604 182 526 248 512 340Z" fill="none" stroke="#000" stroke-width="52" stroke-linejoin="round"/>
+  <path d="M192 408a88 88 0 0 1 88 -88H480V544H192ZM544 320H744a88 88 0 0 1 88 88V544H544ZM192 608H480V832H280a88 88 0 0 1 -88 -88ZM544 608H832V744a88 88 0 0 1 -88 88H544Z"/>
+</svg>

@@ -17,7 +17,8 @@ A finished item is deleted. An answered question is crossed out and keeps its an
 | GOG | none, tried signed out only | sign in, then a first claim |
 
 **FGCD is finished when** a stranger can download it, open it without a warning, sign in to their stores and then hear from
-it only when a captcha or a store needs them; and when updates reach them.
+it only when a captcha or a store needs them; and when updates reach them. What the first release has and leaves out is in
+[plan.md](plan.md#the-first-release-decided-dec-23-2026).
 
 ## 1. Prove that it keeps claiming by itself
 
@@ -60,7 +61,6 @@ Claim now and scheduled runs include it from then on.
   Apple's support page 125671 shows it for an app that goes on after it was quit, without saying which processes count. FGCD
   has no Dock icon of its own now (`LSUIElement`), so that may have to change. The Dock's "Stop Running in Background" would
   have to end FGCD cleanly.
-- [ ] **Decide what the menu bar shows:** a mark, or the text "FGCD" (**owner**). A mark is drawn, not built in.
 - [ ] **A page that crashes** in the middle of a claim. One that hangs or never loads is given up, named and logged.
 - [ ] **Keep `attempts.jsonl` from growing for ever.** It is small now, 36 KB.
 
