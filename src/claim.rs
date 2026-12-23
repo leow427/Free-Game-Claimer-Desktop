@@ -185,7 +185,7 @@ struct Host {
     /// Messages handed to the background: the tab and entry each answer goes to.
     open_messages: HashMap<u64, (u64, String, u64)>,
     renewal: Option<Renewal>,
-    /// Once per run.
+    /// Once per run. Also set when there is nothing to renew.
     is_renewal_tried: bool,
     registered: Vec<Value>,
     fired: Vec<Alarm>,
@@ -214,6 +214,7 @@ impl Host {
     ) -> Host {
         let last_opened = storage.get(LAST_OPENED_KEY).clone();
         let last_prize = storage.get(WHEEL_PRIZE_KEY).clone();
+        let is_renewal_tried = !renewal::is_worth_a_try(storage.get(renewal::EPIC_LOGIN_KEY));
         Host {
             app,
             background,
@@ -232,7 +233,7 @@ impl Host {
             open_calls: HashMap::new(),
             open_messages: HashMap::new(),
             renewal: None,
-            is_renewal_tried: false,
+            is_renewal_tried,
             registered: Vec::new(),
             fired: Vec::new(),
             last_number: 0,

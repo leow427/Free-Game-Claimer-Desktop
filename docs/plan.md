@@ -375,6 +375,10 @@ FGCD needs next to nothing. What they led to:
 - **Start at login refuses an app opened from a disk image,** which would be gone at the next start.
 - **If the menu bar part fails inside, FGCD ends** instead of leaving an icon that does nothing.
 
+**Tried in a test copy** with empty data (Dec 23 2026): the first start, "Claim now" signed out, which now says "you're not signed
+in" with a link, and a sign-in window that was told "signed in", said so in its title and closed after 5 s. Trying it showed that a
+new user waited a minute for the renewal of a sign-in that never was; now there is none then.
+
 **Tried with unit tests only:** a real sleep, a missing network, a moved app, the notifications, and a sign-in window that closes
 after a real sign-in.
 

@@ -110,6 +110,13 @@ impl Host {
     }
 }
 
+/// `recorded`: what Epic said of the sign-in before this run. Nothing means that nobody has signed in yet, and a renewal
+/// would only keep a new user waiting for a minute.
+// shortcut: their second run waits, since the first one recorded "signed out", remember a sign-in if that bothers someone.
+pub fn is_worth_a_try(recorded: &Value) -> bool {
+    !recorded.is_null()
+}
+
 /// What a page in the renewal's window may say: whether Epic shows the user as signed in.
 pub fn reported_sign_in(host: &str, entry: &Entry) -> Option<bool> {
     let is_report = entry.kind == "storageSet" && entry.key == EPIC_LOGIN_KEY && pages::may_write(host, &entry.key, &entry.value);
@@ -120,6 +127,13 @@ pub fn reported_sign_in(host: &str, entry: &Entry) -> Option<bool> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_sign_in_that_never_was_is_not_renewed() {
+        assert!(!is_worth_a_try(&Value::Null));
+        assert!(is_worth_a_try(&json!(true)));
+        assert!(is_worth_a_try(&json!(false)), "signed out since; Epic may still know the user");
+    }
 
     #[test]
     fn the_sign_in_page_may_only_report_the_sign_in() {
