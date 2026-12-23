@@ -552,6 +552,16 @@ command is tried; the menu item is not clicked yet.
 
 **Not tried:** a scheduled claim, an offer with a code, a regional Luna site.
 
+## The installed app's first claim (Dec 23 2026)
+
+A signed build in /Applications, signed in by the owner to all five stores. `fgcd claim`, started by hand at 23:55, took 41 s.
+
+- **Epic:** Fortune Seller was claimed in 15 s, with no captcha. Its order button said "Add to library", which upstream's built-in
+  labels know. Its page at Epic was not looked at afterwards.
+- **IndieGala and Prime Gaming** knew the owner: all eight freebies and six of Prime's seven offers were listed as claimed already.
+  The seventh is WarBreeds, a GOG code, which is switched off.
+- **Steam and GOG** were checked without a problem but had nothing free, so a claim there is still to be seen.
+
 ## Steam, tested signed out (Dec 22 2026)
 
 **What works.** Steam's list loads in manual and scheduled runs. On a real 100%-off page (a DLC, World of Warships) the
