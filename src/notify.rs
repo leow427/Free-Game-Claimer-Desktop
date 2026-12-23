@@ -7,22 +7,168 @@ pub fn show(title: &str, body: &str) {
     }
 }
 
-// shortcut: macOS shows it as Script Editor's, since only a signed app has notifications of its own; use
-// UNUserNotificationCenter once FGCD is signed.
 #[cfg(target_os = "macos")]
 fn send(title: &str, body: &str) -> Result<(), String> {
-    let script = "on run {theTitle, theBody}\ndisplay notification theBody with title theTitle\nend run";
-    let status = std::process::Command::new("/usr/bin/osascript").args(["-e", script, "--", title, body]).status();
-    match status {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(status.to_string()),
-        Err(error) => Err(error.to_string()),
+    if macos::is_bundled() { macos::send(title, body) } else { macos::send_as_script_editor(title, body) }
+}
+
+/// At the start of each process: macOS may ask the one whose window is in front whether to show a notification, also when
+/// another process of FGCD's sent it.
+#[cfg(target_os = "macos")]
+pub fn prepare() {
+    if macos::is_bundled() {
+        macos::center();
+    }
+}
+
+/// macOS asks the user once, and later calls change nothing. For when the user is there: FGCD opened by hand.
+#[cfg(target_os = "macos")]
+pub fn ask_permission() {
+    if macos::is_bundled() {
+        macos::ask_permission();
     }
 }
 
 #[cfg(not(target_os = "macos"))]
 fn send(title: &str, body: &str) -> Result<(), String> {
     notify_rust::Notification::new().summary(title).body(body).show().map(|_| ()).map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::io::Write;
+    use std::ptr::NonNull;
+    use std::sync::mpsc::{self, Sender};
+    use std::sync::Once;
+    use std::time::Duration;
+
+    use block2::{DynBlock, RcBlock};
+    use objc2::rc::Retained;
+    use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{AnyThread, define_class, msg_send};
+    use objc2_foundation::{NSBundle, NSError, NSString};
+    use objc2_user_notifications::{
+        UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
+        UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationSettings, UNUserNotificationCenter,
+        UNUserNotificationCenterDelegate,
+    };
+
+    use crate::attempts::now_ms;
+
+    /// It takes milliseconds.
+    const ANSWER_LIMIT: Duration = Duration::from_secs(2);
+
+    /// Outside an app bundle `currentNotificationCenter` throws.
+    pub fn is_bundled() -> bool {
+        is_app(&NSBundle::mainBundle().bundlePath().to_string())
+    }
+
+    /// By the path and not the bundle identifier: Tauri gives a development build one too. Such a build's bundle is the
+    /// folder it is in.
+    pub fn is_app(bundle_path: &str) -> bool {
+        bundle_path.ends_with(".app")
+    }
+
+    define_class!(
+        // SAFETY: NSObject has no rules for its subclasses, and this one has no Drop.
+        #[unsafe(super(NSObject))]
+        struct Delegate;
+
+        unsafe impl NSObjectProtocol for Delegate {}
+
+        unsafe impl UNUserNotificationCenterDelegate for Delegate {
+            /// Without an answer macOS shows nothing while a window of FGCD's is the active one.
+            #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+            fn will_present(
+                &self,
+                _center: &UNUserNotificationCenter,
+                _notification: &UNNotification,
+                answer: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+            ) {
+                answer.call((UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List,));
+            }
+        }
+    );
+
+    /// With its delegate, from the first call on.
+    pub fn center() -> Retained<UNUserNotificationCenter> {
+        static HAS_DELEGATE: Once = Once::new();
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        HAS_DELEGATE.call_once(|| {
+            // SAFETY: NSObject's init, with its signature.
+            let delegate: Retained<Delegate> = unsafe { msg_send![Delegate::alloc(), init] };
+            center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            // The center does not keep it alive.
+            std::mem::forget(delegate);
+        });
+        center
+    }
+
+    pub fn ask_permission() {
+        let answered = RcBlock::new(|is_granted: Bool, error: *mut NSError| {
+            let problem = match result(error) {
+                Err(error) => error,
+                Ok(()) if !is_granted.as_bool() => "the user said no".into(),
+                Ok(()) => return,
+            };
+            // Not `eprintln!`: a panic may not cross into macOS's code.
+            let _ = writeln!(std::io::stderr(), "fgcd: no notifications will be shown: {problem}");
+        });
+        center().requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert, &answered);
+    }
+
+    /// Returns once macOS has it, since the process may end right after.
+    pub fn send(title: &str, body: &str) -> Result<(), String> {
+        let center = center();
+        // Without permission macOS takes a notification, reports no error and shows nothing.
+        let status = answer(|sender| {
+            center.getNotificationSettingsWithCompletionHandler(&RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
+                // SAFETY: macOS passes settings that live as long as the call.
+                let _ = sender.send(unsafe { settings.as_ref() }.authorizationStatus());
+            }));
+        })?;
+        if status != UNAuthorizationStatus::Authorized {
+            return Err("FGCD has no permission; System Settings, Notifications".into());
+        }
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&NSString::from_str(title));
+        content.setBody(&NSString::from_str(body));
+        // A second one with the same name would replace the first.
+        let name = NSString::from_str(&format!("{}-{}", std::process::id(), now_ms()));
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&name, &content, None);
+        answer(|sender| {
+            let handed_over = RcBlock::new(move |error: *mut NSError| {
+                let _ = sender.send(result(error));
+            });
+            center.addNotificationRequest_withCompletionHandler(&request, Some(&handed_over));
+        })?
+    }
+
+    /// Waits for what macOS says, on a thread of its own, so this holds up nothing it needs.
+    fn answer<T>(ask: impl FnOnce(Sender<T>)) -> Result<T, String> {
+        let (sender, answer) = mpsc::channel();
+        ask(sender);
+        answer.recv_timeout(ANSWER_LIMIT).map_err(|_| "macOS did not answer in time".into())
+    }
+
+    fn result(error: *mut NSError) -> Result<(), String> {
+        // SAFETY: macOS passes nil or an error that lives as long as the call.
+        match unsafe { error.as_ref() } {
+            None => Ok(()),
+            Some(error) => Err(error.localizedDescription().to_string()),
+        }
+    }
+
+    /// Development builds only: the notification is Script Editor's.
+    pub fn send_as_script_editor(title: &str, body: &str) -> Result<(), String> {
+        let script = "on run {theTitle, theBody}\ndisplay notification theBody with title theTitle\nend run";
+        let status = std::process::Command::new("/usr/bin/osascript").args(["-e", script, "--", title, body]).status();
+        match status {
+            Ok(status) if status.success() => Ok(()),
+            Ok(status) => Err(status.to_string()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
 }
 
 /// Someone used the keyboard or mouse in the last minute, so after a wake or an unlock it is soon true.
@@ -41,4 +187,16 @@ pub fn is_user_present() -> bool {
 #[cfg(not(target_os = "macos"))]
 pub fn is_user_present() -> bool {
     true
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::macos::{is_app, is_bundled};
+
+    #[test]
+    fn only_an_app_has_notifications_of_its_own() {
+        assert!(is_app("/Applications/Free Game Claimer Desktop.app"));
+        assert!(!is_app("/Users/someone/FGCD/target/debug"));
+        assert!(!is_bundled(), "a test runs outside a bundle, where asking for the notification center throws");
+    }
 }
