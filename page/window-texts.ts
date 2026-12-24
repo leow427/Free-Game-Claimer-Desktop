@@ -33,7 +33,7 @@ const texts = (giftBox: string): Record<string, string> => ({
     loginSignedOutTooltip: "Not signed in as of the last claim run, so free games can't be claimed. Click to sign in.",
     loginUncheckedTooltip: "Not checked yet. Click to sign in. Already done? FGCD sees it at its next check.",
     // Shown above the list, which may well have free games in it.
-    newGamesNone: "nothing new since the last check",
+    newGamesNone: "no new games",
     notificationsRequestFailed: "FGCD could not turn notifications on.",
     primeClaimOffersFor:
         "Needs Amazon Prime. For Epic's games, Amazon has to know your Epic account; FGCD asks you to link it once. Claim offers for:",
