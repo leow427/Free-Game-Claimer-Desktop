@@ -11,7 +11,7 @@ A finished item is deleted. An answered question is crossed out and keeps its an
 | Store | Real claims by FGCD | Next |
 |---|---|---|
 | Epic | 7: six in runs started by hand, one unattended in a hidden window | see that the sign-in lasts |
-| Steam | 1 free add-on, in a run started by hand | a full game, in a scheduled run |
+| Steam | 3 free add-ons, one each on macOS, Windows and Linux, in runs started by hand | a full game, in a scheduled run |
 | IndieGala | 8 freebies and a spin of the wheel, in runs started by hand | a scheduled run |
 | Prime Gaming | 7: one for Amazon Games, six for Epic, in runs started by hand | a scheduled run; an offer with a code |
 | GOG | none; signed in on Dec 23 2026 | a first claim |
@@ -65,8 +65,6 @@ Claim now and scheduled runs include it from then on.
 
 ## 4. Before anyone else can use it
 
-- [ ] **Stop before the release.** The reviews are done ([plan.md](plan.md#the-reviews-before-the-first-release-dec-23-2026)),
-  but nothing of a release is built before the **owner** says so.
 - [ ] **Two checks for `scripts/release-files.sh`,** if the **owner** agrees: that it builds what is on GitHub's `main`, and that the
   version was not released before.
 - [ ] **Make the files of a release once** with `scripts/release-files.sh`, which also notarizes them, and open the app from the .dmg
@@ -81,15 +79,14 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
   `spike/*` branches are merged and can go.
-- [ ] **A first release.** With the installers for Windows and Linux ([releasing.md](releasing.md)) or macOS only? (**owner**) Windows
-  will warn about its installer. But SignPath, the free way to a certificate for Windows, takes only programs that have a release
-  for it.
+- [ ] **A first release,** 0.1.0, for all three systems ([releasing.md](releasing.md#making-a-release)). The claims on Windows and Linux
+  and the updates there that it waited for came on Dec 24 2026, and the **owner** said go that day.
 - [ ] **Apply at SignPath** (**owner**) after that release ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
 
 ## 5. Later
 
-- [ ] **Windows and Linux:** sign in and claim a game on each (**owner**, by hand). Signed out, both were tried on Dec 23 and 24 2026
-  ([user-flow-audit.md](user-flow-audit.md)); plan.md lists what is known to differ.
+- [ ] **Windows and Linux beyond Steam's add-ons** ([plan.md](plan.md#the-first-claims-on-windows-and-linux-dec-24-2026)): a claim on
+  Epic (**owner** signs in), and one in a scheduled run.
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in FGCD's window and the form the other time. If
   it cannot be passed there, Epic does not work on Linux.
 - [ ] **A sign-in window behind the main window on Linux desktops other than GNOME.** Openbox leaves it there, seen in the fake store's

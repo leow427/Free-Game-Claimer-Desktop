@@ -11,10 +11,27 @@ hasn't been tested with a real giveaway yet. [docs/todo.md](docs/todo.md) says w
 
 ## Install
 
-There is no download yet, the first release is being prepared. Until then you can [build it yourself](#build).
+Get the file for your computer from the [newest release](https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest).
+It's free, and FGCD updates itself from then on.
 
-FGCD needs macOS 14 or newer and runs on Apple silicon and Intel. It also runs on Windows 11 and Ubuntu 24.04, where it was
-tried by hand but has not claimed a game yet.
+**Mac** (macOS 14 or newer, Apple silicon or Intel): open the `.dmg` and drag FGCD into your Applications folder.
+
+The versions for **Windows and Linux are early test versions**. So far FGCD has claimed a free add-on on Steam on each of them, and
+a Prime Gaming game for GOG on Windows. Everything else hasn't been tested there with a real claim. If you try one,
+[let me know how it went](https://github.com/leow427/Free-Game-Claimer-Desktop/issues)!
+
+**Windows 11:** open the file that ends in `-setup.exe`. Windows will say "Windows protected your PC", because FGCD has no
+certificate yet. Choose **More info**, then **Run anyway**. Your browser may ask if you want to keep the file too. If there is no
+Run anyway, Smart App Control is probably on. It blocks every app without a certificate, so FGCD won't run on that PC for now.
+
+**Ubuntu 24.04:** open the `.deb` with the App Center. It says "Potentially unsafe", as it does for every app from outside its store,
+and asks for your password. Or run this in the folder you downloaded it to:
+
+```bash
+sudo apt install ./FGCD_*_amd64.deb
+```
+
+Only get FGCD from this page. If you'd rather not trust a download, you can [build it yourself](#build).
 
 On Linux the gift box needs a desktop that shows such icons, as Ubuntu's does. GNOME on Fedora or Debian needs the extension
 AppIndicator for it. Without the gift box, start FGCD again to get its window back. Quit is only in the gift box's menu.
@@ -71,8 +88,8 @@ Choose **Report a bug** at the top of the window, or in the gift box's menu. You
   doesn't disguise itself, but read a store's rules if you aren't sure.
 - **It never buys anything.** It only places orders that cost nothing. If a checkout shows a price, it stops.
 - **It never sees your passwords.** You type them into the store's own page.
-- **FGCD sends nothing to anyone else by itself.** It talks to the stores you use and, once there are releases, to GitHub to look
-  for a new version. There are no statistics and no account with FGCD.
+- **FGCD sends nothing to anyone else by itself.** It talks to the stores you use and to GitHub, where it looks for a new version
+  once a day. There are no statistics and no account with FGCD.
 - **A bug report goes only when you send one.** It reaches FGCD's developer through [Formspree](https://formspree.io), a form
   service that, like any website, sees your IP address. The form shows the whole text first, and it's anonymous unless you add
   your email.
@@ -94,7 +111,7 @@ is a file with that name in `~/.config/autostart`.
 ### Remove it
 
 1. Turn off Start at login in FGCD's window or menu, then choose Quit in the menu.
-2. On a Mac, move the app to the Trash. On Windows, delete the program, or remove it in Settings > Apps if you used the installer.
+2. On a Mac, move the app to the Trash. On Windows, remove it in Settings > Apps.
    On Ubuntu, run `sudo apt remove free-game-claimer-desktop`.
 3. To delete your settings and sign-ins too, delete the files and folders above. On a Mac, open Finder, choose Go > Go to
    Folder and enter `~/Library` to find them.

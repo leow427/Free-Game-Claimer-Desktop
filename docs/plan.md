@@ -333,9 +333,12 @@ them has been needed live yet.
 The owner wants to be faster without racing. What takes long now is seeing FGCD work by itself, so the owner uses the installed
 app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 
-- **In it:** macOS only, signed and notarized, for Apple silicon and Intel; updates that arrive by themselves; notifications of
+- **In it:** macOS, signed and notarized, for Apple silicon and Intel; updates that arrive by themselves; notifications of
   FGCD's own; help with linking the Epic account at Amazon; a store page that crashes costs no game; texts for strangers.
-- **Later:** Windows and Linux, Prime Gaming's codes, linking
+- **Windows and Linux are in it too** (changed Dec 24 2026), as early test versions without a certificate. They update
+  themselves like the Mac's. The free way to a certificate for Windows needs a release first
+  ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
+- **Later:** Prime Gaming's codes, linking
   accounts without the user, macOS 27's "Running in Background" mark, other languages. GOG is in it as "not tested yet" unless
   it gives a game away before.
 - **Claim now with several Epic games stays as it is.** In the one real run of several all games were claimed, though most
@@ -494,6 +497,21 @@ run started by the real tray with the window open.
 - A signed-in claim started from the window, the tray's "Open FGCD" clicked by hand, and links opening in the browser.
 - The window in a bundled app (Dock icon, reopening from the Dock), and on Windows and Linux.
 - Donate leads to GitHub Sponsors, which is not set up for the account yet. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
+
+## The first claims on Windows and Linux (Dec 24 2026)
+
+FGCD 0.1.0 from its installers, on a Windows 11 PC and in the virtual machine with Ubuntu Desktop 24.04, both on Steam:
+
+- **The sign-in worked with Steam's QR code.** The owner scanned it in FGCD's window with the Steam app. FGCD saw the sign-in and closed
+  the window by itself. On Windows the first code stayed blurred with a spinner; opening the window again gave one that worked.
+- **Upstream's script claimed a free add-on on each,** 2.3 s after its checkout started and with no captcha: The Holiday Express on
+  Windows, Train Sim World 7: Metrolink Holiday Train Pack on Ubuntu. The runs were started by hand with `claim --listed` and an entry
+  put into `local:steamGames`, as in "The first signed-in Steam claim".
+- **Steam's side was checked.** Afterwards neither page had a free offer for this account, while signed out both still had one. Ubuntu
+  got the same answer for the add-on claimed on Windows, so it does not come from FGCD's own records.
+- **A normal run after it (`fgcd claim`) ended well on both.** The sign-in still held, Steam listed no free game, and the stores where
+  nobody is signed in were reported as signed out.
+- Not tried on either: a full game, a scheduled run that claims, any other store.
 
 ## Bug reports (Dec 24 2026)
 
@@ -698,7 +716,7 @@ meaning, so the diff still has to be read; the run's log lists the commits and f
 `.github/workflows/checks.yml` runs the four commands on both, for pull requests, code pushes to `main` and pushes to
 `ci/**`; macOS is built locally. Both build and pass the tests. On Dec 23 and 24 2026 FGCD was used by hand on Windows 11 and in a
 virtual machine with Ubuntu Desktop 24.04 (GNOME on Wayland), signed out: [user-flow-audit.md](user-flow-audit.md) has what was
-found. Nobody has signed in or claimed a game there. What is known to differ:
+found. FGCD has claimed one add-on on each since, see "The first claims on Windows and Linux". What is known to differ:
 
 - The webview's data follows the bundle identifier there, not the program's name, so a renamed test copy would open the
   owner's sessions. With `FGCD_DATA_DIR` set FGCD changes its identifier, which gives it sessions of its own.
