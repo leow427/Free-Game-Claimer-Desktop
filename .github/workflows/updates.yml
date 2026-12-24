@@ -1,0 +1,60 @@
+# An installed FGCD updates itself, on each of the three systems (scripts/try-update.mjs). A version that cannot do so strands
+# everyone who has it.
+name: Updates
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/updates.yml
+      - scripts/try-update.mjs
+      - scripts/windows-installer.nsh
+      - "src/update/**"
+      - src/update.rs
+      - src/main.rs
+      - src/tray.rs
+      - "tauri*.conf.json"
+      - Cargo.lock
+      - package-lock.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updates-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        # As in installers.yml.
+        os: [windows-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install WebKitGTK, the tray library and a screen
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev xvfb
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: updates-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: updates-${{ matrix.os }}-
+      - run: npm ci
+      - name: Update an installed FGCD
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a dbus-run-session --' || '' }} node scripts/try-update.mjs
+        shell: bash

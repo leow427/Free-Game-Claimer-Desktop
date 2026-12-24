@@ -30,7 +30,8 @@ const USAGE: &str = "usage: fgcd [--login]                 run the tray app and 
        fgcd claim --scheduled        the same without showing a window, if upstream's schedule says it is time
        fgcd signin STORE             open a store's sign-in page: epic, steam, gog, indiegala or prime
        fgcd open STORE               open a store to look around with FGCD's sign-in; changes no settings
-       fgcd update                   put a newer FGCD in this one's place, if there is one; only for the macOS app
+       fgcd update                   put a newer FGCD in this one's place, if there is one; only for an installed FGCD
+       fgcd version                  print the version of this program
        fgcd log                      print the claim attempts and their captcha rate";
 
 const EXIT_USAGE: i32 = 2;
@@ -38,6 +39,11 @@ const EXIT_USAGE: i32 = 2;
 const EXIT_BUSY: i32 = 3;
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // The version before this one asks for it before it makes way (src/update.rs), so every version has to answer.
+    if args == ["version"] {
+        return println!("{}", env!("CARGO_PKG_VERSION"));
+    }
     let mut context = tauri::generate_context!();
     // FGCD_DATA_DIR keeps a test build's log and storage apart from the owner's.
     let test_dir = std::env::var_os("FGCD_DATA_DIR").map(PathBuf::from);
@@ -48,6 +54,8 @@ fn main() {
     let data_dir = test_dir.unwrap_or_else(|| {
         dirs::data_dir().expect("the user's data directory is known").join(&context.config().identifier)
     });
+    #[cfg(target_os = "linux")]
+    update::hand_over(&data_dir);
     let log_path = data_dir.join("attempts.jsonl");
     let open_log = || Log::open(&log_path).unwrap_or_else(|error| fail(&format!("cannot open {}: {error}", log_path.display())));
     let open_storage = || {
@@ -57,7 +65,6 @@ fn main() {
 
     #[cfg(target_os = "macos")]
     notify::prepare();
-    let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         first if first.is_none_or(|first| [autostart::LOGIN_FLAG, tray::UPDATED_FLAG].contains(&first)) && args.len() < 2 => {
             if first == Some(tray::UPDATED_FLAG) {
@@ -87,11 +94,11 @@ fn main() {
         },
         // The tray's, which it talks to over its standard input and output.
         Some("window") if args.len() == 1 => window::run(context, open_storage()),
-        #[cfg(target_os = "macos")]
-        Some("update") if args.len() == 1 => {
+        // Any other build has nothing to replace, and would take the installed one's place.
+        Some("update") if args.len() == 1 && update::is_installed() => {
             // Not under a claim run that an earlier tray left going.
             let _lock = lock_webview(&data_dir);
-            update::run(context, open_log())
+            update::run(context, &data_dir, open_log())
         }
         Some("log") if args.len() == 1 => match fs::read(&log_path) {
             // A line torn in the middle of a character costs that line only.

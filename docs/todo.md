@@ -77,19 +77,16 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Try linking with an Epic account that is not linked at Amazon** (**owner** wants it easy). FGCD now says that it is needed
   and leads there, and the popup closes itself ([plan.md](plan.md#linking-the-epic-account-at-amazon-dec-23-2026)); none of it
   has met the real pages. `link_needed` in the log shows that FGCD saw it.
-- [ ] **See an installed FGCD update itself from GitHub.** It works with test copies (plan.md); it needs a public repository and
-  two releases.
+- [ ] **See an installed FGCD update itself from GitHub,** on each system. It works with test copies (plan.md); it needs two releases.
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` ([claiming.md](claiming.md)), at the latest when a store
   stops claiming or the nightly check on GitHub fails. It has not taken an update that changes store code yet; that one also
   needs a dry run.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
   `spike/*` branches are merged and can go.
-- [ ] **Make the release key** (**owner**) and sign the installers with it once
-  ([releasing.md](releasing.md#the-keys-set-up-once-by-the-owner)).
 - [ ] **A first release.** With the installers for Windows and Linux ([releasing.md](releasing.md)) or macOS only? (**owner**) Windows
-  will warn about its installer, and FGCD does not update itself on either. But SignPath, the free way to a certificate for
-  Windows, takes only programs that have a release for it.
+  will warn about its installer. But SignPath, the free way to a certificate for Windows, takes only programs that have a release
+  for it.
 - [ ] **Apply at SignPath** (**owner**) after that release ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
 
 ## 5. Later
