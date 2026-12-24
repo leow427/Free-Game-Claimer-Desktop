@@ -2,7 +2,7 @@
 
 Three testers, one per system, used FGCD as three new users and as somebody in their first week would: the first start, the first
 sign-in, closing the window and finding it again, the next morning, and everything that goes wrong. They looked for what is dumb or
-annoying. The build was `main` at 87d274c. What was fixed is on the branch `fix/user-flow`.
+annoying. The build was `main` at 5269f5e. What was fixed is in `main` since Dec 24.
 
 ## How far to trust it
 
