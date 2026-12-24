@@ -1,11 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
+    "copyright": "Free Game Claimer Desktop, GPL-3.0",
     "targets": [
       "nsis"
     ],
     "windows": {
       "nsis": {
+        "installerIcon": "icons/icon.ico",
         "installerHooks": "scripts/windows-installer.nsh"
       }
     }

@@ -69,12 +69,14 @@ gh run download <run id>           # installer-Windows and installer-Linux, kept
 
 - **Windows:** a `-setup.exe` made with NSIS. It installs for this user only, without an administrator, into
   `%LOCALAPPDATA%\Free Game Claimer Desktop`, and fetches WebView2 if it is missing, which it is not on Windows 11. Removing FGCD in
-  Windows' settings also removes Start at login (`scripts/windows-installer.nsh`), and asks whether to delete the settings and
-  sign-ins.
+  Windows' settings also removes Start at login (`scripts/windows-installer.nsh`). The settings and sign-ins stay unless the user ticks
+  "Delete the application data".
 - **Linux:** a `.deb` for Ubuntu 22.04 and newer and Debian 12 and newer. It is built on Ubuntu 22.04, since a program built on a newer
   system does not start on an older one.
 - **Neither is signed.** Windows shows "Windows protected your PC" for a program it does not know, and the user has to choose More
   info > Run anyway. A certificate for Windows costs money every year, which is the owner's decision.
 - **Neither updates itself.** `fgcd update` is for the macOS app only. A newer installer goes over the old one.
+  On Windows it first offers to remove the old version, which is chosen beforehand, and shows the same tick for the data. Settings,
+  sign-ins and Start at login stay, unless the user ticks it.
 - **Trying one without touching a real FGCD:** never let the installer start the app at its end, since only a start with
   `FGCD_DATA_DIR` set has settings and sign-ins of its own there ([claiming.md](claiming.md)).
