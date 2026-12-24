@@ -81,7 +81,7 @@ fn main() {
         Some(command @ ("signin" | "open")) if args.len() == 2 => match UPSTREAM.stores.iter().find(|store| store.id == args[1]) {
             Some(store) => {
                 let _lock = lock_webview(&data_dir);
-                signin::run(context, store, command == "signin", open_log(), open_storage())
+                signin::run(context, store, command == "signin", &data_dir, open_log(), open_storage())
             }
             None => usage(&format!("unknown store: {}", args[1])),
         },

@@ -14,7 +14,12 @@ pub const GIFT_BOX: &str = if cfg!(target_os = "macos") {
 };
 
 /// What opens the icon's menu. On Windows a left click opens the window, as with other programs there.
-pub const MENU_CLICK: &str = if cfg!(target_os = "windows") { "Right-click" } else { "Click" };
+const MENU_CLICK: &str = if cfg!(target_os = "windows") { "right-click" } else { "click" };
+
+/// `what` the user is to do in the menu, first: Windows and Ubuntu cut a notification after some words.
+pub fn in_menu(what: &str) -> String {
+    format!("{what} in FGCD's menu: {MENU_CLICK} {GIFT_BOX}.")
+}
 
 /// Where a click on a notification goes. On macOS it opens FGCD by itself.
 #[cfg(not(target_os = "macos"))]

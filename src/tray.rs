@@ -19,10 +19,10 @@ use tauri::{AppHandle, RunEvent};
 use crate::attempts::{Event, Log, now_ms};
 use crate::claim::link;
 use crate::flow::{self, Pending, Told};
-use crate::notify::{GIFT_BOX, MENU_CLICK, Notice};
+use crate::notify::{GIFT_BOX, Notice, in_menu};
 use crate::schedule::{self, ALARMS_KEY};
-use crate::storage::{INSTALLED_KEY, Storage, is_damaged, set_aside, write_private};
-use crate::window::{State, Word};
+use crate::storage::{INSTALLED_KEY, LAST_RUN_KEY, Storage, is_damaged, set_aside, write_private};
+use crate::window::{State, Word, finished_text};
 use crate::{EXIT_BUSY, autostart, notify, sessions, update};
 use menu::{Own, View};
 
@@ -44,6 +44,8 @@ const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is
     download it from github.com/leow427/Free-Game-Claimer-Desktop/releases.";
 /// Left by a second start for the running FGCD.
 const OPEN_REQUEST: &str = "open.request";
+/// Left for the open sign-in window, to come to the front.
+pub const SIGN_IN_REQUEST: &str = "signin.request";
 /// Between two looks for it: soon enough for a double-click to feel answered.
 #[cfg(not(target_os = "macos"))]
 const REQUEST_TICK: Duration = Duration::from_millis(500);
@@ -69,9 +71,9 @@ pub fn ask_to_open(data_dir: &Path) {
     }
 }
 
-/// Whether there was a request; it counts once.
-fn take_open_request(data_dir: &Path) -> bool {
-    std::fs::remove_file(data_dir.join(OPEN_REQUEST)).is_ok()
+/// Whether there was the request of that name; it counts once.
+pub fn take_request(data_dir: &Path, name: &str) -> bool {
+    std::fs::remove_file(data_dir.join(name)).is_ok()
 }
 
 /// `is_quiet`: started at login or after an update, so no window opens.
@@ -85,7 +87,7 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
         let _ = clicks.send("open".to_string());
     }
     // One from before this start is answered by it.
-    take_open_request(&data_dir);
+    take_request(&data_dir, OPEN_REQUEST);
     #[cfg(not(target_os = "macos"))]
     {
         notify::open_on_click(clicks.clone());
@@ -93,7 +95,7 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(REQUEST_TICK);
-                if take_open_request(&data_dir) && clicks.send("open".into()).is_err() {
+                if take_request(&data_dir, OPEN_REQUEST) && clicks.send("open".into()).is_err() {
                     return;
                 }
             }
@@ -289,6 +291,7 @@ impl Tray {
         {
             let code = status.ok().and_then(|status| status.code());
             let is_clicked = child.is_clicked;
+            let is_done = is_clicked && is_claim_run(child.what) && code == Some(0);
             if child.what == UPDATING {
                 self.settings.looked_for_update = self.settings.looked_for_update.map(|at| update::counts_from(code, at));
                 self.save_settings();
@@ -300,6 +303,12 @@ impl Tray {
                 notify::show(TITLE, &body);
             }
             self.child = None;
+            if is_done {
+                match &mut self.window {
+                    Some(window) => window.tell(&Word::Finished),
+                    None => self.tell_last_run(),
+                }
+            }
             // Now they know what FGCD is.
             #[cfg(target_os = "macos")]
             if is_clicked {
@@ -451,6 +460,8 @@ impl Tray {
         match id {
             "open" => self.open_window(),
             "claim" => self.start(&["claim"], CLAIMING, true),
+            // The main window's answer to `Word::Finished` while something covers it.
+            "unseen" => self.tell_last_run(),
             // The main window's buttons and switches.
             "retry-epic" => self.start(&["claim", "--epic"], CLAIMING, true),
             // Upstream then decides whether a check is due.
@@ -471,8 +482,9 @@ impl Tray {
                 self.app.config().identifier
             )),
             "start-anew" => {
-                if let Err(error) = set_aside(&self.data_dir.join("storage.json")) {
-                    notify::show(TITLE, &format!("The settings file could not be put aside: {error}."));
+                match set_aside(&self.data_dir.join("storage.json")) {
+                    Ok(()) => self.open_window(),
+                    Err(error) => notify::show(TITLE, &format!("The settings file could not be put aside: {error}.")),
                 }
             }
             "login" => {
@@ -514,7 +526,13 @@ impl Tray {
         let args = ["signin", store];
         match &self.child {
             None => self.start(&args, SIGN_IN, true),
-            Some(child) if child.args == args => self.answer("That sign-in window is already open."),
+            Some(child) if child.args == args => {
+                self.answer("That sign-in window is already open.");
+                // It comes over the main window, which has just come to the front with that.
+                if let Err(error) = write_private(&self.data_dir.join(SIGN_IN_REQUEST), "") {
+                    eprintln!("fgcd: cannot ask the sign-in window to come to the front: {error}");
+                }
+            }
             Some(child) => {
                 let ending = if [SIGN_IN, STORE].contains(&child.what) { "the open one is closed" } else { "the current run is over" };
                 self.answer(&format!("The sign-in window will open when {ending}."));
@@ -534,6 +552,13 @@ impl Tray {
         }
     }
 
+    fn tell_last_run(&self) {
+        let storage = Storage::open(self.data_dir.join("storage.json")).ok();
+        if let Some(text) = storage.and_then(|storage| finished_text(storage.get(LAST_RUN_KEY))) {
+            notify::show(TITLE, &text);
+        }
+    }
+
     /// `is_first`: upstream claims nothing in its first run.
     fn start_scheduled(&mut self, is_first: bool) {
         self.last_scheduled = Some(now_ms());
@@ -545,6 +570,13 @@ impl Tray {
         self.update_window();
         if let Some(window) = &mut self.window {
             return window.tell(&Word::Show);
+        }
+        // The window would end at once.
+        let settings = self.data_dir.join("storage.json");
+        if Storage::open(settings.clone()).is_err() {
+            let notice = unreadable_notice(is_damaged(&settings));
+            self.is_unreadable_told |= notify::try_show(&notice.title, &notice.body);
+            return;
         }
         let spawned = std::env::current_exe()
             .and_then(|exe| Command::new(exe).arg("window").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn());
@@ -661,7 +693,7 @@ fn is_app_gone(error: &std::io::Error) -> bool {
 
 fn unreadable_notice(is_damaged: bool) -> Notice {
     let body = if is_damaged {
-        format!("{MENU_CLICK} {GIFT_BOX} and choose \"Start over with empty settings\". Its settings file is damaged.")
+        format!("{} Its settings file is damaged.", in_menu("Choose \"Start over with empty settings\""))
     } else {
         "It can't read its file storage.json. If a newer FGCD was installed before, install that one again.".into()
     };
@@ -670,7 +702,7 @@ fn unreadable_notice(is_damaged: bool) -> Notice {
 
 fn link_notice() -> Notice {
     const CHOICE: &str = "Link your Epic account at Amazon";
-    let body = format!("{MENU_CLICK} {GIFT_BOX} and choose \"{CHOICE}\". Until then Prime Gaming's Epic games can't be claimed.");
+    let body = format!("{} Until then Prime Gaming's Epic games can't be claimed.", in_menu(&format!("Choose \"{CHOICE}\"")));
     Notice::new(CHOICE, body)
 }
 
@@ -685,7 +717,7 @@ fn failure_notice(what: &str, code: Option<i32>) -> Option<String> {
         Some(0) => return None,
         Some(EXIT_BUSY) => "A claim run or a store window is already open.".into(),
         // It leaves its reason in storage when it can.
-        Some(1) if what == CLAIMING => format!("The claim run did not finish. {MENU_CLICK} {GIFT_BOX} and see \"Last run\"."),
+        Some(1) if what == CLAIMING => format!("The claim run did not finish. {}", in_menu("See \"Last run\"")),
         _ if what == CLAIMING => "The claim run stopped unexpectedly.".into(),
         _ => "The store window closed because of an error.".into(),
     })
@@ -728,12 +760,12 @@ mod tests {
     fn a_second_start_opens_the_window_once() {
         let data_dir = std::env::temp_dir().join(format!("fgcd-open-test-{}", std::process::id()));
         std::fs::create_dir_all(&data_dir).unwrap();
-        assert!(!take_open_request(&data_dir));
+        assert!(!take_request(&data_dir, OPEN_REQUEST));
         std::fs::write(data_dir.join(OPEN_REQUEST), "").unwrap();
-        assert!(take_open_request(&data_dir));
-        assert!(!take_open_request(&data_dir), "only once");
+        assert!(take_request(&data_dir, OPEN_REQUEST));
+        assert!(!take_request(&data_dir, OPEN_REQUEST), "only once");
         ask_to_open(&data_dir);
-        assert_eq!(take_open_request(&data_dir), cfg!(not(target_os = "macos")));
+        assert_eq!(take_request(&data_dir, OPEN_REQUEST), cfg!(not(target_os = "macos")));
         std::fs::remove_dir_all(&data_dir).unwrap();
     }
 

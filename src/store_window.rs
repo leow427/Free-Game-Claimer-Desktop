@@ -192,6 +192,13 @@ pub fn raise(window: &WebviewWindow) {
     let _ = window.set_focus();
 }
 
+/// The same, but only to get there: the user may cover it, and a sign-in's popup has to come over it.
+pub fn show(window: &WebviewWindow) {
+    raise(window);
+    let _ = window.set_always_on_top(false);
+    let _ = window.set_visible_on_all_workspaces(false);
+}
+
 pub const SCHEME: &str = "fgcd";
 
 fn is_own_page(url: &Url) -> bool {

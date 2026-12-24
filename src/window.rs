@@ -32,6 +32,8 @@ pub enum Word {
     State(State),
     /// What became of a click in the window, for the user.
     Say(String),
+    /// A run the user started is over. The window has shown how it ended, but may be covered.
+    Finished,
 }
 
 /// What the tray's one claim run or sign-in window is doing.
@@ -141,17 +143,10 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
         if let RunEvent::Ready = event
             && let Some(window) = app.get_webview_window(WINDOW)
         {
-            show(&window);
+            store_window::show(&window);
         }
     });
     std::process::exit(code)
-}
-
-fn show(window: &WebviewWindow) {
-    store_window::raise(window);
-    // Only to get there: the user may cover it.
-    let _ = window.set_always_on_top(false);
-    let _ = window.set_visible_on_all_workspaces(false);
 }
 
 fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
@@ -159,13 +154,19 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             let event = match serde_json::from_str(&line) {
                 Ok(Word::Show) => {
-                    show(&window);
+                    store_window::show(&window);
+                    continue;
+                }
+                Ok(Word::Finished) => {
+                    if !window.is_focused().unwrap_or(false) {
+                        let _ = tell_tray("unseen");
+                    }
                     continue;
                 }
                 Ok(Word::State(state)) => WindowEvent::Tray(state),
                 Ok(Word::Say(text)) => {
                     // The click may have been in the tray's menu, with this window behind another.
-                    show(&window);
+                    store_window::show(&window);
                     WindowEvent::Say(text)
                 }
                 Err(_) => continue,
@@ -309,8 +310,8 @@ impl MainWindow {
         // Those from before the page could take them wait in `storage`.
         if self.is_loaded {
             let changes = self.storage.refresh().unwrap_or_default();
-            if let Some(summary) = changes.iter().find(|change| change.key == LAST_RUN_KEY).and_then(|run| run.new["summary"].as_str()) {
-                self.say(&format!("Check finished: {summary}."));
+            if let Some(text) = changes.iter().find(|change| change.key == LAST_RUN_KEY).and_then(|run| finished_text(&run.new)) {
+                self.say(&text);
             }
             let shown = changes.into_iter().filter(|change| change.key.starts_with("local:") && change.key != IS_CLAIMING_KEY);
             let mut shown: Map<String, Value> = shown.map(|change| (change.key, change.new)).collect();
@@ -418,6 +419,11 @@ fn activation_token(window: &WebviewWindow) -> Option<String> {
     };
     window.run_on_main_thread(ask).ok()?;
     receiver.recv_timeout(Duration::from_secs(1)).ok()?
+}
+
+/// What the user hears of `run`, the last one.
+pub fn finished_text(run: &Value) -> Option<String> {
+    run["summary"].as_str().map(|summary| format!("Check finished: {summary}."))
 }
 
 fn busy_text(is_claiming: bool) -> &'static str {
@@ -567,11 +573,18 @@ mod tests {
 
     #[test]
     fn the_trays_words_arrive_as_one_line_each() {
-        for word in [Word::Show, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()) }), Word::Say("a\nb".into())] {
+        for word in [Word::Show, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()) }), Word::Say("a\nb".into()), Word::Finished] {
             let line = serde_json::to_string(&word).unwrap();
             assert!(!line.contains('\n'));
             assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);
         }
+    }
+
+    #[test]
+    fn the_user_hears_how_a_run_ended() {
+        let run = json!({ "at": 1, "summary": "claimed Some Game" });
+        assert_eq!(finished_text(&run).unwrap(), "Check finished: claimed Some Game.");
+        assert_eq!(finished_text(&Value::Null), None);
     }
 
     #[test]

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::notify::{GIFT_BOX, MENU_CLICK, Notice};
+use crate::notify::{Notice, in_menu};
 use crate::storage::write_private;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
@@ -195,11 +195,11 @@ pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u6
     let mut notices = Vec::new();
     if !urgent.is_empty() {
         let (title, choice) = if let [title] = urgent[..] {
-            (format!("{title} needs you"), format!("choose \"Claim {title}\""))
+            (format!("{title} needs you"), format!("Choose \"Claim {title}\""))
         } else {
-            (format!("{} games need you", urgent.len()), format!("claim them there: {}", urgent.join(", ")))
+            (format!("{} games need you", urgent.len()), format!("Claim {}", urgent.join(", ")))
         };
-        notices.push(Notice::new(title, format!("{MENU_CLICK} {GIFT_BOX} and {choice}. The store wants to see that you're human.")));
+        notices.push(Notice::new(title, format!("{} The store wants to see that you're human.", in_menu(&choice))));
     }
     if !untold.is_empty() {
         let titles: Vec<&str> = untold.iter().map(|(_, (title, _))| title.as_str()).collect();
@@ -228,7 +228,7 @@ pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: 
     }
     let due: Vec<&str> = signed_out.iter().copied().filter(|store| told.signed_out.insert(store.to_string())).collect();
     (!due.is_empty()).then(|| {
-        let body = format!("{MENU_CLICK} {GIFT_BOX} and choose Sign in. FGCD can't claim there until you do.");
+        let body = format!("{} FGCD can't claim there until you do.", in_menu("Choose Sign in"));
         Notice::new(format!("Sign in to {}", due.join(", ")), body)
     })
 }
@@ -241,7 +241,7 @@ pub fn code_notice(codes: &[&str], told: &mut Told, is_user_present: bool) -> Op
     }
     let due: Vec<&str> = codes.iter().copied().filter(|title| told.codes.insert(title.to_string())).collect();
     (!due.is_empty()).then(|| {
-        let body = format!("{MENU_CLICK} {GIFT_BOX} and choose \"Codes to redeem yourself\". FGCD can't do it for you.");
+        let body = format!("{} FGCD can't do it for you.", in_menu("Choose \"Codes to redeem yourself\""));
         Notice::new(format!("Redeem your code for {}", due.join(", ")), body)
     })
 }
@@ -275,7 +275,9 @@ mod tests {
         let mut notice = |stores: &[&str], is_user_present| signed_out_notice(stores, &mut told, is_user_present);
         assert_eq!(notice(&[], true), None);
         assert_eq!(notice(&["Epic Games"], false), None, "nobody there");
-        assert_eq!(notice(&["Epic Games"], true).unwrap().title, "Sign in to Epic Games");
+        let first = notice(&["Epic Games"], true).unwrap();
+        assert_eq!(first.title, "Sign in to Epic Games");
+        assert!(first.body.starts_with("Choose Sign in in FGCD's menu: "), "the rest may be cut");
         assert_eq!(notice(&["Epic Games"], true), None, "just told");
         let news = notice(&["Epic Games", "Steam"], true).unwrap().title;
         assert!(news.contains("Steam") && !news.contains("Epic Games"), "{news}");
@@ -454,7 +456,7 @@ mod tests {
         assert_eq!(one.title, "Some Game needs you");
         assert_eq!(
             one.body,
-            format!("{MENU_CLICK} {GIFT_BOX} and choose \"Claim Some Game\". The store wants to see that you're human.")
+            format!("{} The store wants to see that you're human.", in_menu("Choose \"Claim Some Game\""))
         );
         for _ in 0..3 {
             pending.needs_user("p/another", "Another", None, true, NOW);
@@ -463,7 +465,7 @@ mod tests {
         assert_eq!(two.title, "2 games need you");
         assert_eq!(
             two.body,
-            format!("{MENU_CLICK} {GIFT_BOX} and claim them there: Another, Some Game. The store wants to see that you're human.")
+            format!("{} The store wants to see that you're human.", in_menu("Claim Another, Some Game"))
         );
     }
 
