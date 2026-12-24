@@ -366,6 +366,10 @@ The download links come from GitHub's list of releases, pre-releases too, by the
 A release needs no change to the page as long as `scripts/release-files.sh` keeps them. Without
 such a file, or an answer from GitHub, a link leads to the releases page. Tried with made-up answers, not with a real release.
 
+It is at [fgcd.leowalsh.dev](https://fgcd.leowalsh.dev), on the owner's Cloudflare account. `cf deploy ./site` puts the folder there, by
+hand after a change; `cloudflare.config.ts` names the address and `site/_headers` has the security headers. The page may connect
+to GitHub's API only, so a new outside address has to go in there first.
+
 ## The reviews before the first release (Dec 23 2026)
 
 Three reviews of all the code (safety, performance, a first-time user) and one click-through of the real window by somebody who

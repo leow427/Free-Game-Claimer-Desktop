@@ -2,6 +2,7 @@
 /gen
 /node_modules
 /dist
+/.cloudflare
 .DS_Store
 .claude/*
 !.claude/settings.json
