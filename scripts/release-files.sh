@@ -31,7 +31,7 @@ setup=$files/FGCD_${version}_x64-setup.exe
 deb=$files/FGCD_${version}_amd64.deb
 
 # Installed copies on Windows and Linux take the installers themselves as their update. First, as it also tries the password,
-# which only the two commands that sign get to see. --no: without node_modules npx would fetch some other "tauri".
+# which no command gets that runs code of a dependency's, such as its build script. --no: npx fetches nothing by itself.
 read -rsp "Password of the update key: " password
 echo
 for installer in "$setup" "$deb"; do
@@ -41,8 +41,9 @@ done
 
 bash scripts/check.sh
 
+npx --no tauri build --no-bundle --target universal-apple-darwin
 APPLE_SIGNING_IDENTITY="Developer ID Application" TAURI_SIGNING_PRIVATE_KEY=$key \
-    TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$password npx --no tauri build \
+    TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$password npx --no tauri bundle \
     --target universal-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
 built=target/universal-apple-darwin/release/bundle

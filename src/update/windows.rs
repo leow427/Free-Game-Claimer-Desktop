@@ -25,7 +25,6 @@ pub fn install(update: &Update, file: &[u8], data_dir: &Path) -> Result<(), &'st
         "the new version could not be put in place"
     };
     let exe = std::env::current_exe().map_err(failed)?;
-    // Not in the folder for temporary files: a program takes libraries that lie beside it, and anything can lie there.
     let setup = data_dir.join("update-setup.exe");
     fs::write(&setup, file).map_err(failed)?;
     let installed = replace(&exe, || {
