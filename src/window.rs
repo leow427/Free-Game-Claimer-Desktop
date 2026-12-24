@@ -106,8 +106,9 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
                 .title(TITLE)
                 .inner_size(360.0, 680.0)
                 .min_inner_size(360.0, 320.0)
-                // A small or enlarged screen may be lower than that.
+                // A small or enlarged screen may be lower than that. Windows would then still place it too far down.
                 .prevent_overflow()
+                .center()
                 .theme(Some(Theme::Dark))
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
