@@ -67,21 +67,21 @@ Claim now and scheduled runs include it from then on.
 
 - [ ] **Two checks for `scripts/release-files.sh`,** if the **owner** agrees: that it builds what is on GitHub's `main`, and that the
   version was not released before.
-- [ ] **Make the files of a release once** with `scripts/release-files.sh`, which also notarizes them, and open the app from the .dmg
-  on an Intel Mac too, if there is one.
+- [ ] **Open the app from 0.1.0's .dmg,** on an Intel Mac too, if there is one. So far only `fgcd version` ran from it.
+- [ ] **Try 0.1.0's installers on a real Windows PC and Ubuntu.** They were installed and started on GitHub's machines only
+  ([plan.md](plan.md#010-is-out-dec-24-2026)).
 - [ ] **Try linking with an Epic account that is not linked at Amazon** (**owner** wants it easy). FGCD now says that it is needed
   and leads there, and the popup closes itself ([plan.md](plan.md#linking-the-epic-account-at-amazon-dec-23-2026)); none of it
   has met the real pages. `link_needed` in the log shows that FGCD saw it.
-- [ ] **See an installed FGCD update itself from GitHub,** on each system. It works with test copies (plan.md); it needs two releases.
+- [ ] **See an installed FGCD update itself from GitHub,** on each system. It works with test copies (plan.md); the release after
+  0.1.0 will show it.
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` ([claiming.md](claiming.md)), at the latest when a store
   stops claiming or the nightly check on GitHub fails. It has not taken an update that changes store code yet; that one also
   needs a dry run.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
   `spike/*` branches are merged and can go.
-- [ ] **A first release,** 0.1.0, for all three systems ([releasing.md](releasing.md#making-a-release)). The claims on Windows and Linux
-  and the updates there that it waited for came on Dec 24 2026, and the **owner** said go that day.
-- [ ] **Apply at SignPath** (**owner**) after that release ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
+- [ ] **Apply at SignPath** (**owner**), now that 0.1.0 is out ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
 
 ## 5. Later
 

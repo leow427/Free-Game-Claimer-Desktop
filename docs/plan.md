@@ -356,6 +356,18 @@ it was signed for, and when FGCD may not write to the folder it is in. Without a
 breaks off, FGCD tries again an hour later. A download that stood still was given up after 10 minutes. How it works and how a release is made: [releasing.md](releasing.md). Not tried: an update from GitHub, and one
 of a notarized app.
 
+## 0.1.0 is out (Dec 24 2026)
+
+- [The release](https://github.com/leow427/Free-Game-Claimer-Desktop/releases/tag/v0.1.0) is commit 3409714. Windows and Ubuntu came
+  first, since the owner did not have the update key's password at hand; the Mac app, the signed update files and `latest.json`
+  followed on Dec 25 2026. So the installers can go out before the rest: without `latest.json` an installed FGCD finds no answer and
+  asks again an hour later.
+- **Checked before:** both installers were installed and started on GitHub's Windows Server 2025 and Ubuntu 24.04, where the tray
+  and its window kept running. The Mac app is notarized, runs on Apple silicon and Intel by its architectures, and answered
+  `fgcd version` from the .dmg. All four update signatures fit the key in `tauri.conf.json`.
+- **Checked after:** the public files are the same bytes, and the website's buttons lead to them.
+- **Not tried:** the .dmg's app in use, the installers on a real computer, an Intel Mac, and an update from GitHub.
+
 ## The website (Dec 24 2026)
 
 `site/` is one page for people who only want to install FGCD: plain HTML, CSS and a small script, with no build step. Any
@@ -364,7 +376,7 @@ nobody but the host and GitHub.
 
 The download links come from GitHub's list of releases, pre-releases too, by the endings `.dmg`, `-setup.exe` and `_amd64.deb`.
 A release needs no change to the page as long as `scripts/release-files.sh` keeps them. Without
-such a file, or an answer from GitHub, a link leads to the releases page. Tried with made-up answers, not with a real release.
+such a file, or an answer from GitHub, a link leads to the releases page.
 
 It is at [fgcd.leowalsh.dev](https://fgcd.leowalsh.dev), on the owner's Cloudflare account. `cf deploy ./site` puts the folder there, by
 hand after a change; `cloudflare.config.ts` names the address and `site/_headers` has the security headers. The page may connect
