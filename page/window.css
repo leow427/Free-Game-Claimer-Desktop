@@ -77,6 +77,8 @@
 /* From page/window.ts. */
 .group .last-check::after {
   display: block;
+  /* Also while there is none, or all below moves. */
+  min-height: 1lh;
   content: var(--fgcd-next-check, "");
 }
 

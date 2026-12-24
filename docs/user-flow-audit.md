@@ -22,7 +22,7 @@ Worst first. M is macOS, W Windows, L Linux: where it was found.
 
 1. **Starting FGCD again showed nothing** (W, L). With the window closed that is the usual way back. The running FGCD now opens its window.
 2. **A damaged settings file left a menu with only Quit** (M, W, L), and the advice to open FGCD again could not help. The menu now has "Start
-   over with empty settings", which keeps the old file as `storage.damaged.json`.
+   over with empty settings", which keeps the old file as `storage.damaged.json`. Opening FGCD says so each time, and starting over opens the window.
 
 ### It misled the user
 
@@ -41,8 +41,8 @@ Worst first. M is macOS, W Windows, L Linux: where it was found.
 10. **The sign-in steps did not fit the stores** (W). Steam wants the account name, GOG and IndieGala have no "Remember me", and GOG and
    Amazon open on a page where Sign in has to be found first. Each store now has its own words.
 11. **A sign-in window did not show whose page asks for the password** (W). Its title now starts with the site's address.
-12. **Notifications came from "Windows PowerShell"** (W), and a click on one did nothing. A click now opens the window, on Linux too. FGCD's own name
-    needs an entry in the Start menu, so only an installed copy has it.
+12. **Notifications came from "Windows PowerShell"** (W). They now carry FGCD's name and icon once it is installed: Windows takes both from the entry
+    in the Start menu.
 
 ### It annoyed the user
 
@@ -56,11 +56,15 @@ Worst first. M is macOS, W Windows, L Linux: where it was found.
 20. **Ubuntu cut notifications before the part that helps** (L): it shows one line. The title now says what it is about ("Sign in to Epic
     Games") and the text starts with what to do.
 21. **Links opened behind the browser** (L), so a click seemed to do nothing. The browser now comes to the front.
-22. Small things: "just now" for a whole hour, a layout that jumped when claiming was paused, a "Claim unfinished" dialog that said both "next run"
+22. **"Claim now" from the menu ended without a word** (W) when the window was closed or covered. How it ended now comes as a notification.
+23. **A second "Sign in" said the window is open, and left it where it was** (W), maybe behind the browser. It now comes to the front.
+24. Small things: "just now" for a whole hour, a layout that jumped when claiming was paused, a "Claim unfinished" dialog that said both "next run"
     and "tomorrow", times that did not follow the system's 24 hours, and "signed out: Fortune Seller", as if the game were.
 
 ## Not fixed
 
+- **On Windows a click on a notification in the notification centre does nothing.** Windows tells a running program only of a click on the pop-up.
+  For the centre FGCD would have to register itself with Windows as the one to start (`ToastActivatorCLSID`).
 - **Start at login is off, and only in the menu.** Whether it should be on is an open question for the owner in [todo.md](todo.md). Until then the
   welcome steps ask for it.
 - **The extension's part:** a waiting captcha does not name its game in the window (the menu and the notification do), only a store with
