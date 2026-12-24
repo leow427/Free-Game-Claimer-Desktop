@@ -1,0 +1,54 @@
+# The installers for Windows and Linux, which only their own systems can build. It publishes nothing: the files are the run's
+# artifacts. docs/releasing.md has how to get and try them.
+name: Installers
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/installers.yml
+      - scripts/windows-installer.nsh
+      - "tauri*.conf.json"
+
+permissions:
+  contents: read
+
+# One push can start it twice.
+concurrency:
+  group: installers-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            installer: target/release/bundle/nsis/*-setup.exe
+          # The oldest with WebKitGTK 4.1: a program built on a newer one does not start there.
+          - os: ubuntu-22.04
+            installer: target/release/bundle/deb/*.deb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install WebKitGTK and the tray library
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev
+      - run: npm ci
+      - run: npx tauri build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-${{ runner.os }}
+          path: ${{ matrix.installer }}
+          retention-days: 7
+          if-no-files-found: error
