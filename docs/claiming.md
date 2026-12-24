@@ -27,8 +27,8 @@ cargo build
 Sign in once to each store you want, from the tray (Sign in → store) or `fgcd signin <store>`
 (`epic`, `steam`, `gog`, `indiegala`, `prime`). Opening a store's sign-in turns that store on in
 upstream's settings. Tick "Remember me", since a store may otherwise forget you within hours. Once the store shows your
-account, wait a few seconds and close the window; the claim runs use the same session. "Sign in with Google" does not work
-yet.
+account, wait a few seconds and close the window; the claim runs use the same session. "Sign in with Google"
+opens as well ([plan.md](plan.md#the-first-webview-test-dec-20-2026)).
 
 To look at something in a store with that session, such as which accounts are linked, use Open store in the tray or
 `fgcd open <store>`. Unlike a sign-in it changes no settings. For Prime Gaming it opens on the offer to link the Epic account at,

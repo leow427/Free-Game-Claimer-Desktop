@@ -91,9 +91,9 @@ Claim now and scheduled runs include it from then on.
   ([user-flow-audit.md](user-flow-audit.md)); plan.md lists what is known to differ.
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in FGCD's window and the form the other time. If
   it cannot be passed there, Epic does not work on Linux.
-- [ ] **Look at the macOS side of the audit's fixes:** notifications, the menu and the sign-in windows were not seen there.
-- [ ] **Sign in with Google** opens a small window that stays grey on Epic. The README and the first start say to use email and
-  password. Many people sign in with Google, so make it work if it can.
+- [ ] **Look at the macOS side of the audit's fixes:** notifications and the menu were not seen there.
+- [ ] **Sign in with Google, to the end** (**owner**, by hand), at least on Epic. Its page opens on all three systems. Once it is sure to
+  work, the sign-in windows' titles can stop asking for email and password.
 - [ ] Languages other than English.
 - [ ] The smaller limits marked `shortcut:` in the code.
 
@@ -117,8 +117,7 @@ Claim now and scheduled runs include it from then on.
 7. **Does a check missed while the Mac slept run soon after it wakes?** Built so, a minute after it woke and once there is a
    network. Not seen with a real sleep.
 8. **What makes macOS 27 mark an app as "Running in Background"?**
-9. **Why does Google's sign-in window stay grey?** Google may refuse embedded webviews on purpose. Do Apple, passkeys and the
-   other sign-ins work?
+9. **Do Apple, passkeys and the other sign-ins work?** Google's page stays grey no longer (Dec 24 2026).
 
 Answered:
 

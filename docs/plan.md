@@ -103,8 +103,8 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
 
 ## Open at the start
 
-1. **Can the webview claim at all?** Yes, on Epic and Steam. "Sign in with Google" does not work yet, and passkeys are not
-   tried.
+1. **Can the webview claim at all?** Yes, on Epic and Steam. "Sign in with Google" opens since Dec 23 2026 (see below); passkeys
+   are not tried.
 2. **Does the captcha plan below work?** Still open. Quiet retries could themselves raise the captcha rate.
    The attempt log decides whether the plan stays.
 
@@ -175,7 +175,8 @@ app only watched.
 - **Sign-in works with email, password and a two-step code.** No captcha showed.
 - **"Sign in with Google" did nothing.** It opens a popup, which the webview dropped. The test app
   now allows popups; tried again on Dec 22 2026, the popup opened and stayed grey. Google's policy is to refuse sign-in
-  from embedded webviews. If that is why, an account that only uses Google needs an Epic password set.
+  from embedded webviews. **On Dec 24 2026 Google's sign-in page opened properly** on Epic, on macOS, Windows and Ubuntu, since
+  FGCD opens popups in windows of its own (Dec 23). The testers stopped at its email field; the owner remembers signing in with it.
 - **The session lasts** through closing and reopening the window, and through killing the app and
   starting it again. A reboot is not tested yet.
 - **A claim went through: 1 attempt, 0 captchas, 1 claimed** (Graveyard Keeper). Epic offered the
@@ -332,7 +333,7 @@ app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 
 - **In it:** macOS only, signed and notarized, for Apple silicon and Intel; updates that arrive by themselves; notifications of
   FGCD's own; help with linking the Epic account at Amazon; a store page that crashes costs no game; texts for strangers.
-- **Later:** Windows and Linux, Prime Gaming's codes, "Sign in with Google" (the texts say to use email and password), linking
+- **Later:** Windows and Linux, Prime Gaming's codes, linking
   accounts without the user, macOS 27's "Running in Background" mark, other languages. GOG is in it as "not tested yet" unless
   it gives a game away before.
 - **Claim now with several Epic games stays as it is.** In the one real run of several all games were claimed, though most
@@ -377,7 +378,7 @@ FGCD needs next to nothing. What they led to:
 - **At its start the tray forgets sign-ins recorded by another build** (`src/sessions.rs`). The installed app had taken over "signed
   in" for every store from the development build, whose real sign-ins it cannot see. A store that is signed in shows "Sign in" until
   its page or a claim run says so again.
-- **A popup that stays empty says so in its title** and points to email and password. That is what "Sign in with Google" does.
+- **A popup that stays empty says so in its title** and points to email and password. "Sign in with Google" did that then.
 - **macOS asks about notifications later,** once the first thing the user started has ended or the window is closed.
 - **IndieGala is left alone while it is off.** Upstream asked it in every run.
 - **A store window ends itself** five minutes after its hour, even when its page hangs.

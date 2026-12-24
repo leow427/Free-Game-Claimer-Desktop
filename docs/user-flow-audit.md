@@ -8,8 +8,8 @@ annoying. The build was `main` at 87d274c. What was fixed is on the branch `fix/
 
 - **Nobody signed in to a store.** What a signed-in user sees was made by writing its values into a test copy's storage. No claim, no
   captcha and no code was real.
-- **macOS: no window, menu or notification was seen.** The access that a tester needs to the screen was not given in time. The findings come from
-  the log and the files of a real test copy, from the window's page in Chromium, and from the code.
+- **macOS: no menu and no notification was seen.** The findings come from the log and the files of a real test copy, from the window's page
+  in Chromium, and from the code. The fixed version's window, Epic's sign-in window and Google's popup were looked at once.
 - **Windows 11 and Ubuntu 24.04 (in a virtual machine) were used by hand,** with real windows, menus and notifications. Windows had
   Do Not Disturb on, so notifications were seen in the notification centre only.
 - Every finding was checked in the code before it was fixed.
@@ -79,6 +79,8 @@ Worst first. M is macOS, W Windows, L Linux: where it was found.
     after a first check.
 31. **Switching "Claim automatically" off and on during a check started a second one** (W) right after it.
 32. **"Could not reach" named stores that the user had switched off** (W).
+33. **The first start said that Google does not work here.** That was true until Dec 23. Google's page opens now, on all three systems; nobody
+    signed in with it for the audit.
 
 ## Not fixed
 
