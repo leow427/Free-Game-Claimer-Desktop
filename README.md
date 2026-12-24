@@ -37,8 +37,8 @@ that it looks for free games every 6 hours, unless you change that in the window
 
 Your computer has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
 
-**Sign in with your email and password,** at Steam with your account name. "Sign in with Google" doesn't work in FGCD yet. Apple, Facebook, console accounts
-and passkeys are not tested either. No password yet? "Forgot password" on the store's page is a way to get one.
+**Sign in with your email and password,** at Steam with your account name. "Sign in with Google" opens as well; if it doesn't let you in, use your
+password. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is a way to get one.
 
 **The menu** also has Claim now, the result of the last run, Claim automatically, which you can turn off for a while, and Open
 store, which lets you look around in a store with FGCD's sign-in. If you quit while FGCD claims, it finishes that run first.

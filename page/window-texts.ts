@@ -51,7 +51,7 @@ const texts = (wayBack: string): Record<string, string> => ({
     welcomeFirstClaimRunning: "FGCD is checking the stores…",
     // window.css keeps the line breaks. Short, so that both stores' Sign in show under it without scrolling.
     welcomeText: [
-        "1. Choose Sign in next to your stores below. Use your store password (Google doesn't work here yet) and tick \"Remember me\" if it's there. This app, FGCD, never sees your password.",
+        "1. Choose Sign in next to your stores below, and tick \"Remember me\" if it's there. This app, FGCD, never sees your password.",
         "2. That's all. FGCD claims free games by itself, also with this window closed.",
         `To open it again, ${wayBack}, or FGCD stops when your computer restarts.`,
     ].join("\n"),
