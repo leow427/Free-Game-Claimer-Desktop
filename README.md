@@ -80,8 +80,8 @@ On a Mac:
 | `LaunchAgents/io.github.leow427.fgcd.plist` | only with Start at login |
 
 On Windows your settings are in `%APPDATA%\io.github.leow427.fgcd` and your sign-ins in `%LOCALAPPDATA%\io.github.leow427.fgcd`.
-On Linux both are in `~/.local/share/io.github.leow427.fgcd`, and Start at login is a file with that name in
-`~/.config/autostart`.
+On Linux both are in `~/.local/share/io.github.leow427.fgcd`, with the newer versions FGCD has updated itself to, and Start at login
+is a file with that name in `~/.config/autostart`.
 
 ### Remove it
 

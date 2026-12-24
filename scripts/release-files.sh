@@ -1,7 +1,10 @@
 #!/bin/bash
 # Makes the files of a release in target/release-files/: the signed and notarized .dmg, the same app as an update for
-# installed copies, and latest.json, which tells them about it. It publishes nothing; docs/releasing.md says what comes
-# before and after. It asks for the update key's password.
+# installed copies, the installers for Windows and Linux from a run of the Installers workflow, and latest.json, which tells
+# installed copies on all three systems about them. It publishes nothing; docs/releasing.md says what comes before and after.
+# It asks for the update key's password.
+#
+#   bash scripts/release-files.sh <run id>
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -18,17 +21,29 @@ version=$(cargo pkgid --offline | sed 's/.*[#@]//')
 [ "$(node -p 'require("./tauri.conf.json").plugins.updater.pubkey')" = "$(cat "$key.pub")" ] || stop "$key is not the key whose public half is in tauri.conf.json, so no installed copy would take the update."
 # Before the long part. Only the owner's keychain has it: xcrun notarytool store-credentials fgcd-notary
 xcrun notarytool history --keychain-profile fgcd-notary >/dev/null || stop "Apple's notary service does not answer to the profile fgcd-notary."
+
+files=target/release-files
+bash scripts/installer-files.sh "${1:-}"
+# GitHub changes a file's name when it has spaces.
+dmg=$files/FGCD_$version.dmg
+update=$files/FGCD_$version.app.tar.gz
+setup=$files/FGCD_${version}_x64-setup.exe
+deb=$files/FGCD_${version}_amd64.deb
+
+# Installed copies on Windows and Linux take the installers themselves as their update. First, as it also tries the password.
+read -rsp "Password of the update key: " TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+echo
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+for installer in "$setup" "$deb"; do
+    npx tauri signer sign --private-key-path "$key" --app-version "$version" "$installer" >/dev/null
+done
+
 bash scripts/check.sh
 
 APPLE_SIGNING_IDENTITY="Developer ID Application" TAURI_SIGNING_PRIVATE_KEY=$key npx tauri build \
     --target universal-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
 built=target/universal-apple-darwin/release/bundle
-files=target/release-files
-mkdir -p "$files"
-# GitHub changes a file's name when it has spaces.
-dmg=$files/FGCD_$version.dmg
-update=$files/FGCD_$version.app.tar.gz
 cp "$built/dmg/Free Game Claimer Desktop_${version}_universal.dmg" "$dmg"
 cp "$built/macos/Free Game Claimer Desktop.app.tar.gz" "$update"
 
@@ -37,14 +52,21 @@ xcrun notarytool submit "$dmg" --keychain-profile fgcd-notary --wait
 xcrun stapler staple "$dmg"
 spctl --assess --type open --context context:primary-signature "$dmg"
 
-node - "$version" "$built/macos/Free Game Claimer Desktop.app.tar.gz.sig" >"$files/latest.json" <<'EOF'
-const [version, signature] = process.argv.slice(2);
-const update = {
+node - "$version" "$built/macos/Free Game Claimer Desktop.app.tar.gz.sig" "$setup.sig" "$deb.sig" >"$files/latest.json" <<'EOF'
+const [version, mac, windows, linux] = process.argv.slice(2);
+const update = (file, signature) => ({
     signature: require("fs").readFileSync(signature, "utf8"),
-    url: `https://github.com/leow427/Free-Game-Claimer-Desktop/releases/download/v${version}/FGCD_${version}.app.tar.gz`,
+    url: `https://github.com/leow427/Free-Game-Claimer-Desktop/releases/download/v${version}/${file}`,
+});
+const platforms = {
+    "darwin-aarch64": update(`FGCD_${version}.app.tar.gz`, mac),
+    "darwin-x86_64": update(`FGCD_${version}.app.tar.gz`, mac),
+    "windows-x86_64": update(`FGCD_${version}_x64-setup.exe`, windows),
+    "linux-x86_64": update(`FGCD_${version}_amd64.deb`, linux),
 };
-console.log(JSON.stringify({ version, platforms: { "darwin-aarch64": update, "darwin-x86_64": update } }, null, 2));
+console.log(JSON.stringify({ version, platforms }, null, 2));
 EOF
+rm "$setup.sig" "$deb.sig"
 
 echo "Ready in $files, nothing is published:"
-ls -lh "$dmg" "$update" "$files/latest.json"
+ls -lh "$dmg" "$update" "$setup" "$deb" "$files/latest.json"
