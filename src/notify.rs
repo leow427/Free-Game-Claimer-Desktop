@@ -108,7 +108,7 @@ pub fn ask_permission() {
 #[cfg(target_os = "windows")]
 fn send(title: &str, body: &str) -> Result<(), String> {
     use tauri_winrt_notification::Toast;
-    let name = if is_installed() { IDENTIFIER } else { Toast::POWERSHELL_APP_ID };
+    let name = if has_start_menu_entry() { IDENTIFIER } else { Toast::POWERSHELL_APP_ID };
     let toast = Toast::new(name).title(title).text2(body).on_activated(|_| {
         clicked();
         Ok(())
@@ -140,11 +140,15 @@ fn send(title: &str, body: &str) -> Result<(), String> {
 #[cfg(any(target_os = "windows", test))]
 const IDENTIFIER: &str = "io.github.leow427.fgcd";
 
-/// Whether the installer put FGCD here. Windows shows nothing for a program without an entry in the Start menu that gives a
-/// name of its own, so that one uses PowerShell's.
+/// The entry itself, named after `productName`, among the user's programs.
+#[cfg(any(target_os = "windows", test))]
+const START_MENU_ENTRY: &str = r"Microsoft\Windows\Start Menu\Programs\Free Game Claimer Desktop.lnk";
+
+/// Windows shows nothing, and says nothing of it, for a program without an entry in the Start menu that gives a name of its
+/// own. So without one, not installed or removed by the user, FGCD uses PowerShell's.
 #[cfg(target_os = "windows")]
-fn is_installed() -> bool {
-    std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists())
+fn has_start_menu_entry() -> bool {
+    dirs::data_dir().is_some_and(|roaming| roaming.join(START_MENU_ENTRY).exists())
 }
 
 #[cfg(target_os = "macos")]
@@ -340,5 +344,7 @@ mod identifier_test {
     fn notifications_use_the_name_the_installer_gives() {
         let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(config["identifier"], super::IDENTIFIER);
+        let name = config["productName"].as_str().unwrap();
+        assert!(super::START_MENU_ENTRY.ends_with(&format!("\\{name}.lnk")));
     }
 }
