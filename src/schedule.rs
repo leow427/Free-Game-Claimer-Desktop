@@ -185,10 +185,13 @@ fn is_reachable(flags: u32) -> bool {
     flags & (REACHABLE | CONNECTION_REQUIRED) == REACHABLE
 }
 
-/// For the menu.
-pub fn next_check_line(storage: &Storage, now: u64) -> String {
-    next_check(&alarms(storage.get(ALARMS_KEY)), is_at_start_only(storage), chosen_hour(storage), now)
+/// For the menu and the window.
+pub fn next_check_line(storage: &Storage, is_online: bool, now: u64) -> String {
+    let line = next_check(&alarms(storage.get(ALARMS_KEY)), is_at_start_only(storage), chosen_hour(storage), now);
+    if line == SOON && !is_online { "The next check waits for the internet".into() } else { line }
 }
+
+const SOON: &str = "Next check within the hour";
 
 pub fn is_at_start_only(storage: &Storage) -> bool {
     *storage.get("local:claimFrequency") == "browser_start"
@@ -210,7 +213,7 @@ fn next_check(alarms: &[Alarm], at_start_only: bool, chosen_hour: Option<u64>, n
         }
         (None, Some(hour)) if !alarms.is_empty() => format!("Next check at {hour}:00"),
         (None, _) if at_start_only => "Next check when FGCD starts".into(),
-        _ => "Next check within the hour".into(),
+        _ => SOON.into(),
     }
 }
 

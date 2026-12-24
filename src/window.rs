@@ -115,9 +115,10 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
                 .initialization_script(format!(
-                    "const __fgcdStorage = {}; const __fgcdWayBack = {};",
+                    "const __fgcdStorage = {}; const __fgcdWayBack = {}; const __fgcdClock = {};",
                     json!(first_values),
-                    json!(way_back())
+                    json!(way_back()),
+                    json!(clock())
                 ))
                 .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost"))
                 .on_page_load(move |_, payload| {
@@ -202,9 +203,9 @@ fn login_values<'a>(storage: &'a Storage, signing_in: Option<&'a str>) -> impl I
 }
 
 /// Under "Claim automatically", and empty while that is off or a check is running.
-fn next_check(storage: &Storage, is_claiming: bool, now: u64) -> String {
+fn next_check(storage: &Storage, is_claiming: bool, is_online: bool, now: u64) -> String {
     let is_waiting = !is_claiming && *storage.get("local:active") != false;
-    if is_waiting { schedule::next_check_line(storage, now) } else { String::new() }
+    if is_waiting { schedule::next_check_line(storage, is_online, now) } else { String::new() }
 }
 
 /// How the window comes back once it is closed, for the welcome steps.
@@ -291,7 +292,7 @@ impl MainWindow {
     }
 
     fn show_next_check(&mut self) {
-        let next_check = next_check(&self.storage, self.state.is_claiming, now_ms());
+        let next_check = next_check(&self.storage, self.state.is_claiming, schedule::is_online(), now_ms());
         if self.is_loaded && next_check != self.next_check {
             let _ = self.window.eval(format!("__fgcd.nextCheck({})", json!(next_check)));
             self.next_check = next_check;
@@ -405,6 +406,22 @@ impl MainWindow {
         }
         tell_tray(click)
     }
+}
+
+/// GNOME's own choice of 12 or 24 hours, as the page names it: WebKitGTK goes by the language alone.
+#[cfg(target_os = "linux")]
+fn clock() -> Option<&'static str> {
+    use gtk::gio::{Settings, SettingsSchemaSource, prelude::SettingsExt};
+    const INTERFACE: &str = "org.gnome.desktop.interface";
+    // Without the look first, a missing schema ends the program. Other desktops have it too, and a clock of their own.
+    SettingsSchemaSource::default()?.lookup(INTERFACE, true).filter(|schema| schema.has_key("clock-format"))?;
+    std::env::var("XDG_CURRENT_DESKTOP").ok().filter(|desktop| desktop.contains("GNOME"))?;
+    Some(if Settings::new(INTERFACE).string("clock-format") == "12h" { "h12" } else { "h23" })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn clock() -> Option<&'static str> {
+    None
 }
 
 /// Has a program that a click in this window starts come to the front. Without it GNOME leaves an open browser where it is.
@@ -565,10 +582,11 @@ mod tests {
     #[test]
     fn the_window_says_when_the_next_check_is() {
         let mut storage = storage();
-        assert_eq!(next_check(&storage, false, 0), "Next check within the hour");
-        assert_eq!(next_check(&storage, true, 0), "");
+        assert_eq!(next_check(&storage, false, true, 0), "Next check within the hour");
+        assert_eq!(next_check(&storage, false, false, 0), "The next check waits for the internet");
+        assert_eq!(next_check(&storage, true, true, 0), "");
         storage.set("local:active", json!(false)).unwrap();
-        assert_eq!(next_check(&storage, false, 0), "", "it would not come");
+        assert_eq!(next_check(&storage, false, true, 0), "", "it would not come");
     }
 
     #[test]

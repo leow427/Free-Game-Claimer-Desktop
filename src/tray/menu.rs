@@ -19,6 +19,7 @@ pub struct Own {
     pub is_moved: bool,
     /// Notifications are off.
     pub is_muted: bool,
+    pub is_online: bool,
     pub now: u64,
 }
 
@@ -76,7 +77,7 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         status.push(MOVED.into());
     } else if running.is_none() {
         status.push(if own.automatic {
-            schedule::next_check_line(storage, own.now)
+            schedule::next_check_line(storage, own.is_online, own.now)
         } else {
             "Claim automatically is off, so FGCD checks nothing by itself".into()
         });
@@ -228,7 +229,7 @@ mod tests {
 
     const HOUR_MS: u64 = 60 * 60 * 1000;
     const NOW: u64 = 1_800_000_000_000;
-    const OWN: Own = Own { automatic: true, start_at_login: false, is_moved: false, is_muted: false, now: NOW };
+    const OWN: Own = Own { automatic: true, start_at_login: false, is_moved: false, is_muted: false, is_online: true, now: NOW };
     const NEXT: &str = "Next check within the hour";
 
     fn storage(values: &[(&str, Value)]) -> Storage {
