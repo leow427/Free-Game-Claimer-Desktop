@@ -57,13 +57,23 @@ function evaluate(address, expression) {
     });
 }
 
+/** Where the webview can be asked. Nothing while it starts: the file is not there yet, kept locked or not whole. */
+function debugPort(dir) {
+    try {
+        const [port, rest] = readFileSync(join(dir, "webview", "EBWebView", "DevToolsActivePort"), "utf8").split("\n");
+        return rest === undefined ? null : port;
+    } catch (error) {
+        if (["ENOENT", "EBUSY", "EPERM", "EACCES"].includes(error.code)) return null;
+        throw error;
+    }
+}
+
 /** The page in that window, if there is one yet: of those whose host the title names, or else of all, the one at its place. */
 async function pageIn({ dir, pid }, id) {
     const window = (await ask({ do: "windows", pid })).find((one) => one.id === id);
     if (!window) throw new Error("the window is gone");
-    const file = join(dir, "webview", "EBWebView", "DevToolsActivePort");
-    if (!existsSync(file)) return null;
-    const [port] = readFileSync(file, "utf8").split("\n");
+    const port = debugPort(dir);
+    if (!port) return null;
     const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     const pages = targets.filter(({ type }) => type === "page");
     const named = pages.filter(({ url }) => URL.canParse(url) && window.title.includes(new URL(url).host || "\n"));

@@ -143,7 +143,11 @@ export class App {
     }
 
     /** For whoever wants to see how something looks to the user, whether the case passes or not. */
-    show = (what) => this.picture(join(import.meta.dirname, "..", "target", "fake-store-pictures", `${what.replaceAll(" ", "-")}.png`));
+    async show(what) {
+        // A page has its text a moment before the screen does.
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await this.picture(join(import.meta.dirname, "..", "target", "fake-store-pictures", `${what.replaceAll(" ", "-")}.png`));
+    }
 
     /** At the end of a case. Processes the app itself started end with it or are ended through the test user. */
     async stop() {
