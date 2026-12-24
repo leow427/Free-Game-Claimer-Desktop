@@ -36,7 +36,7 @@ const work = join(root, "target", `fake-store-${process.pid}`);
 const certificate = makeCertificate();
 const files = readdirSync(join(import.meta.dirname, "cases")).filter((name) => name.endsWith(".mjs"));
 const cases = (await Promise.all(files.map((name) => import(`./cases/${name}`)))).flatMap((file) => file.cases);
-const asked = cases.filter(({ name, isLong }) => (wanted ? name.startsWith(wanted) : options.long || !isLong));
+const asked = cases.filter(({ isElsewhere }) => !isElsewhere).filter(({ name, isLong }) => (wanted ? name.startsWith(wanted) : options.long || !isLong));
 // The slowest first, so that a round is over sooner, and each of several machines gets its share of them.
 const slowestFirst = asked.toSorted((one, other) => Boolean(other.isLong) - Boolean(one.isLong) || Boolean(other.isSlow) - Boolean(one.isSlow));
 const [part, parts] = (options.part ?? "1/1").split("/").map(Number);
@@ -84,10 +84,10 @@ async function refuseRealStores() {
     }
 }
 
-async function play(program, { name, play }, number) {
+async function play(program, { name, play, isLong }, number) {
     const store = newStore();
     const server = await startServer(certificate, sitesOf(store));
-    const app = await App.make({ program, work, number, server });
+    const app = await App.make({ program, work, number, server, isLong });
     const since = Date.now();
     const report = join(root, "target", "fake-store-failed", `${name.replaceAll(/[^\w]+/g, "-")}-${number}`);
     let reason = null;

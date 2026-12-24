@@ -90,6 +90,8 @@ export const cases = [
             await app.user.click(window, "Continue");
             await app.user.gone("Sign in to Epic Games", 60_000);
             await until("the main window without the notice", async () => !(await app.user.read(main)).includes("you're not signed in"));
+            // Grey as long as the sign-in window is there, which says for a moment that it closes by itself.
+            await until("Claim now", async () => (await app.user.menu()).some(({ label, isEnabled }) => label === "Claim now" && isEnabled));
             await app.user.choose("Claim now");
             await app.user.reads(main, "Check finished: claimed: Lantern Keeper.", RUN_MS);
             deepEqual(store.orders, ["lantern-keeper"]);
@@ -138,6 +140,8 @@ export const cases = [
     },
     {
         name: "starting the app again opens its window",
+        // macOS itself tells the running one, and only of an app it knows, not of a test copy.
+        isElsewhere: process.platform === "darwin",
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];
             // Never checked before, so it does that first, by itself.

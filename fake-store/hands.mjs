@@ -32,8 +32,9 @@ export function page([hand, ...args]) {
     const does = {
         read: () => documents(document).map(({ body }) => squeeze(body?.innerText)).join(" "),
         click(label) {
-            const found = all("button, a, label, summary, [role=button], [role=switch], [role=tab], input[type=submit], input[type=checkbox]")
-                .find((element) => labelOf(element) === label && !element.disabled && isInReach(element));
+            // IndieGala's header has a link with the same word as the button of its form.
+            const buttons = all("button, label, summary, [role=button], [role=switch], [role=tab], input[type=submit], input[type=checkbox]");
+            const found = [...buttons, ...all("a")].find((element) => labelOf(element) === label && !element.disabled && isInReach(element));
             found?.click();
             if (found) return true;
             // A page cannot reach into the captcha's frame, not even the test user's hands: the fake one clicks for them.

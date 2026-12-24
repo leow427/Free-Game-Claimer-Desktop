@@ -118,7 +118,8 @@ class User {
             return `[${window.title}] ${marks}\n    ${text.slice(0, 600)}`;
         }));
         const notices = this.notices.map(({ title, body }) => `${title}: ${body}`);
-        return `Windows\n${windows.join("\n")}\n\nNotifications\n${notices.join("\n")}`;
+        const processes = [...this.processes].map(({ name, pid }) => `${name} (${pid})`);
+        return `Processes: ${processes.join(", ")}\n\nWindows\n${windows.join("\n")}\n\nNotifications\n${notices.join("\n")}`;
     }
 
     close = ({ process, id }) => process.ask({ do: "close", window: id });

@@ -7,7 +7,9 @@ import { dirname, join } from "node:path";
 import { startUser } from "./user.mjs";
 import { wayIn } from "./way-in/index.mjs";
 
-const LIMIT_MS = 25 * 60_000;
+/** For one process. The slowest ordinary case takes 5 minutes. */
+const LIMIT_MS = 8 * 60_000;
+const LONG_LIMIT_MS = 25 * 60_000;
 const EXE = process.platform === "win32" ? ".exe" : "";
 const PREFIX = "fgcd-fake-store-";
 const { version: upstreamVersion } = JSON.parse(
@@ -28,7 +30,7 @@ class Run {
         this.child = spawn(app.exe, args, { env: app.environment(), stdio: ["ignore", "pipe", "pipe"] });
         this.child.stdout.setEncoding("utf8").on("data", (text) => { this.#output += text; });
         this.child.stderr.setEncoding("utf8").on("data", (text) => { this.#complaints += text; });
-        const limit = setTimeout(() => { this.isLate = true; this.kill(); }, LIMIT_MS);
+        const limit = setTimeout(() => { this.isLate = true; this.kill(); }, app.isLong ? LONG_LIMIT_MS : LIMIT_MS);
         this.ended = new Promise((resolve, reject) => {
             this.child.on("error", reject);
             this.child.on("close", (code) => {
@@ -69,8 +71,9 @@ export class App {
     output = "";
     #runs = [];
 
-    static async make({ program, work, number, server }) {
+    static async make({ program, work, number, server, isLong }) {
         const app = new App();
+        app.isLong = isLong;
         app.name = `${PREFIX}${process.pid}-${number}`;
         app.work = work;
         app.dir = join(work, app.name);
