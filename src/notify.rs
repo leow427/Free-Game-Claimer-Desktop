@@ -147,15 +147,6 @@ fn is_installed() -> bool {
     std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists())
 }
 
-#[cfg(test)]
-mod identifier_test {
-    #[test]
-    fn notifications_use_the_name_the_installer_gives() {
-        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(config["identifier"], super::IDENTIFIER);
-    }
-}
-
 #[cfg(target_os = "macos")]
 mod macos {
     use std::io::Write;
@@ -340,5 +331,11 @@ mod tests {
         assert!(is_app("/Applications/Free Game Claimer Desktop.app"));
         assert!(!is_app("/Users/someone/FGCD/target/debug"));
         assert!(!is_bundled(), "a test runs outside a bundle, where asking for the notification center throws");
+    }
+
+    #[test]
+    fn notifications_use_the_name_the_installer_gives() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["identifier"], IDENTIFIER);
     }
 }
