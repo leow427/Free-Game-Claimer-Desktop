@@ -89,7 +89,11 @@ Claim now and scheduled runs include it from then on.
 
 ## 5. Later
 
-- [ ] **Windows and Linux:** try each on a real machine. Both build and pass the tests; plan.md lists what is known to differ.
+- [ ] **Windows and Linux:** sign in and claim a game on each (**owner**, by hand). Signed out, both were tried on Dec 23 and 24 2026
+  ([user-flow-audit.md](user-flow-audit.md)); plan.md lists what is known to differ.
+- [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in FGCD's window and the form the other time. If
+  it cannot be passed there, Epic does not work on Linux.
+- [ ] **Look at the macOS side of the audit's fixes:** notifications, the menu and the sign-in windows were not seen there.
 - [ ] **Sign in with Google** opens a small window that stays grey on Epic. The README and the first start say to use email and
   password. Many people sign in with Google, so make it work if it can.
 - [ ] Languages other than English.

@@ -661,11 +661,21 @@ meaning, so the diff still has to be read; the run's log lists the commits and f
 ## Windows and Linux (Dec 22 2026)
 
 `.github/workflows/checks.yml` runs the four commands on both, for pull requests, code pushes to `main` and pushes to
-`ci/**`; macOS is built locally. Both build and pass the tests. Nobody has run the app there. What is known to differ:
+`ci/**`; macOS is built locally. Both build and pass the tests. On Dec 23 and 24 2026 FGCD was used by hand on Windows 11 and in a
+virtual machine with Ubuntu Desktop 24.04 (GNOME on Wayland), signed out: [user-flow-audit.md](user-flow-audit.md) has what was
+found. Nobody has signed in or claimed a game there. What is known to differ:
 
 - The webview's data follows the bundle identifier there, not the program's name, so a renamed test copy would open the
   owner's sessions. With `FGCD_DATA_DIR` set FGCD changes its identifier, which gives it sessions of its own.
 - The setting that keeps a hidden window from being slowed works on macOS only, so a hidden checkout may stall.
 - On Linux the main window has a webview folder of its own, since two processes on one cookie file could lose a sign-in.
-- The Windows tray cannot show the "!"; a waiting captcha shows only in the menu and the notification.
-- No installer format is chosen for either, and `fgcd log` probably prints nothing in a Windows release build.
+- The Windows tray cannot show the "!"; a waiting captcha shows only in the menu and the notification. Ubuntu shows it.
+- On Windows a click on the gift box opens the window and a right click the menu. Elsewhere every click opens the menu.
+- A click on a notification opens the window. macOS does that by itself for an app; elsewhere FGCD does (`notify::open_on_click`).
+- Starting FGCD again opens the window of the one that runs. macOS does that by itself; elsewhere the second one leaves a file
+  `open.request` for the first.
+- Links from the window reach the browser on Linux with a token that lets it come to the front. GNOME shows nothing otherwise.
+- FGCD knows whether there is a network on macOS and Linux, not on Windows.
+- A desktop without tray icons (GNOME without the AppIndicator extension) has no menu, so no Quit and no Start at login. The window
+  comes back by starting FGCD again.
+- `fgcd log` probably prints nothing in a Windows release build.
