@@ -29,6 +29,9 @@ it only when a captcha or a store needs them; and when updates reach them. What 
   ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
   once. Questions 1 and 2 below are what is not known yet.
+- [ ] **Say "not signed in" for GOG and Prime Gaming too.** Signed out there, a run ends with "found 1 free game, claimed none", while
+  Epic and Steam get "not signed in, so not claimed: …". The fake store's cases "GOG signed out" and "Prime signed out"
+  hold the sentence as it is now.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.
 - [ ] **A captcha in a hidden window:** see whether it goes away there too. If not, the captcha plan in plan.md has to change.
 - [ ] **See the pacing rules work live:** Epic checkouts 3 hours apart, a 24-hour giveaway tried again the same day, Epic's
@@ -95,6 +98,8 @@ Claim now and scheduled runs include it from then on.
   ([user-flow-audit.md](user-flow-audit.md)); plan.md lists what is known to differ.
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in FGCD's window and the form the other time. If
   it cannot be passed there, Epic does not work on Linux.
+- [ ] **A sign-in window behind the main window on Linux desktops other than GNOME.** Openbox leaves it there, seen in the fake store's
+  pictures; KDE and Xfce were not tried. The captcha's window is in front there too.
 - [ ] **Look at the macOS side of the audit's fixes:** notifications and the menu were not seen there.
 - [ ] **Sign in with Google, to the end** (**owner**, by hand), on macOS and Linux. Done for Epic on Windows on Dec 24 2026. Its page opens
   on all three systems. Once it is sure to work, the sign-in windows' titles can stop asking for email and password.
@@ -194,4 +199,17 @@ Solved, but each cost time and could again.
   without stopping a process from outside.
 - GitHub's Linux check can hang in `apt-get` for as long as it may run, instead of half a minute. Stop the run and start the
   failed job again; the next machine usually works.
+- macOS loads a library from outside (`DYLD_INSERT_LIBRARIES`) into a `cargo` build, not into a signed release. A program that ignores
+  it says nothing, so `fake-store/run.mjs` looks for the library's own line before the first case.
+- On GitHub's Windows everything has an administrator's rights, the desktop too, and its taskbar then takes no icon from a program
+  without them. `fake-store/as-user.ps1` closes the desktop, and the test user stands in for the taskbar.
+- Windows has no command line yet for a process that just started, and soon gives an ended one's id to another.
+- What a script is told before its page has run any (`eval` right after a window is made) is lost without an error, on Linux most often.
+- A second start of an app on a Mac goes through macOS, which knows the app by its bundle. A copy of the bare program has none.
+- WebView2 now and then never says that a page has started (`ContentLoading`), only that it has loaded, so nothing may rest on the
+  first alone (`src/claim/page.rs`).
+- An SSH login of a Windows administrator has full rights, and WebView2 does not run with them: it starts its browser process again
+  through the desktop's `explorer.exe`, under whichever account is logged in there and without the environment's arguments, and the
+  app gives up after two minutes. What helped: `runas /trustlevel:0x20000` and a copy of `node.exe` marked with
+  `icacls <copy> /setintegritylevel Medium`. Everything started this way ends with the SSH connection.
 - Tests that search source text must not count on `\n`: Windows checks files out with `\r\n`.

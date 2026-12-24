@@ -1,0 +1,102 @@
+# Whole claim runs of the ordinary app against made-up stores (docs/claiming.md), on machines of GitHub's, since they bring
+# windows to the front all the time. Nothing in it reaches a real store.
+name: Fake store
+
+on:
+  pull_request:
+  push:
+    # ci/**: to try a branch without a pull request.
+    branches: [main, "ci/**"]
+    paths-ignore: ["docs/**", "**.md", LICENSE]
+  # Every night with the extension's newest version (upstream.yml checks the rest of FGCD against it), and with the captcha
+  # nobody solves, which takes long.
+  schedule:
+    - cron: "47 3 * * *" # UTC
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: How many rounds
+        default: "1"
+      case:
+        description: How the names of the cases start; empty for all of them
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  play:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+        # Each machine plays some of the cases.
+        part: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install WebKitGTK, the tray library and a desktop to run on
+        if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev
+          xvfb openbox imagemagick
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/fake-store
+          key: fake-store-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: fake-store-${{ runner.os }}-
+      - if: github.event_name == 'schedule'
+        run: git -C upstream fetch --depth 1 origin main && git -C upstream checkout --detach FETCH_HEAD
+      - run: npm ci
+      # Whatever may go wrong, a test copy that misses the fake store finds none at all. run.mjs refuses to start without this.
+      - name: Block the real stores on this machine
+        run: |
+          node fake-store/run.mjs --hosts > hosts.txt
+          case "$RUNNER_OS" in
+            Windows) cat hosts.txt >> /c/Windows/System32/drivers/etc/hosts ;;
+            *) sudo tee -a /etc/hosts < hosts.txt > /dev/null ;;
+          esac
+          rm hosts.txt
+        shell: bash
+      # Not put into the command: what someone types there would run as a part of it.
+      - name: Play the cases
+        run: |
+          words=("$ROUNDS" --part "$PART/3" ${CASE:+"$CASE"} ${LONG:+--long})
+          case "$RUNNER_OS" in
+            Windows) powershell -ExecutionPolicy Bypass -File fake-store/as-user.ps1 fake-store/run.mjs "${words[@]}" ;;
+            Linux) xvfb-run -a -s "-screen 0 1920x1080x24" fake-store/desktop.sh node fake-store/run.mjs "${words[@]}" ;;
+            macOS) node fake-store/run.mjs "${words[@]}" ;;
+          esac
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+          ROUNDS: ${{ inputs.rounds || '1' }}
+          CASE: ${{ inputs.case }}
+          LONG: ${{ github.event_name == 'schedule' && '1' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: failed-${{ runner.os }}-${{ matrix.part }}
+          path: target/fake-store-failed
+          if-no-files-found: ignore
+      # How a captcha, a sign-in and the main window look to the user.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures-${{ runner.os }}-${{ matrix.part }}
+          path: target/fake-store-pictures
+          if-no-files-found: ignore

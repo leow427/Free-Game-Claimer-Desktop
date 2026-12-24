@@ -124,6 +124,63 @@ A bundled app shows notifications of its own. macOS asks for permission once the
 sign-in, has ended or the window is closed: by then they know what FGCD is. If the question is refused or left unanswered, none
 are shown until FGCD is switched on in System Settings, Notifications, and the menu says so. An unbundled build's notifications appear as Script Editor's.
 
+## Runs against a fake store
+
+GitHub runs it on macOS, Windows and Linux for every pull request, and every night with the extension's newest version and the two long
+cases (`.github/workflows/fake-store.yml`). A branch named `ci/…` starts it without a pull request.
+
+```bash
+git push origin HEAD:refs/heads/ci/my-try                             # on GitHub's machines
+npm run fake-store -- --on-this-screen                                # here, every case once
+npm run fake-store -- --on-this-screen 20                             # 20 rounds
+npm run fake-store -- --on-this-screen 3 --long                       # with the captchas that stay, over ten minutes more each time
+npm run fake-store -- --on-this-screen 5 "a captcha"                  # only the cases whose name starts like that
+```
+
+**On your own screen** store windows open, come to the front and close by themselves for as long as it runs. Hence the long word, and
+**never start it on somebody's computer without asking them first.** A click in one of the windows can spoil its case.
+
+It builds the ordinary app into `target/fake-store/` and runs copies of it, with upstream's scripts unchanged, against a small server
+on the same computer (`fake-store/`). That plays Epic, Steam, GOG, IndieGala and Prime Gaming with made-up games and one made-up
+account. For each case it says whether FGCD did what it should and, if not, why; at the end how many passed. A failed one leaves the
+app's output, every request, the windows with their text and, on GitHub, a picture of the screen in `target/fake-store-failed/`. GitHub keeps
+that with the run, and also pictures of a captcha, a sign-in and the main window as the user saw them. They show the whole screen, so
+windows of the cases that ran at the same time too.
+
+**The test user** (`user.mjs`) does in a case what a person would: it reads the windows, types into a sign-in, clicks a captcha, chooses
+from the menu and gets the notifications, which then do not come up on the screen. It can only click what is visible and uncovered. So
+a case fails when a captcha's window stays behind, the notification is missing, or a sign-in does not close by itself.
+
+**A case passes only when the store's own list of orders agrees with what FGCD says.** Whatever the case, no run may order something
+that costs money, click anything in the checkout but its free order, order a game twice, write the account's name to its output or
+storage, or ask a host the fake store does not play.
+
+**Nothing in the app leads to the fake store,** and a test keeps it so. The pages have the stores' real `https://` addresses, and
+FGCD's checks of them are the usual ones. What sends them to the fake server, and makes them trust its certificate, comes from
+outside and holds for the test's own processes only (`fake-store/way-in/`):
+
+- macOS and Linux: a small library that is loaded into a renamed copy of the app. macOS lets no such library into a signed release.
+- Windows: WebView2's own environment variables. It ignores them with an administrator's rights, so there the runner refuses to
+  start with those, and GitHub's machines run it through `as-user.ps1`.
+
+No certificate is installed and no setting changed, so your browser and an installed FGCD go on seeing the real stores. A host the
+fake server does not play is refused. On GitHub's machines the real stores are blocked as well, and the runner does not start
+otherwise: a copy that misses the fake store finds none. Each case has its own copy of the app, data folder and server, all deleted
+afterwards, also when you stop it with Ctrl+C.
+
+**The pages** are written after the real ones as they were on Dec 24 2026, with the same elements, labels, addresses, redirects and
+order of steps, and about the same delays. Epic's checkout is the page upstream captured during a real claim, read from `upstream/` as
+it runs. When a store changes its pages, its file in `fake-store/` has to follow, or the cases go on testing the old ones.
+
+**What it cannot show:**
+
+- Whether the real stores have changed. Upstream's own check of the real pages and real claims show that.
+- Their bot checks: whether a captcha comes up, how often, and whether it goes away. The fake captcha does what its case says.
+- How long a sign-in lasts, and when Epic renews one by itself. The fake store is signed in or not as its case says.
+- What a signed-in page looks like beyond what upstream's scripts read: the pages were studied signed out.
+- Where the desktop puts a notification or the menu's icon: the test user gets the notification and the menu themselves, and on
+  Windows stands in for the taskbar.
+
 ## Trying a build without touching your session
 
 An unbundled binary's WebKit session is kept under its process name, so a copy under another
