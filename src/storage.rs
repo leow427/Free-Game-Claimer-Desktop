@@ -134,6 +134,18 @@ fn parse(text: &str) -> io::Result<Map<String, Value>> {
     Ok(values)
 }
 
+/// Whether the file is there and is no JSON any more. One from a newer FGCD is not damaged.
+pub fn is_damaged(path: &Path) -> bool {
+    fs::read(path).is_ok_and(|text| serde_json::from_slice::<Map<String, Value>>(&text).is_err())
+}
+
+/// Puts a damaged file aside under another name, so that FGCD starts anew.
+pub fn set_aside(path: &Path) -> io::Result<()> {
+    let _lock = lock(path)?;
+    // Another process may have repaired it meanwhile.
+    if is_damaged(path) { fs::rename(path, path.with_extension("damaged.json")) } else { Ok(()) }
+}
+
 fn modified(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|data| data.modified()).ok()
 }
@@ -166,6 +178,28 @@ pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_damaged_file_is_put_aside() {
+        let directory = std::env::temp_dir().join(format!("fgcd-damaged-test-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("storage.json");
+        assert!(!is_damaged(&path), "a missing file is empty storage");
+        for good in ["{}", r#"{"fgcd:format": 99, "local:counter": 1}"#] {
+            fs::write(&path, good).unwrap();
+            assert!(!is_damaged(&path), "{good}");
+            set_aside(&path).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), good, "left alone");
+        }
+        for bad in ["", r#"{"local:counter": "#, "[]"] {
+            fs::write(&path, bad).unwrap();
+            assert!(is_damaged(&path) && Storage::open(path.clone()).is_err(), "{bad}");
+            set_aside(&path).unwrap();
+            assert_eq!(fs::read_to_string(directory.join("storage.damaged.json")).unwrap(), bad, "kept");
+            assert!(Storage::open(path.clone()).unwrap().values().is_empty());
+        }
+        fs::remove_dir_all(&directory).unwrap();
+    }
     use serde_json::json;
 
     fn scratch_path(name: &str) -> PathBuf {

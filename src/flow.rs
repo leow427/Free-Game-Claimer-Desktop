@@ -163,6 +163,9 @@ pub struct Told {
     /// Stores that are signed out now and the user was told so, once per sign-out.
     #[serde(default)]
     pub signed_out: BTreeSet<String>,
+    /// Games whose code waits for the user to redeem it, as long as it does.
+    #[serde(default)]
+    pub codes: BTreeSet<String>,
     /// That FGCD keeps running when its window is closed.
     #[serde(default)]
     pub background: bool,
@@ -224,6 +227,18 @@ pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: 
     let due: Vec<&str> = signed_out.iter().copied().filter(|store| told.signed_out.insert(store.to_string())).collect();
     (!due.is_empty()).then(|| {
         format!("FGCD isn't signed in to {}, so it can't claim there. Click {GIFT_BOX} and choose Sign in.", due.join(", "))
+    })
+}
+
+/// Tells the user of codes that only they can redeem, once each: they expire. `codes`: the games' titles.
+pub fn code_notice(codes: &[&str], told: &mut Told, is_user_present: bool) -> Option<String> {
+    told.codes.retain(|title| codes.contains(&title.as_str()));
+    if !is_user_present {
+        return None;
+    }
+    let due: Vec<&str> = codes.iter().copied().filter(|title| told.codes.insert(title.to_string())).collect();
+    (!due.is_empty()).then(|| {
+        format!("{}: you have to redeem the code yourself. Click {GIFT_BOX} and choose \"Codes to redeem yourself\".", due.join(", "))
     })
 }
 
@@ -414,6 +429,17 @@ mod tests {
         assert!(!is_link_notice_due(true, &mut told, false));
         assert!(!is_link_notice_due(false, &mut told, true), "linked");
         assert!(is_link_notice_due(true, &mut told, true), "no longer linked");
+    }
+
+    #[test]
+    fn a_code_to_redeem_is_told_once() {
+        let mut told = Told::default();
+        assert_eq!(code_notice(&["A"], &mut told, false), None, "nobody there");
+        assert!(code_notice(&["A"], &mut told, true).unwrap().starts_with("A: "));
+        assert_eq!(code_notice(&["A"], &mut told, true), None);
+        assert!(code_notice(&["A", "B"], &mut told, true).unwrap().starts_with("B: "));
+        assert_eq!(code_notice(&[], &mut told, true), None);
+        assert!(told.codes.is_empty(), "redeemed");
     }
 
     #[test]

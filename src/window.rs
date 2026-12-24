@@ -2,7 +2,7 @@
 //! tray app stays without a webview. This side is the browser around the popup: storage, links and its messages.
 //!
 //! The tray starts it and holds both ends: a line on standard output is a click for the tray (`Tray::click`), a line on
-//! standard input is `SHOW` or a `State`, and the end of standard input closes the window.
+//! standard input is a `Word`, and the end of standard input closes the window.
 
 use std::io::{BufRead, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -23,7 +23,15 @@ use crate::store_window::{self, SCHEME};
 use crate::upstream::{UPSTREAM, https_host, store_host};
 use crate::{notify, tray};
 
-pub const SHOW: &str = "show";
+/// From the tray.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub enum Word {
+    /// Come to the front.
+    Show,
+    State(State),
+    /// What became of a click in the window, for the user.
+    Say(String),
+}
 
 /// What the tray's one claim run or sign-in window is doing.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -54,6 +62,7 @@ enum WindowEvent {
     Call(Value, UriSchemeResponder),
     Loaded,
     Tray(State),
+    Say(String),
 }
 
 pub fn run(context: tauri::Context, storage: Storage) -> ! {
@@ -141,11 +150,16 @@ fn show(window: &WebviewWindow) {
 fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            if line == SHOW {
-                show(&window);
-            } else if let Ok(state) = serde_json::from_str(&line) {
-                let _ = events.send(WindowEvent::Tray(state));
-            }
+            let event = match serde_json::from_str(&line) {
+                Ok(Word::Show) => {
+                    show(&window);
+                    continue;
+                }
+                Ok(Word::State(state)) => WindowEvent::Tray(state),
+                Ok(Word::Say(text)) => WindowEvent::Say(text),
+                Err(_) => continue,
+            };
+            let _ = events.send(event);
         }
         window.app_handle().exit(0);
     });
@@ -200,6 +214,7 @@ impl MainWindow {
                         self.claims.drain(..).for_each(|responder| respond(responder, Err("the run is over".into())));
                     }
                 }
+                Ok(WindowEvent::Say(text)) => self.say(&text),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -211,6 +226,11 @@ impl MainWindow {
         if !changes.is_empty() {
             let _ = self.window.eval(format!("__fgcd.storageChanged({})", json!(changes)));
         }
+    }
+
+    /// The answer to a click, where the user is looking.
+    fn say(&self, text: &str) {
+        let _ = self.window.eval(format!("__fgcd.notice({})", json!(text)));
     }
 
     fn show_state(&self) {
@@ -245,7 +265,15 @@ impl MainWindow {
                 self.show_changes();
                 Ok(page_values(&self.storage).remove(extension_key(text("key")?)?).unwrap_or_default())
             }
-            "storageSet" => self.store(extension_key(text("key")?)?, call["value"].clone()),
+            "storageSet" => {
+                let key = extension_key(text("key")?)?;
+                // Upstream's own request for it is answered with yes (page/window-browser.ts).
+                #[cfg(target_os = "macos")]
+                if key == "local:notifyNewGames" && call["value"] == true {
+                    notify::ask_permission();
+                }
+                self.store(key, call["value"].clone())
+            }
             "badge" => self.store(BADGE_KEY, json!(text("text")?)),
             "alarmGet" => {
                 let name = text("name")?;
@@ -281,7 +309,14 @@ impl MainWindow {
                     Ok(Value::Null)
                 }
             },
-            "saveCsv" => save_csv(text("text")?),
+            "saveCsv" => {
+                let saved = save_csv(text("text")?);
+                self.say(&match &saved {
+                    Ok(name) => format!("Saved {name} in Downloads."),
+                    Err(error) => format!("The list was not saved: {error}."),
+                });
+                saved.map(Value::from)
+            }
             op => Err(format!("unknown call {op}")),
         }
     }
@@ -296,11 +331,15 @@ impl MainWindow {
 
     fn ask_tray(&self, click: &str) -> Result<Value, String> {
         if self.state.is_busy {
-            notify::show(TITLE, "FGCD is busy with a run or a sign-in window. Try again when it is done.");
+            self.say(busy_text(self.state.is_claiming));
             return Err("busy".into());
         }
         tell_tray(click)
     }
+}
+
+fn busy_text(is_claiming: bool) -> &'static str {
+    if is_claiming { "FGCD is still checking the stores. Try again when it's done." } else { "Close the store's window first, then try again." }
 }
 
 /// The tray keeps a sign-in or a check that comes while it is busy for later.
@@ -351,17 +390,13 @@ fn report_url(upstreams: &Url) -> Url {
     url
 }
 
-fn save_csv(text: &str) -> Result<Value, String> {
+/// Gives the file's name.
+fn save_csv(text: &str) -> Result<String, String> {
     let directory = dirs::download_dir().ok_or("no Downloads folder")?;
     // Its name is upstream's.
     let mut names = std::iter::once("claimed-games.csv".into()).chain((2..).map(|n| format!("claimed-games {n}.csv")));
-    let path = names.by_ref().map(|name| directory.join(name)).find(|path| !path.exists()).expect("the names never end");
-    let saved = write_private(&path, text);
-    match &saved {
-        Ok(()) => notify::show(TITLE, &format!("Saved {} in Downloads.", path.file_name().unwrap_or_default().display())),
-        Err(error) => notify::show(TITLE, &format!("The list was not saved: {error}.")),
-    }
-    saved.map(|()| Value::Null).map_err(|error| error.to_string())
+    let name: String = names.find(|name| !directory.join(name).exists()).expect("the names never end");
+    write_private(&directory.join(&name), text).map(|()| name).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -422,6 +457,21 @@ mod tests {
         }
         assert!(page.contains("__fgcdGiftBox"));
         assert_eq!(notify::GIFT_BOX.contains("menu bar"), cfg!(target_os = "macos"));
+    }
+
+    #[test]
+    fn the_trays_words_arrive_as_one_line_each() {
+        for word in [Word::Show, Word::State(State { is_busy: true, is_claiming: false }), Word::Say("a\nb".into())] {
+            let line = serde_json::to_string(&word).unwrap();
+            assert!(!line.contains('\n'));
+            assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);
+        }
+    }
+
+    #[test]
+    fn a_refused_click_says_what_to_wait_for() {
+        assert!(busy_text(true).contains("checking"));
+        assert!(busy_text(false).contains("Close"));
     }
 
     #[test]

@@ -38,6 +38,17 @@ pub fn is_allowed() -> bool {
     true
 }
 
+/// Whether the user said no. Before macOS has asked them, neither this nor `is_allowed` is so.
+#[cfg(target_os = "macos")]
+pub fn is_denied() -> bool {
+    macos::is_bundled() && macos::status().is_ok_and(macos::is_no)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn is_denied() -> bool {
+    false
+}
+
 #[cfg(target_os = "macos")]
 fn send(title: &str, body: &str) -> Result<(), String> {
     if macos::is_bundled() { macos::send(title, body) } else { macos::send_as_script_editor(title, body) }
@@ -150,14 +161,21 @@ mod macos {
     }
 
     pub fn is_authorized() -> Result<bool, String> {
+        status().map(|status| status == UNAuthorizationStatus::Authorized)
+    }
+
+    pub fn is_no(status: UNAuthorizationStatus) -> bool {
+        ![UNAuthorizationStatus::Authorized, UNAuthorizationStatus::NotDetermined].contains(&status)
+    }
+
+    pub fn status() -> Result<UNAuthorizationStatus, String> {
         let center = center();
-        let status = answer(|sender| {
+        answer(|sender| {
             center.getNotificationSettingsWithCompletionHandler(&RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
                 // SAFETY: macOS passes settings that live as long as the call.
                 let _ = sender.send(unsafe { settings.as_ref() }.authorizationStatus());
             }));
-        })?;
-        Ok(status == UNAuthorizationStatus::Authorized)
+        })
     }
 
     /// Returns once macOS has it, since the process may end right after.
@@ -228,7 +246,15 @@ pub fn is_user_present() -> bool {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
-    use super::macos::{is_app, is_bundled};
+    use super::macos::{is_app, is_bundled, is_no};
+    use objc2_user_notifications::UNAuthorizationStatus;
+
+    #[test]
+    fn nobody_said_no_before_macos_asked() {
+        assert!(!is_no(UNAuthorizationStatus::NotDetermined));
+        assert!(!is_no(UNAuthorizationStatus::Authorized));
+        assert!(is_no(UNAuthorizationStatus::Denied));
+    }
 
     #[test]
     fn only_an_app_has_notifications_of_its_own() {

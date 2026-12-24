@@ -28,6 +28,10 @@ pub struct View {
     pub status: Vec<String>,
     /// storage.json cannot be read: the menu is the status and Quit.
     pub is_unreadable: bool,
+    /// It cannot be read because it is damaged, so the user may start anew without it.
+    pub is_damaged: bool,
+    /// The user does not let FGCD show notifications.
+    pub is_muted: bool,
     pub needs_user: bool,
     pub is_busy: bool,
     pub is_claiming: bool,
@@ -43,9 +47,10 @@ pub struct View {
     pub start_at_login: bool,
 }
 
-pub fn unreadable_view(is_claiming: bool) -> View {
-    let status = vec!["Cannot read storage.json, so nothing is claimed".into()];
-    View { status, is_unreadable: true, needs_user: true, is_claiming, ..View::default() }
+pub fn unreadable_view(is_claiming: bool, is_damaged: bool) -> View {
+    let why = if is_damaged { "FGCD's settings file is damaged" } else { "Cannot read storage.json" };
+    let status = vec![format!("{why}, so nothing is claimed")];
+    View { status, is_unreadable: true, is_damaged, needs_user: true, is_claiming, ..View::default() }
 }
 
 /// utils/platformToggles.ts, resolvePlatformToggles: unset, Epic and Steam are on and the others off.
@@ -110,10 +115,15 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
             Some((shorten(&format!("{}: {code}", entry["title"].as_str()?)), page.to_string()))
         })
         .collect();
+    if !codes.is_empty() {
+        status.push("A code waits for you, see Codes to redeem yourself".into());
+    }
     View {
         status: status.iter().map(|line| shorten(line)).collect(),
         is_unreadable: false,
-        needs_user: own.is_moved || !waiting.is_empty() || needs_link || !signed_out.is_empty() || has_problem,
+        is_damaged: false,
+        is_muted: own.is_muted,
+        needs_user: own.is_moved || !waiting.is_empty() || needs_link || !codes.is_empty() || !signed_out.is_empty() || has_problem,
         is_busy: running.is_some(),
         is_claiming: running.is_some_and(is_claim_run),
         signed_in,
@@ -126,6 +136,11 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         automatic: own.automatic,
         start_at_login: own.start_at_login,
     }
+}
+
+/// The games with a code that only the user can redeem.
+pub fn games_with_codes(storage: &Storage) -> Vec<&str> {
+    storage.get("local:pendingRedemptions").as_array().into_iter().flatten().filter_map(|entry| entry["title"].as_str()).collect()
 }
 
 /// In whole hours or days, so that the menu is rarely built again.
@@ -156,7 +171,13 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
     for line in &view.status {
         menu = menu.item(&MenuItemBuilder::new(line).enabled(false).build(app)?);
     }
+    if view.is_muted {
+        menu = menu.text("notifications", "Turn on notifications…");
+    }
     if view.is_unreadable {
+        if view.is_damaged {
+            menu = menu.separator().text("start-anew", "Start over with empty settings");
+        }
         return menu.separator().text("quit", quit_label(view.is_claiming)).build();
     }
     let mut sign_in = SubmenuBuilder::new(app, "Sign in");
@@ -335,7 +356,11 @@ mod tests {
                 { "code": "no title" },
             ]),
         )]);
-        let codes = view(&storage, None, &[], &OWN).codes;
+        assert_eq!(games_with_codes(&storage), ["A", "B"]);
+        let view = view(&storage, None, &[], &OWN);
+        assert_eq!(view.status[2], "A code waits for you, see Codes to redeem yourself");
+        assert!(view.needs_user, "it expires");
+        let codes = view.codes;
         assert_eq!(codes[0], ("A: X-1".into(), "https://www.gog.com/redeem/X-1".into()));
         assert_eq!(codes[1], ("B: open the page for the code".into(), String::new()));
         assert_eq!(codes.len(), 2);

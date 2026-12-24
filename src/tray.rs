@@ -21,8 +21,8 @@ use crate::claim::link;
 use crate::flow::{self, Pending, Told};
 use crate::notify::GIFT_BOX;
 use crate::schedule::{self, ALARMS_KEY};
-use crate::storage::{INSTALLED_KEY, Storage, write_private};
-use crate::window::{self, State};
+use crate::storage::{INSTALLED_KEY, Storage, is_damaged, set_aside, write_private};
+use crate::window::{State, Word};
 use crate::{EXIT_BUSY, autostart, notify, sessions, update};
 use menu::{Own, View};
 
@@ -41,7 +41,6 @@ const UPDATING: &str = "Updating FGCD";
 pub const MOVED: &str = "FGCD was moved. Quit it and open it again.";
 const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is FGCD in your Applications folder? You can also \
     download it from github.com/leow427/Free-Game-Claimer-Desktop/releases.";
-const UNREADABLE: &str = "FGCD can't read its file storage.json, so it claims nothing. Quit FGCD and open it again.";
 /// Left by a second start for the running FGCD.
 const OPEN_REQUEST: &str = "open.request";
 /// Between two looks for it: soon enough for a double-click to feel answered.
@@ -179,8 +178,10 @@ struct Tray {
     is_moved: bool,
     is_moved_told: bool,
     are_notices_allowed: bool,
+    /// Not the opposite: macOS may not have asked the user yet.
+    are_notices_denied: bool,
     did_notice_fail: bool,
-    /// When the two above were last set anew.
+    /// When the three above were last set anew.
     notices_looked_at: Option<Instant>,
     /// The wall clock and `Instant` at the last tick.
     last_tick: (u64, Instant),
@@ -206,9 +207,9 @@ struct Window {
 }
 
 impl Window {
-    fn tell(&mut self, line: &str) {
+    fn tell(&mut self, word: &Word) {
         if let Some(stdin) = &mut self.process.stdin {
-            let _ = writeln!(stdin, "{line}");
+            let _ = writeln!(stdin, "{}", serde_json::to_string(word).expect("the word serializes"));
         }
     }
 }
@@ -239,6 +240,7 @@ impl Tray {
             is_moved: false,
             is_moved_told: false,
             are_notices_allowed: true,
+            are_notices_denied: false,
             did_notice_fail: false,
             notices_looked_at: None,
             last_tick: (now_ms(), Instant::now()),
@@ -264,6 +266,7 @@ impl Tray {
         self.look_at_the_clocks(now);
         if self.notices_looked_at.is_none_or(|at| at.elapsed() >= NOTICE_REST) {
             self.are_notices_allowed = notify::is_allowed();
+            self.are_notices_denied = notify::is_denied();
             self.did_notice_fail = false;
             self.notices_looked_at = Some(Instant::now());
         }
@@ -302,9 +305,10 @@ impl Tray {
                 eprintln!("fgcd: cannot read storage.json: {error}");
                 self.failed_reads += 1;
                 if self.failed_reads > 1 {
-                    self.draw(menu::unreadable_view(self.is_claiming()));
+                    let is_damaged = is_damaged(&self.data_dir.join("storage.json"));
+                    self.draw(menu::unreadable_view(self.is_claiming(), is_damaged));
                     if !self.is_unreadable_told && notify::is_user_present() {
-                        self.is_unreadable_told = self.show_unasked(UNREADABLE);
+                        self.is_unreadable_told = self.show_unasked(&unreadable_notice(is_damaged));
                     }
                     // It needs nothing from the file, and may bring the FGCD that can read it.
                     self.update_fgcd(now);
@@ -340,6 +344,8 @@ impl Tray {
             self.tell(|told| flow::is_link_notice_due(needs_link, told, is_user_present).then(link_notice));
             let signed_out = menu::signed_out(&storage);
             self.tell(|told| flow::signed_out_notice(&signed_out, told, is_user_present));
+            let codes = menu::games_with_codes(&storage);
+            self.tell(|told| flow::code_notice(&codes, told, is_user_present));
         }
         let running = self.child.as_ref().map(|child| child.what);
         let waiting: Vec<(&str, &str)> =
@@ -348,7 +354,7 @@ impl Tray {
             automatic: is_active,
             start_at_login: self.start_at_login,
             is_moved: self.is_moved,
-            is_muted: !self.are_notices_allowed,
+            is_muted: self.are_notices_denied,
             now,
         };
         self.draw(menu::view(&storage, running, &waiting, &own));
@@ -445,6 +451,16 @@ impl Tray {
                     notify::show(TITLE, &format!("Claim automatically was not changed: {error}."));
                 }
             }
+            // Only macOS has such a switch FGCD knows of.
+            "notifications" => open_in_browser(&format!(
+                "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={}",
+                self.app.config().identifier
+            )),
+            "start-anew" => {
+                if let Err(error) = set_aside(&self.data_dir.join("storage.json")) {
+                    notify::show(TITLE, &format!("The settings file could not be put aside: {error}."));
+                }
+            }
             "login" => {
                 let id = &self.app.config().identifier;
                 if let Err(error) = autostart::set(!self.start_at_login, id) {
@@ -484,14 +500,22 @@ impl Tray {
         let args = ["signin", store];
         match &self.child {
             None => self.start(&args, SIGN_IN, true),
-            Some(child) if child.args == args => notify::show(TITLE, "That sign-in window is already open."),
+            Some(child) if child.args == args => self.answer("That sign-in window is already open."),
             Some(child) => {
                 let ending = if [SIGN_IN, STORE].contains(&child.what) { "the open one is closed" } else { "the current run is over" };
-                notify::show(TITLE, &format!("The sign-in window will open when {ending}."));
+                self.answer(&format!("The sign-in window will open when {ending}."));
                 if !self.sign_ins.iter().any(|waiting| waiting == store) {
                     self.sign_ins.push(store.into());
                 }
             }
+        }
+    }
+
+    /// To a click in the main window, which shows it: notifications may be off, or not allowed yet.
+    fn answer(&mut self, text: &str) {
+        match &mut self.window {
+            Some(window) => window.tell(&Word::Say(text.into())),
+            None => notify::show(TITLE, text),
         }
     }
 
@@ -505,7 +529,7 @@ impl Tray {
         // It may just have been closed.
         self.update_window();
         if let Some(window) = &mut self.window {
-            return window.tell(window::SHOW);
+            return window.tell(&Word::Show);
         }
         let spawned = std::env::current_exe()
             .and_then(|exe| Command::new(exe).arg("window").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn());
@@ -547,7 +571,7 @@ impl Tray {
         // The first look-up too, or upstream's popup would offer a claim that is then refused.
         let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(is_claim_run) };
         if window.told != Some(state) {
-            window.tell(&serde_json::to_string(&state).expect("the state serializes"));
+            window.tell(&Word::State(state));
             window.told = Some(state);
         }
     }
@@ -615,6 +639,13 @@ fn is_app_gone(error: &std::io::Error) -> bool {
     cfg!(target_os = "macos") && error.kind() == std::io::ErrorKind::NotFound
 }
 
+fn unreadable_notice(is_damaged: bool) -> String {
+    if is_damaged {
+        return format!("FGCD's settings file is damaged, so it claims nothing. Click {GIFT_BOX} and choose \"Start over with empty settings\".");
+    }
+    "FGCD can't read its file storage.json, so it claims nothing. If a newer FGCD was installed before, install that one again.".into()
+}
+
 fn link_notice() -> String {
     format!(
         "Amazon doesn't know your Epic account yet, so Prime Gaming's Epic games can't be claimed. Click {GIFT_BOX} and choose \
@@ -638,7 +669,7 @@ fn failure_notice(what: &str, code: Option<i32>) -> Option<String> {
     })
 }
 
-/// `page` is an https address, checked by the caller.
+/// `page` is an https address, or a settings page of the system's, checked by the caller.
 pub fn open_in_browser(page: &str) {
     #[cfg(target_os = "macos")]
     let command = Command::new("/usr/bin/open").arg(page).status();
