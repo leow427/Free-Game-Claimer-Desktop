@@ -7,6 +7,7 @@ mod extension;
 mod flow;
 mod notify;
 mod pages;
+mod report;
 mod schedule;
 mod sessions;
 mod signin;
@@ -93,7 +94,7 @@ fn main() {
             None => usage(&format!("unknown store: {}", args[1])),
         },
         // The tray's, which it talks to over its standard input and output.
-        Some("window") if args.len() == 1 => window::run(context, open_storage()),
+        Some("window") if args.len() == 1 => window::run(context, open_storage(), log_path),
         // Any other build has nothing to replace, and would take the installed one's place.
         Some("update") if args.len() == 1 && update::is_installed() => {
             // Not under a claim run that an earlier tray left going.

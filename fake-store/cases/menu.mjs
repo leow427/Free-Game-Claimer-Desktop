@@ -127,6 +127,40 @@ export const cases = [
         },
     },
     {
+        name: "report a bug from the menu",
+        async play({ store, app }) {
+            const { user } = app;
+            const { main } = await open(app);
+            await user.close(main);
+            await user.gone(MAIN);
+            // The window only starts then.
+            await user.choose("Report a bug…");
+            const window = await user.window(MAIN, 60_000);
+            await user.reads(window, "It's anonymous unless you add your email.");
+            await user.type(window, "What happened?", "The lantern went out.");
+            await app.show("a bug report");
+            store.isInboxFull = true;
+            await user.click(window, "Send report");
+            await user.reads(window, "Couldn't send the report.");
+            await user.click(window, "Report on GitHub instead");
+            await until("the issue in the browser", () => user.opened.some((address) => address.includes("/issues/new?") && address.includes("The+lantern+went+out.")));
+            deepEqual(store.reports, []);
+            store.isInboxFull = false;
+            await user.click(window, "Send report");
+            await user.reads(window, "Sent. Thank you for the report.");
+            equal(store.reports.length, 1);
+            const [{ message, ...others }] = store.reports;
+            deepEqual(others, { _subject: "FGCD bug report" }, "it is anonymous");
+            for (const part of ["The lantern went out.", "Diagnostics\nExtension: ", "FGCD's log: not included"]) ok(message.includes(part), message);
+            // The button in the header, with an empty form.
+            await user.click(window, "Close");
+            await user.click(window, "Report a bug");
+            await user.type(window, "Your email, if you'd like a reply (optional)", "someone@example.com");
+            await user.reads(window, "your words, your email address, FGCD's version");
+            ok(!(await user.read(window)).includes("Thank you for the report."));
+        },
+    },
+    {
         name: "quit during a claim run",
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];

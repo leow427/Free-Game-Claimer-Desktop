@@ -266,8 +266,8 @@ struct Running {
 struct Window {
     process: Child,
     told: Option<State>,
-    /// Told to come to the front, and it has not said yet that it is there: it may be closing.
-    is_wanted: bool,
+    /// The word that asked it to come to the front, until it says that it is there: it may be closing.
+    wanted: Option<Word>,
 }
 
 impl Window {
@@ -539,11 +539,11 @@ impl Tray {
                 // Not the menu, which may be open.
                 return;
             }
-            "open" => self.open_window(),
-            // The main window's answer to `Word::Show`.
+            "open" | menu::REPORT => self.open_window(word_for(id)),
+            // The main window's answer to `Word::Show` and `Word::Report`.
             "shown" => {
                 if let Some(window) = &mut self.window {
-                    window.is_wanted = false;
+                    window.wanted = None;
                 }
                 return;
             }
@@ -575,7 +575,7 @@ impl Tray {
             )),
             "start-anew" => {
                 match set_aside(&self.data_dir.join("storage.json")) {
-                    Ok(()) => self.open_window(),
+                    Ok(()) => self.open_window(Word::Show),
                     Err(error) => notify::show(TITLE, &format!("The settings file could not be put aside: {error}.")),
                 }
             }
@@ -658,12 +658,14 @@ impl Tray {
         self.start(&["claim", "--scheduled"], if is_first { "Looking up the games" } else { CLAIMING }, false);
     }
 
-    fn open_window(&mut self) {
+    /// `word`: `Show` or `Report`.
+    fn open_window(&mut self, word: Word) {
         // It may just have been closed.
         self.update_window();
         if let Some(window) = &mut self.window {
-            window.is_wanted = true;
-            return window.tell(&Word::Show);
+            window.tell(&word);
+            window.wanted = Some(word);
+            return;
         }
         // The window would end at once.
         let settings = self.data_dir.join("storage.json");
@@ -684,7 +686,12 @@ impl Tray {
                         let _ = clicks.send(line);
                     }
                 });
-                self.window = Some(Window { process, told: None, is_wanted: false });
+                let mut window = Window { process, told: None, wanted: None };
+                // It shows itself once it can.
+                if word != Word::Show {
+                    window.tell(&word);
+                }
+                self.window = Some(window);
             }
             Err(_) if self.is_moved => self.is_moved_told |= notify::try_show(TITLE, MOVED),
             Err(error) => notify::show(TITLE, &format!("The window did not open: {error}.")),
@@ -696,10 +703,10 @@ impl Tray {
             return;
         };
         if let Ok(Some(status)) = window.process.try_wait() {
-            let is_wanted = window.is_wanted;
+            let wanted = window.wanted.take();
             self.window = None;
-            if is_wanted {
-                return self.open_window();
+            if let Some(word) = wanted {
+                return self.open_window(word);
             }
             if !status.success() {
                 notify::show(TITLE, "The window closed because of an error.");
@@ -762,6 +769,11 @@ impl Tray {
             eprintln!("fgcd: could not save the settings: {error}");
         }
     }
+}
+
+/// What a click that opens the main window has to tell it.
+fn word_for(id: &str) -> Word {
+    if id == menu::REPORT { Word::Report } else { Word::Show }
 }
 
 /// From the same place. It waits for this process to end.
@@ -886,6 +898,12 @@ mod tests {
         let turned_off = Settings { is_login_settled: true, ..Settings::default() };
         assert!(is_settled(Some(&serde_json::to_string(&turned_off).unwrap())));
         assert!(!Settings::read(Path::new("/nonexistent/tray.json")).is_login_settled);
+    }
+
+    #[test]
+    fn the_menus_report_item_opens_the_window_with_the_form() {
+        assert_eq!(word_for(menu::REPORT), Word::Report);
+        assert_eq!(word_for("open"), Word::Show);
     }
 
     #[test]
