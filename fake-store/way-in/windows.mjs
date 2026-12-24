@@ -1,12 +1,13 @@
 // The way in on Windows: the environment variables of WebView2 itself. The test user's part is outside the app there:
 // user-windows.ps1 sees and uses the windows and the menu, and WebView2's debugging port the pages.
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { promisify } from "node:util";
 
 const PREFIX = "fgcd-fake-store-";
 const LOOK_MS = 200;
@@ -56,11 +57,12 @@ function evaluate(address, expression) {
     });
 }
 
-/** The page in that window: of those whose host the title names, or else of all, the one at the window's place. */
+/** The page in that window, if there is one yet: of those whose host the title names, or else of all, the one at its place. */
 async function pageIn({ dir, pid }, id) {
     const window = (await ask({ do: "windows", pid })).find((one) => one.id === id);
     if (!window) throw new Error("the window is gone");
     const file = join(dir, "webview", "EBWebView", "DevToolsActivePort");
+    if (!existsSync(file)) return null;
     const [port] = readFileSync(file, "utf8").split("\n");
     const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     const pages = targets.filter(({ type }) => type === "page");
@@ -70,8 +72,7 @@ async function pageIn({ dir, pid }, id) {
         return { address, distance: Math.hypot(left - window.left, top - window.top) };
     }));
     placed.sort((one, other) => one.distance - other.distance);
-    if (!placed[0]) throw new Error("the window has no page");
-    return placed[0].address;
+    return placed[0]?.address;
 }
 
 /** One process of a test copy tells the test user of itself and answers, as the library does on the other systems. */
@@ -88,10 +89,9 @@ function meet({ pid, name, command }) {
     createInterface({ input: socket }).on("line", async (line) => {
         const { id, ...question } = JSON.parse(line);
         try {
-            const value = question.do === "script"
-                ? await evaluate(await pageIn({ dir, pid }, question.window), question.script)
-                : await ask({ ...question, pid });
-            say({ id, value });
+            if (question.do !== "script") return say({ id, value: await ask({ ...question, pid }) });
+            const page = await pageIn({ dir, pid }, question.window);
+            say({ id, value: page ? await evaluate(page, question.script) : null });
         } catch (error) {
             say({ id, error: error.message });
         }
@@ -100,7 +100,7 @@ function meet({ pid, name, command }) {
 
 let lastNotice = 0;
 
-/** Windows does not say which program sent one, so each copy that runs hears of it. */
+/** Windows does not say which program sent one, so each copy that runs hears of it: a case that waits for one has a game of its own. */
 async function hearNotices(isFirst) {
     if (!existsSync(NOTIFICATIONS)) return;
     // Not at the top: Node warns of it on every system.
@@ -163,12 +163,14 @@ export const windows = {
         };
     },
     isLoaded: () => true,
+    /** WebView2 asks Microsoft for its own settings. They are refused like all others. */
+    isOwnHost: (host) => /\.(microsoft|skype|msn)\.com$/.test(host),
     picture(path) {
-        execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        return promisify(execFile)("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
 [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-$image.Save('${path}')`], { stdio: "inherit" });
+$image.Save('${path}')`]);
     },
     forget: (name) => copies.delete(name),
     /** At the very end. */

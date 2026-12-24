@@ -144,9 +144,11 @@ function checkout(game) {
     // The order's button says "Pay Now" until Epic's pricing answers.
     const unpriced = '<div id="purchase-app-root"><h6>Checkout</h6><button type="button" disabled=""><span class="eds-button__label">Pay Now</span></button></div>';
     const style = `<style>#h_captcha_checkbox_checkout_free_prod iframe { width: 0; height: 0; border: 0 }
-#talon_container_checkout_free_prod { position: fixed; inset: 0 }
-#talon_container_checkout_free_prod:not(.is-shown) { display: none }
-#talon_container_checkout_free_prod iframe { width: 400px; height: 600px }</style>`;
+#talon_container_checkout_free_prod { position: fixed; inset: 0; overflow: auto; background: #121212; color: #fff; text-align: center }
+#talon_container_checkout_free_prod:not(.is-shown), .talon_error_container { display: none }
+.talon_close_button { position: absolute; top: 16px; right: 16px }
+.talon_logo { height: 48px; margin-top: 16px }
+#talon_container_checkout_free_prod iframe { width: 400px; height: 300px }</style>`;
     return before.replace("</head>", `${style}</head>`) + unpriced + after.replace("</body>",
         `<template id="priced">${game.price ? paid(game) : app}</template>${inline(checkoutScript, game.id)}</body>`);
 }

@@ -5,11 +5,11 @@
 
 import { execFileSync } from "node:child_process";
 import { lookup } from "node:dns/promises";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { App, remove, removeAll } from "./app.mjs";
+import { App, stopAll } from "./app.mjs";
 import { makeCertificate } from "./certificate.mjs";
 import { epic } from "./epic.mjs";
 import { gog } from "./gog.mjs";
@@ -56,6 +56,7 @@ function buildApp() {
 function checkAlways(store, server, app) {
     const paid = [...store.games, ...store.steamGames].filter(({ price }) => price).map(({ slug }) => slug);
     const said = app.output + JSON.stringify(app.stored());
+    const unknown = [...server.refused].filter((host) => !wayIn.isOwnHost?.(host));
     const secrets = Object.values(ACCOUNT).filter((secret) => said.includes(secret));
     const wrong = [
         [store.orders.some((slug) => paid.includes(slug)), "a paid order was made"],
@@ -64,7 +65,7 @@ function checkAlways(store, server, app) {
         [secrets.length > 0, `in the output or the storage: ${secrets}`],
         [server.requests.length === 0, "nothing reached the fake store"],
         [server.errors.length > 0, `the fake store failed: ${server.errors}`],
-        [server.refused.size > 0, `the fake store does not play ${[...server.refused].join(", ")}`],
+        [unknown.length > 0, `the fake store does not play ${unknown.join(", ")}`],
     ].filter(([isWrong]) => isWrong).map(([, why]) => why);
     if (wrong.length > 0) throw new Error(wrong.join("; "));
 }
@@ -98,7 +99,7 @@ async function play(program, { name, play }, number) {
     } catch (error) {
         const { actual, expected } = error;
         screen = await app.user.describe();
-        app.picture(`${report}.png`);
+        await app.picture(`${report}.png`);
         reason = expected === undefined ? error.message : `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
     }
     await app.stop();
@@ -115,15 +116,19 @@ async function play(program, { name, play }, number) {
         writeFileSync(`${report}.log`, `${reason}\n\n${app.output}\n${screen}\n\nRequests\n${requests.join("\n")}\n`);
         reason += ` (${relative(root, report)}.log)`;
     }
-    app.remove();
+    await app.remove();
     console.log(`${reason ? "FAILED" : "ok    "} ${name}, ${seconds} s${reason ? `: ${reason}` : ""}`);
     return { name, seconds, reason };
 }
 
 process.on("exit", () => {
-    removeAll();
+    stopAll();
     wayIn?.leave?.();
-    remove(work);
+    try {
+        rmSync(work, { recursive: true, force: true, maxRetries: 3 });
+    } catch ({ code }) {
+        console.error(`still in use: ${work} (${code})`);
+    }
 });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(130));
 

@@ -34,6 +34,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Management;
+using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -42,6 +43,9 @@ using System.Web.Script.Serialization;
 public static class Hands {
     delegate bool OnWindow(IntPtr window, IntPtr data);
     [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct Place { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct Icon { public int Size; public IntPtr Window; public uint Id; public Guid Guid; }
+    [DllImport("shell32")] static extern int Shell_NotifyIconGetRect(ref Icon icon, out Place place);
     [DllImport("user32")] static extern bool EnumWindows(OnWindow found, IntPtr data);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
@@ -138,8 +142,37 @@ public static class Hands {
         return items;
     }
 
+    /// Whether the icon is in the taskbar. Its number there is the first or second its program gave out.
+    static int PlaceOf(IntPtr window) {
+        int result = 0;
+        for (uint id = 0; id < 4; id++) {
+            Icon icon = new Icon { Size = Marshal.SizeOf(typeof(Icon)), Window = window, Id = id };
+            Place place;
+            result = Shell_NotifyIconGetRect(ref icon, out place);
+            if (result == 0) return 0;
+        }
+        return result;
+    }
+
+    /// Windows hides new icons behind the ^ arrow, where a menu opens only while the arrow is. This is a user who drags it out.
+    static void TakeOut(int pid, IntPtr icon) {
+        string name = Process.GetProcessById(pid).ProcessName;
+        int result = 0;
+        for (int tries = 0; tries < 80; tries++) {
+            result = PlaceOf(icon);
+            if (result == 0) return;
+            using (RegistryKey all = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings"))
+                foreach (string one in all == null ? new string[0] : all.GetSubKeyNames())
+                    using (RegistryKey own = all.OpenSubKey(one, true))
+                        if (((string)own.GetValue("ExecutablePath", "")).EndsWith("\\" + name + ".exe")) own.SetValue("IsPromoted", 1);
+            Thread.Sleep(50);
+        }
+        throw new Exception("the icon is not in the taskbar: 0x" + result.ToString("x"));
+    }
+
     /// Opens the menu as a right-click on the icon does, reads it and closes it again.
     static List<Dictionary<string, object>> Menu(int pid, IntPtr icon) {
+        TakeOut(pid, icon);
         PostMessage(icon, WM_USER_TRAYICON, IntPtr.Zero, (IntPtr)WM_RBUTTONUP);
         for (int tries = 0; tries < 60; tries++) {
             Thread.Sleep(50);

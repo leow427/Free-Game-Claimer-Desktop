@@ -10,9 +10,13 @@ const slugOf = (title) => title.toLowerCase().replaceAll(" ", "-");
 export const epicGame = (title, more = {}) => ({ title, slug: slugOf(title), id: hash(title), namespace: hash(`of ${title}`), ...more });
 export const freebie = (title) => ({ title, slug: slugOf(title), uuid: hash(title).replace(/(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-") });
 
-/** As the tray finds it when a scheduled run is due. */
-export const due = () => ({
+const checked = (hoursAgo) => ({
     "local:claimFrequency": "every_6_hours",
-    "local:lastOpened": new Date(Date.now() - 7 * HOUR).toISOString(),
-    "fgcd:alarms": [{ name: "checkFreeGames", scheduledTime: Date.now() - 60_000, periodInMinutes: 360 }],
+    "local:lastOpened": new Date(Date.now() - hoursAgo * HOUR).toISOString(),
+    "fgcd:alarms": [{ name: "checkFreeGames", scheduledTime: Date.now() + (6 - hoursAgo) * HOUR, periodInMinutes: 360 }],
 });
+
+/** As the tray finds it when a scheduled run is due. */
+export const due = () => checked(7);
+/** When the last run was an hour ago, so that the app starts none by itself. */
+export const rested = () => checked(1);

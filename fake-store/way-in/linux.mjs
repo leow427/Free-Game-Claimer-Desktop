@@ -1,9 +1,10 @@
 // The way in on Linux: a library loaded into the test copy, and a message bus of its own for its notifications. It needs
 // gcc, WebKitGTK's development files and dbus-daemon, which a build of FGCD needs as well, and a desktop or xvfb-run.
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 const run = (program, ...args) => execFileSync(program, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 /** By the copy's name: its message bus, { address, pid }. */
@@ -40,7 +41,7 @@ export const linux = {
         GDK_BACKEND: "x11",
     }),
     isLoaded: (complaints) => complaints.includes("redirect: loaded"),
-    picture: (path) => run("import", "-window", "root", path),
+    picture: (path) => promisify(execFile)("import", ["-window", "root", path]),
     forget(name) {
         const bus = buses.get(name);
         buses.delete(name);

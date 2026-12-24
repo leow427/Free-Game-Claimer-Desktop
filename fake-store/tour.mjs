@@ -46,7 +46,7 @@ export const tour = (file) => ({
             const problem = await Promise.resolve(does[name](...rest)).then(() => "", ({ message }) => `This did not work: ${message}\n`);
             await wait(REST_MS);
             const at = join(out, String(number + 1).padStart(2, "0"));
-            wayIn.picture(`${at}.png`);
+            await wayIn.picture(`${at}.png`);
             const menu = await user.menu().catch(() => []);
             const notices = user.notices.slice(told[0]).map(({ title, body }) => `  ${title}: ${body}`);
             const opened = user.opened.slice(told[1]).map((page) => `  ${page}`);

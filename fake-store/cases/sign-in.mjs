@@ -62,7 +62,9 @@ export const cases = [
         async play({ store, app }) {
             store.signedIn.clear();
             const run = app.start(["signin", "epic"]);
-            await app.user.close(await app.user.window("Sign in to Epic Games"));
+            const window = await app.user.window("Sign in to Epic Games");
+            await app.user.reads(window, "Password");
+            await app.user.close(window);
             equal(await run.ended, 0);
             ok(app.stored()["local:epicLoggedIn"] !== true);
         },

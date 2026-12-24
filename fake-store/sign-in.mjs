@@ -15,13 +15,15 @@ function script({ path, next }) {
         if (!problem) location.href = new URLSearchParams(location.search).get("redirectUrl") ?? next;
     };
     form.addEventListener("submit", (event) => { event.preventDefault(); send(false); });
+    // A click before this would send the form the browser's own way.
+    form.querySelector("button").disabled = false;
     window.addEventListener("message", ({ data }) => { if (data === "captcha-solved") send(true); });
 }
 
 /** `path`: where the form goes, see `signIn`. `next`: the page after it, unless the address names one as `redirectUrl`. */
 export const signInForm = ({ path, next, nameLabel = "Email", buttonLabel = "Sign in" }) => `<form id="sign-in">
 <label>${nameLabel}<input name="email" type="text"></label><label>Password<input name="password" type="password"></label>
-<label><input name="remember" type="checkbox">Remember me</label><button type="submit">${buttonLabel}</button>
+<label><input name="remember" type="checkbox">Remember me</label><button type="submit" disabled>${buttonLabel}</button>
 <p id="sign-in-problem" role="alert"></p></form>
 <iframe id="sign-in-captcha" title="hCaptcha challenge" src="https://newassets.hcaptcha.com/captcha/v1/fake/static/hcaptcha.html" style="width:0;height:0;border:0"></iframe>
 <script>(${script})(${JSON.stringify({ path, next })})</script>`;
@@ -38,7 +40,8 @@ export function signIn(store, id, body) {
 /** The captcha's own page, in a frame. The test user cannot reach into it and asks it to click (hands.mjs). */
 export const captchaSites = {
     "newassets.hcaptcha.com": () => ({
-        html: `<!DOCTYPE html><title>hCaptcha</title><p>One more step</p><button type="button">I am human</button><script>
+        html: `<!DOCTYPE html><title>hCaptcha</title><body style="font:20px sans-serif;text-align:center;background:#fff"><p>Made-up captcha</p>
+<button type="button" style="font:inherit;padding:16px">I am human</button><script>
 const button = document.querySelector("button");
 button.addEventListener("click", () => parent.postMessage("captcha-solved", "*"));
 window.addEventListener("message", ({ data }) => { if (data === "click") button.click(); });</script>`,

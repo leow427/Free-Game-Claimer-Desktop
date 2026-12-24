@@ -6,7 +6,8 @@
 //   environment({ work, dir, name, port, userPort })   for each process of the copy: the fake store is at 127.0.0.1:<port>, the
 //                         test user listens at 127.0.0.1:<userPort>, and `dir` is the data folder of the copy with that `name`
 //   isLoaded(complaints)  whether the process, going by its standard error, really took the way in
-//   picture(path)         a picture of the whole screen as a PNG
+//   picture(path)         once done, a picture of the whole screen as a PNG
+//   isOwnHost(host)       optional: whether the webview itself asks that host for something, whatever page is open
 //   forget(name)          what the system kept under the copy's name, deleted
 //   leave()               at the very end, where something of its own still runs
 

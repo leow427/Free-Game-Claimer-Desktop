@@ -233,8 +233,8 @@ static void hear(const char *line) {
     else if (!strcmp(what, "close")) {
         answer(question, jsc_value_new_boolean(json, TRUE), NULL);
         gtk_window_close(GTK_WINDOW(window));
-    } else if (!webkit_web_view_get_main_resource(WEBKIT_WEB_VIEW(find_in(window, WEBKIT_TYPE_WEB_VIEW)))) {
-        // A script in a window without a page yet gets no answer and keeps the first one from loading.
+    } else if (!g_object_get_data(G_OBJECT(find_in(window, WEBKIT_TYPE_WEB_VIEW)), "has-page")) {
+        // See redirect-linux.c.
         answer(question, NULL, NULL);
     } else {
         char *script = text_of(question, "script");

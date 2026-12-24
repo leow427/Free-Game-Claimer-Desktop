@@ -1,7 +1,8 @@
 // A copy of the ordinary app under a name and with a data folder of its own, and its processes.
 
 import { spawn } from "node:child_process";
-import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { startUser } from "./user.mjs";
 import { wayIn } from "./way-in/index.mjs";
@@ -14,14 +15,9 @@ const { version: upstreamVersion } = JSON.parse(
 
 const apps = new Set();
 
-/** WebView2's helper processes can hold files for a while after the app is gone. */
-export function remove(dir) {
-    try {
-        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    } catch (error) {
-        console.error(`still in use: ${dir} (${error.code})`);
-    }
-}
+/** WebView2's helper processes can hold files for a while after the app is gone. Meanwhile the other cases go on. */
+const remove = (dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    .catch(({ code }) => console.error(`still in use: ${dir} (${code})`));
 
 /** One process of the app: `events()` are the lines of its log so far, `ended` comes with its exit code. */
 class Run {
@@ -133,11 +129,11 @@ export class App {
     }
 
     /** A picture of the screen as it is now, among the logs. Never on somebody's own computer. */
-    picture(path) {
+    async picture(path) {
         if (!process.env.CI) return;
         try {
             mkdirSync(dirname(path), { recursive: true });
-            wayIn.picture(path);
+            await wayIn.picture(path);
         } catch (error) {
             console.error(`no picture: ${error.message}`);
         }
@@ -157,18 +153,22 @@ export class App {
         this.user.stop();
     }
 
-    remove() {
-        remove(this.dir);
+    async remove() {
+        this.forget();
+        await remove(this.dir);
+    }
+
+    forget() {
+        apps.delete(this);
         // Only ever a test copy's.
         if (this.name.startsWith(PREFIX)) wayIn.forget(this.name);
-        apps.delete(this);
     }
 }
 
-/** For the end of the tests, however it comes. */
-export function removeAll() {
+/** For the end of the tests, however it comes. Their folders go with the one they are in. */
+export function stopAll() {
     for (const app of apps) {
         app.stopNow();
-        app.remove();
+        app.forget();
     }
 }

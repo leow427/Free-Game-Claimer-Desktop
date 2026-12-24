@@ -24,6 +24,18 @@ static void send_to_fake_store(WebKitWebContext *context) {
     g_free(address);
 }
 
+/// For the test user: a script in a window whose first page is still on its way keeps that page from loading.
+static void on_load(WebKitWebView *view, WebKitLoadEvent event, gpointer data) {
+    if (event >= WEBKIT_LOAD_COMMITTED) g_object_set_data(G_OBJECT(view), "has-page", view);
+}
+
+static void before_load(WebKitWebView *view) {
+    send_to_fake_store(webkit_web_view_get_context(view));
+    if (g_object_get_data(G_OBJECT(view), "is-followed")) return;
+    g_object_set_data(G_OBJECT(view), "is-followed", view);
+    g_signal_connect(view, "load-changed", G_CALLBACK(on_load), NULL);
+}
+
 // Each webview's context passes one of these before its first page.
 
 void webkit_web_context_register_uri_scheme(WebKitWebContext *context, const char *scheme, WebKitURISchemeRequestCallback callback,
@@ -33,12 +45,12 @@ void webkit_web_context_register_uri_scheme(WebKitWebContext *context, const cha
 }
 
 void webkit_web_view_load_uri(WebKitWebView *view, const char *address) {
-    send_to_fake_store(webkit_web_view_get_context(view));
+    before_load(view);
     REAL(webkit_web_view_load_uri)(view, address);
 }
 
 void webkit_web_view_load_request(WebKitWebView *view, WebKitURIRequest *request) {
-    send_to_fake_store(webkit_web_view_get_context(view));
+    before_load(view);
     REAL(webkit_web_view_load_request)(view, request);
 }
 
