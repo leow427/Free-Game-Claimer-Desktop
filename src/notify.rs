@@ -74,7 +74,33 @@ pub fn ask_permission() {
 
 #[cfg(not(target_os = "macos"))]
 fn send(title: &str, body: &str) -> Result<(), String> {
-    notify_rust::Notification::new().summary(title).body(body).show().map(|_| ()).map_err(|error| error.to_string())
+    let mut notification = notify_rust::Notification::new();
+    notification.summary(title).body(body);
+    #[cfg(target_os = "windows")]
+    if is_installed() {
+        notification.app_id(IDENTIFIER);
+    }
+    notification.show().map(|_| ()).map_err(|error| error.to_string())
+}
+
+/// `identifier` in tauri.conf.json, which the installer gives FGCD's entry in the Start menu.
+#[cfg(any(target_os = "windows", test))]
+const IDENTIFIER: &str = "io.github.leow427.fgcd";
+
+/// Whether the installer put FGCD here. Windows shows nothing for a program without an entry in the Start menu that gives a
+/// name of its own; the notification library then uses PowerShell's.
+#[cfg(target_os = "windows")]
+fn is_installed() -> bool {
+    std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists())
+}
+
+#[cfg(test)]
+mod identifier_test {
+    #[test]
+    fn notifications_use_the_name_the_installer_gives() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["identifier"], super::IDENTIFIER);
+    }
 }
 
 #[cfg(target_os = "macos")]
