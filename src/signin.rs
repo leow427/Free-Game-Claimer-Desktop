@@ -244,7 +244,7 @@ impl Signin {
                 answers.clear();
                 store_window::close_finished_popups(self.window.app_handle());
                 if tray::take_request(&self.data_dir, tray::SIGN_IN_REQUEST) {
-                    store_window::show(&self.window);
+                    store_window::show_with_popups(&self.window);
                 }
                 if self.store.platform == attempts::EPIC {
                     let events = self.events.clone();

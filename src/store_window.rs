@@ -183,10 +183,14 @@ fn keep_above<'a>(
     popup
 }
 
+fn popups(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> {
+    app.webview_windows().into_iter().filter(|(label, _)| label.starts_with(POPUP_PREFIX)).map(|(_, popup)| popup)
+}
+
 /// Closes each popup that its page, or the page that opened it, asked to be closed. WebKit then says so in
 /// `window.closed` and leaves the window to the program. A page that lies about it only closes its own popup.
 pub fn close_finished_popups(app: &AppHandle) {
-    for (_, popup) in app.webview_windows().into_iter().filter(|(label, _)| label.starts_with(POPUP_PREFIX)) {
+    for popup in popups(app) {
         #[cfg(target_os = "windows")]
         if is_empty(&popup) {
             let _ = popup.destroy();
@@ -234,6 +238,17 @@ pub fn show(window: &WebviewWindow) {
     raise(window);
     let _ = window.set_always_on_top(false);
     let _ = window.set_visible_on_all_workspaces(false);
+}
+
+/// For a window that may have popups, which `show` alone would cover.
+pub fn show_with_popups(window: &WebviewWindow) {
+    show(window);
+    for popup in popups(window.app_handle()) {
+        // Hiding the opener, as `raise` does, unties the two on Wayland. A popup shown anew is tied again.
+        #[cfg(target_os = "linux")]
+        let _ = popup.hide();
+        show(&popup);
+    }
 }
 
 pub const SCHEME: &str = "fgcd";
