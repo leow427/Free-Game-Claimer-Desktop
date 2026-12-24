@@ -1,0 +1,70 @@
+// Signing in: whether the window says what to do, bears a wrong password and a captcha, and closes by itself once done.
+
+import { deepEqual, equal, ok } from "node:assert/strict";
+import { epicGame, freebie } from "../made-up.mjs";
+import { ACCOUNT } from "../sign-in.mjs";
+
+/** Signs in as a person would. `fields`: the names the page gives them. */
+async function signIn(user, window, { name, button }, password = ACCOUNT.password) {
+    await user.type(window, name, ACCOUNT.email);
+    await user.type(window, "Password", password);
+    await user.click(window, button);
+}
+
+export const cases = [
+    {
+        name: "sign in to Epic, then claim",
+        async play({ store, app }) {
+            store.signedIn.clear();
+            store.games = [epicGame("Lantern Keeper")];
+            const run = app.start(["signin", "epic"]);
+            const window = await app.user.window('Sign in to Epic Games with your email and password, and tick "Remember me"');
+            ok(window.title.startsWith("www.epicgames.com - "), window.title);
+            const fields = { name: "Email Address", button: "Continue" };
+            await signIn(app.user, window, fields, "a wrong one");
+            await app.user.reads(window, "your email or password is wrong");
+            equal(app.stored()["local:epicLoggedIn"], undefined);
+            await signIn(app.user, window, fields);
+            await app.user.window("Signed in to Epic Games. This window closes by itself.");
+            equal(await run.ended, 0);
+            equal(app.stored()["local:epicLoggedIn"], true);
+            equal((await app.run()).summary, "claimed: Lantern Keeper");
+        },
+    },
+    {
+        name: "sign in with a captcha",
+        async play({ store, app }) {
+            store.signedIn.clear();
+            store.captchaAt.add("epic");
+            const run = app.start(["signin", "epic"]);
+            const window = await app.user.window("Sign in to Epic Games");
+            await signIn(app.user, window, { name: "Email Address", button: "Continue" });
+            await app.user.click(window, "I am human");
+            equal(await run.ended, 0);
+            equal(app.stored()["local:epicLoggedIn"], true);
+        },
+    },
+    {
+        name: "sign in to IndieGala, then claim",
+        async play({ store, app }) {
+            store.signedIn.clear();
+            store.freebies = [freebie("Paper Harbor")];
+            const run = app.start(["signin", "indiegala"], { "local:indieGalaCheck": false });
+            const window = await app.user.window("Sign in to IndieGala with your email and password");
+            await signIn(app.user, window, { name: "Email", button: "Login" });
+            equal(await run.ended, 0);
+            deepEqual([app.stored()["local:indieGalaLoggedIn"], app.stored()["local:indieGalaCheck"]], [true, true]);
+            equal((await app.run()).summary, "claimed: Paper Harbor");
+        },
+    },
+    {
+        name: "a sign-in window closed too early",
+        async play({ store, app }) {
+            store.signedIn.clear();
+            const run = app.start(["signin", "epic"]);
+            await app.user.close(await app.user.window("Sign in to Epic Games"));
+            equal(await run.ended, 0);
+            ok(app.stored()["local:epicLoggedIn"] !== true);
+        },
+    },
+];

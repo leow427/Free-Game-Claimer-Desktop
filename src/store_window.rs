@@ -249,6 +249,32 @@ mod tests {
         assert!(handle.script("bundle", false, false, &[]).contains(r#""asksSignIn":false"#));
     }
 
+    /// The fake store reaches a test copy from outside (fake-store/). Were a way to it in the program, a store page could be
+    /// anyone's.
+    #[test]
+    fn nothing_in_the_program_leads_to_the_fake_store() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let entries = |dir: &std::path::Path| std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()).collect::<Vec<_>>();
+        let mut left: Vec<_> = ["src", "page", "build.rs", "Cargo.toml"].map(|name| root.join(name)).into();
+        left.extend(entries(root).into_iter().filter(|path| path.to_string_lossy().ends_with(".conf.json")));
+        let mut read = 0;
+        while let Some(path) = left.pop() {
+            if path.is_dir() {
+                left.extend(entries(&path));
+                continue;
+            }
+            let bytes = std::fs::read(&path).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            // Rust, Cargo and Tauri's configuration write the same name in three ways.
+            let program = text.split("#[cfg(test)]").next().unwrap().to_lowercase().replace(['-', '_'], "");
+            for word in ["fakestore", "proxyurl", "macosproxy", "proxyconfig", "authenticationchallenge", "browserarg", "ignorecert"] {
+                assert!(!program.contains(word), "{word} in {}", path.display());
+            }
+            read += 1;
+        }
+        assert!(read > 30, "read only {read} files");
+    }
+
     #[test]
     fn a_store_page_cannot_open_fgcds_own() {
         for own in ["fgcd://localhost/", "http://fgcd.localhost/call"] {

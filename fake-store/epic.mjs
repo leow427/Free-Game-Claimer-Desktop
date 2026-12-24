@@ -1,0 +1,252 @@
+// Epic's store with made-up games, rebuilt after its real pages: the list of free games, the product page, their headers
+// and the sign-in page as they were on Dec 24 2026, signed out. The checkout is the page upstream captured during a real
+// claim. What only a signed-in visitor sees (the "Loading" button, the dialogs) follows upstream's scripts and tests.
+
+import { readFileSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
+import { signIn, signInForm } from "./sign-in.mjs";
+
+const STORE = "https://store.epicgames.com";
+const CAPTURED = new URL(
+    "../upstream/wxt-dev-wxt/entrypoints/tests/fixtures/epic-checkout/ar-usd-weekly-free-security-check-free.html", import.meta.url);
+const CAPTURED_GAME = "Skull and Bones Deluxe Edition";
+
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+export const image = { status: 200, headers: { "Content-Type": "image/png" }, html: PIXEL };
+
+/** Runs in the page: what Epic's own scripts do around the buy button. */
+function productScript(game) {
+    const button = document.querySelector('button[class*="_sidebarBuyButton_"]');
+    const label = (text) => { button.firstElementChild.textContent = text; };
+    const dialog = (html) => {
+        const box = document.createElement("div");
+        box.innerHTML = `<div role="dialog" aria-modal="true" data-state="open" class="_content_1mw2p_12">${html}</div>`;
+        document.body.append(box);
+        return box;
+    };
+    const openCheckout = () => {
+        const box = dialog('<div id="webPurchaseContainer" style="width:100%;height:700px"></div>');
+        const frame = document.createElement("iframe");
+        frame.src = `/purchase?highlightColor=0078f2&offers=1-${game.namespace}-${game.id}&showNavigation=true#/purchase/payment-methods`;
+        frame.style = "width:100%;height:100%;border:0";
+        box.querySelector("#webPurchaseContainer").append(frame);
+        window.addEventListener("message", (event) => {
+            if (event.origin !== location.origin || event.data !== "purchase-complete") return;
+            box.remove();
+            label("In Library");
+            dialog('<h2 id="launcher-onboard-install-prompt-title">Get the launcher to play</h2><button type="button">Download</button>');
+        });
+    };
+    button.addEventListener("click", () => {
+        if (button.textContent !== "Get") return;
+        label("Loading");
+        if (!game.isWindowsOnly) return setTimeout(openCheckout, 400);
+        const box = dialog('<h2>Device not supported</h2><p>This product is not compatible with your current device.</p>'
+            + '<button type="button">Cancel</button><button type="button"><span>Continue</span></button>');
+        box.querySelector("button:last-of-type").addEventListener("click", () => { box.remove(); openCheckout(); });
+    });
+    // Signed in, the page asks what the account owns before the button says anything.
+    if (button.textContent === "Loading") {
+        fetch(`/api/owned/${game.slug}`).then((answer) => answer.json()).then(({ isOwned }) => label(isOwned ? "In Library" : "Get"));
+    }
+}
+
+/** Runs in the checkout's frame. */
+function checkoutScript(offer) {
+    const app = document.getElementById("purchase-app");
+    const post = (path, body) => fetch(path, { method: "POST", body: JSON.stringify(body) }).then((answer) => answer.json());
+    // Before the page's own handlers: which button was clicked, for the test's report.
+    document.addEventListener("click", (event) => {
+        const button = event.target.closest?.("button");
+        if (button) navigator.sendBeacon("/purchase/clicked", JSON.stringify({ offer, label: button.textContent.trim() }));
+    }, true);
+    const showPriced = () => {
+        app.replaceChildren(document.getElementById("priced").content.cloneNode(true));
+        const button = Array.from(app.querySelectorAll("button")).find((button) => button.textContent.trim() !== "");
+        button.addEventListener("click", async () => {
+            button.disabled = true;
+            const { isConfirmed, saysThanks } = await post("/purchase/confirm", { offer });
+            if (!isConfirmed) return;
+            if (saysThanks) app.innerHTML = "<h1>Thanks for your order!</h1><p>Order number: A0000000000000</p>";
+            else parent.postMessage("purchase-complete", location.origin);
+        });
+    };
+    const challenge = document.getElementById("talon_container_checkout_free_prod");
+    post("/purchase/preview", { offer }).then(({ captchaMs }) => {
+        if (!captchaMs) return showPriced();
+        challenge.classList.add("is-shown");
+        const end = () => {
+            if (challenge.style.visibility === "hidden") return;
+            // A challenge that is over keeps its size and is hidden.
+            challenge.style.visibility = "hidden";
+            showPriced();
+        };
+        setTimeout(end, captchaMs);
+        window.addEventListener("message", ({ data }) => { if (data === "captcha-solved") end(); });
+    });
+}
+
+const inline = (script, value) => `<script>(${script})(${JSON.stringify(value)})</script>`;
+
+function navigation(store, path) {
+    const state = encodeURIComponent(path);
+    return `<nav class="_topNav_mrobj_25"><egs-navigation disablesearch="true" dir="ltr" domain="${STORE}" isloggedin="${store.signedIn.has("epic")}"
+        locale="en-US" signinlinkhref="/login?state=${state}&amp;lang=en-US" signoutlinkhref="/logout?state=${state}&amp;lang=en-US"
+        sticky="false" walletbalancehref="https://accounts.epicgames.com/account/payments?productName=egs&amp;lang=en-US"></egs-navigation></nav>`;
+}
+
+function page(store, path, title, main) {
+    return `<!DOCTYPE html><html lang="en-US" dir="ltr" data-egs-surface="web" class="epic-wf"><head><meta charset="utf-8">
+<title>${title} | Epic Games Store</title></head><body class="eds_370_m0fvud0 isDesktopUa">
+<div class="_component_r79cq_1"></div>${navigation(store, path)}
+<div id="app-main-content" class="_mainView_18f70_7 egs-ui-browser">${main}</div>
+<div role="region" aria-label="Notifications (F8)" tabindex="-1"></div>
+<script type="application/json">{"messages":{"epic.purchase.done":"Thanks for your order","epic.purchase.action.buy_now":"Buy Now"}}</script>
+<iframe height="1" width="1" style="display:none;visibility:hidden"></iframe>
+<div id="onetrust-consent-sdk" data-nosnippet="true"><div role="dialog" aria-modal="true" aria-label="Privacy Preference Center" style="display:none">
+<button type="button">Allow All</button></div></div></body></html>`;
+}
+
+const buttonClass = "eds_370_3ezmi30 eds_370_3ezmi32 eds_370_g1avra2 eds_370_g1avra0 eds_370_19s876i0 eds_370_g1avra9 eds_370_3ezmi37";
+
+function product(store, game) {
+    const label = store.signedIn.has("epic") ? "Loading" : "Get";
+    return `<div class="_pageLayout_pkny4_7"><main id="main-focus" tabindex="-1" class="_layout_1gvtf_25">
+<h1>${game.title}</h1><div class="_mainWithSidebar_1gvtf_61"><div class="_sidebar_1gvtf_36"><section class="_sidebar_i0oc6_7">
+<div class="_sidebarLogo_1em0b_10 _logoAndWide_1em0b_24" data-testid="picture"><picture><img src="https://cdn1.epicgames.com/offer/${game.id}/logo.png" alt=""></picture></div>
+<section aria-label="Content advisory ratings"><span class="eds_370_cbt6nt0">PEGI 3</span></section>
+<div class="_tags_jr2mw_1"><span class="eds_370_19um2dp20">Base Game</span></div>
+<div class="eds_370_127iqd00"><div role="group" aria-label="Free, was $19.99, -100%."><div aria-hidden="true"><span>-100%</span><span>*<s>$19.99</s></span><span>Free</span></div>
+<div><p aria-hidden="true">Sale ends soon</p></div></div>
+<div class="eds_370_127iqd00"><button type="button" tabindex="0" class="${buttonClass} eds_370_1uj6frh0 eds_370_2n4e7b0 _sidebarBuyButton_i0oc6_33"><span class="eds_370_3ezmi3f">${label}</span></button>
+<button type="button" tabindex="0" aria-label="Add to Cart" data-state="closed" data-tooltip-trigger="true" class="${buttonClass}"></button></div>
+<button type="button" tabindex="0" aria-label="Wishlist, ${game.title}" aria-pressed="false" class="${buttonClass}"><span class="eds_370_3ezmi3f">Wishlist</span></button></div>
+<div><span>Developer</span><span>Made-up Studio</span></div></section></div></div>
+${game.hangingImage ? `<img src="https://cdn1.epicgames.com/offer/${game.id}/never.png" alt="">` : ""}</main></div>
+${inline(productScript, { slug: game.slug, id: game.id, namespace: game.namespace, isWindowsOnly: game.isWindowsOnly })}`;
+}
+
+/** The captured page without Epic's scripts and styles, which its hosts would have to answer for. */
+function captured(game) {
+    const text = readFileSync(CAPTURED, "utf8");
+    if (!text.includes(CAPTURED_GAME)) throw new Error("upstream's captured checkout has changed: see fake-store/epic.mjs");
+    const own = text.replace(/<!-- Captured live.*?-->/s, "").replace(/<script\b.*?<\/script>|<style\b.*?<\/style>|<link\b[^>]*>/gs, "");
+    return own.replaceAll(CAPTURED_GAME, game.title).replace(/https:\/\/cdn1\.epicgames\.com\/offer\/[^"]+/, `https://cdn1.epicgames.com/offer/${game.id}/portrait.png`);
+}
+
+const paid = (game) => `<div id="purchase-app-root"><h6>Checkout</h6><div class="purchase-avatar"><span aria-hidden="true">P</span><p>PlayerName1234</p></div>
+<div><span>${game.title}</span></div><div><div><span>Price</span><span>$19.99</span></div><div><span>Total</span><span>$${(game.price / 100).toFixed(2)}</span></div></div>
+<button type="button"><span class="eds-button__label">Place Order</span></button></div>`;
+
+function checkout(game) {
+    const [, before, app, after] = captured(game).match(/^(.*<div id="purchase-app">)(.*)(<\/div><input type="hidden" id="paymentWebBase".*)$/s);
+    // The order's button says "Pay Now" until Epic's pricing answers.
+    const unpriced = '<div id="purchase-app-root"><h6>Checkout</h6><button type="button" disabled=""><span class="eds-button__label">Pay Now</span></button></div>';
+    const style = `<style>#h_captcha_checkbox_checkout_free_prod iframe { width: 0; height: 0; border: 0 }
+#talon_container_checkout_free_prod { position: fixed; inset: 0 }
+#talon_container_checkout_free_prod:not(.is-shown) { display: none }
+#talon_container_checkout_free_prod iframe { width: 400px; height: 600px }</style>`;
+    return before.replace("</head>", `${style}</head>`) + unpriced + after.replace("</body>",
+        `<template id="priced">${game.price ? paid(game) : app}</template>${inline(checkoutScript, game.id)}</body>`);
+}
+
+function signInPage() {
+    const renew = `setTimeout(() => fetch("/id/api/renew", { method: "POST" }).then((answer) => answer.json())
+        .then(({ isRenewed }) => { if (isRenewed) location.href = new URLSearchParams(location.search).get("redirectUrl"); }), 1500)`;
+    return `<!DOCTYPE html><html lang="en-US"><head><meta charset="utf-8"><title>Sign in to Your Epic Games account | Epic Games</title></head><body>
+<div id="root"><h1>Sign in to Epic Games</h1>${signInForm({ path: "/id/api/login", nameLabel: "Email Address", buttonLabel: "Continue" })}</div>
+<iframe height="1" width="1" style="display:none;visibility:hidden"></iframe>
+<div role="presentation" class="MuiDialog-root MuiModal-root" style="visibility:hidden"><h1>One more step</h1>
+<h4>Please complete a security check to continue</h4><button type="button">TRY AGAIN</button></div>
+<script>${renew}</script></body></html>`;
+}
+
+const DAY = 24 * 60 * 60_000;
+const take = (ms, game) => wait(ms * (game.slowness ?? 1));
+
+function listed(game) {
+    const [start, end] = [-1, game.endsInDays ?? 6].map((days) => new Date(Date.now() + days * DAY).toISOString());
+    const images = ["OfferImageTall", "OfferImageWide", "DieselStoreFrontWide"];
+    // This week's "mystery game" had a slug of its product only.
+    const mappings = game.hasNoMapping ? [] : [{ pageSlug: game.slug, pageType: "productHome" }];
+    const fmtPrice = { originalPrice: "$19.99", discountPrice: "0", intermediatePrice: "0" };
+    return {
+        title: game.title, id: game.id, namespace: game.namespace, description: game.title, effectiveDate: start,
+        offerType: game.hasNoMapping ? "OTHERS" : "BASE_GAME", expiryDate: null, viewableDate: start, status: "ACTIVE",
+        isCodeRedemptionOnly: false,
+        keyImages: images.map((type) => ({ type, url: `https://cdn1.epicgames.com/offer/${game.id}/${type}.png` })),
+        seller: { id: game.namespace, name: "Made-up Publisher" }, productSlug: game.hasNoMapping ? game.slug : null,
+        urlSlug: game.id, url: null, items: [{ id: game.id, namespace: game.namespace }], customAttributes: [],
+        categories: [{ path: "freegames" }, { path: "games/edition/base" }], tags: [], catalogNs: { mappings }, offerMappings: mappings,
+        price: {
+            totalPrice: { discountPrice: 0, originalPrice: 1999, voucherDiscount: 0, discount: 1999, currencyCode: "USD", currencyInfo: { decimals: 2 }, fmtPrice },
+            lineOffers: [{ appliedRules: [{ id: game.id, endDate: end, discountSetting: { discountType: "PERCENTAGE" } }] }],
+        },
+        promotions: {
+            promotionalOffers: [{ promotionalOffers: [{ startDate: start, endDate: end, discountSetting: { discountType: "PERCENTAGE", discountPercentage: 0 } }] }],
+            upcomingPromotionalOffers: [],
+        },
+    };
+}
+
+const list = (elements) => ({ json: { data: { Catalog: { searchStore: { elements, paging: { count: 40, total: elements.length } } } } } });
+
+/**
+ * `store`: { games, signedIn: a Set of store ids, isRenewable, library: a Set of slugs, orders and clicks: what happened }. A game, apart
+ * from slug, title, id and namespace, may have: price in cents, captchaMs (it goes away by itself then, or once solved), isWindowsOnly, saysThanks, hasNoMapping,
+ * isDead (its page never answers), hangingImage and slowness, how many times longer than usual the store takes.
+ */
+export function epic(store) {
+    const headers = { "x-egs-edge-ip-country": "US", "x-egs-edge-session": store.signedIn.has("epic") ? "user" : "anon", Vary: "Cookie" };
+    const byOffer = (id) => store.games.find((game) => id?.includes(game.id));
+    return {
+        "store-site-backend-static-ipv4.ak.epicgames.com": ({ url }) => (url.pathname === "/freeGamesPromotions" ? list(store.games.map(listed)) : null),
+        "cdn1.epicgames.com": ({ url }) => (url.pathname.endsWith("/never.png") ? new Promise(() => {}) : image),
+        "www.epicgames.com": ({ url, body }) => {
+            if (url.pathname === "/id/login") return { html: signInPage() };
+            if (url.pathname === "/id/api/login") return signIn(store, "epic", body);
+            if (url.pathname !== "/id/api/renew") return null;
+            if (store.isRenewable) store.signedIn.add("epic");
+            return { json: { isRenewed: store.signedIn.has("epic") } };
+        },
+        async "store.epicgames.com"({ method, url, body }) {
+            const path = url.pathname.replace(/^\/en-US(?=\/|$)/, "");
+            if (method === "HEAD" || path === "" || path === "/") return { headers, html: page(store, "/", "Download and play PC games", "<main></main>") };
+            if (path === "/graphql") return list([]);
+            if (path.startsWith("/api/owned/")) {
+                const game = store.games.find((game) => path === `/api/owned/${game.slug}`);
+                await take(1200, game);
+                return { json: { isOwned: store.library.has(game.slug) } };
+            }
+            if (path === "/purchase") {
+                const game = byOffer(url.searchParams.get("offers"));
+                return game && { headers, html: checkout(game) };
+            }
+            if (path.startsWith("/purchase/")) return purchase(path, JSON.parse(body));
+            const game = store.games.find((game) => path === `/p/${game.slug}`);
+            if (!game) return null;
+            // The server moves the language from the path to the query.
+            if (path !== url.pathname) return { status: 307, headers: { Location: `${path}?lang=en-US` }, html: "" };
+            if (game.isDead) return new Promise(() => {});
+            await take(1000, game);
+            return { headers, html: page(store, `${path}?lang=en-US`, game.title, product(store, game)) };
+        },
+    };
+
+    async function purchase(path, { offer, label }) {
+        const game = byOffer(offer);
+        if (path === "/purchase/clicked") {
+            store.clicks.push({ slug: game.slug, label });
+            return { json: {} };
+        }
+        if (path === "/purchase/preview") {
+            await take(3500, game);
+            return { json: { captchaMs: game.captchaMs } };
+        }
+        // As with the real store the order is made before the page hears of it.
+        store.orders.push(game.slug);
+        if (!game.price) store.library.add(game.slug);
+        await take(4000, game);
+        return { json: { isConfirmed: true, saysThanks: game.saysThanks === true } };
+    }
+}

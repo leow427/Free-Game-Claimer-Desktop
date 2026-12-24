@@ -1,0 +1,63 @@
+# Whole claim runs of the ordinary app against made-up stores (docs/claiming.md), on machines of GitHub's, since they bring
+# windows to the front all the time. Nothing in it reaches a real store.
+name: Fake store
+
+on:
+  pull_request:
+  push:
+    # ci/**: to try a branch without a pull request.
+    branches: [main, "ci/**"]
+    paths-ignore: ["docs/**", "**.md", LICENSE]
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: How many rounds
+        default: "1"
+      case:
+        description: How the names of the cases start; empty for all of them
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  play:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/fake-store
+          key: fake-store-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: fake-store-${{ runner.os }}-
+      - run: npm ci
+      # Not put into the command: what someone types there would run as a part of it.
+      - run: node fake-store/run.mjs "$ROUNDS" ${CASE:+"$CASE"}
+        shell: bash
+        env:
+          ROUNDS: ${{ inputs.rounds || '1' }}
+          CASE: ${{ inputs.case }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: failed-${{ runner.os }}
+          path: target/fake-store-failed
+          if-no-files-found: ignore
