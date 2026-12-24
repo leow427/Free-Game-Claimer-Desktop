@@ -34,6 +34,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
+        # Each machine plays some of the cases.
+        part: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -73,7 +75,7 @@ jobs:
       # Not put into the command: what someone types there would run as a part of it.
       - name: Play the cases
         run: |
-          words=("$ROUNDS" ${CASE:+"$CASE"} ${LONG:+--long})
+          words=("$ROUNDS" --part "$PART/3" ${CASE:+"$CASE"} ${LONG:+--long})
           case "$RUNNER_OS" in
             Windows) powershell -ExecutionPolicy Bypass -File fake-store/as-user.ps1 fake-store/run.mjs "${words[@]}" ;;
             Linux) xvfb-run -a -s "-screen 0 1920x1080x24" fake-store/desktop.sh node fake-store/run.mjs "${words[@]}" ;;
@@ -81,19 +83,20 @@ jobs:
           esac
         shell: bash
         env:
+          PART: ${{ matrix.part }}
           ROUNDS: ${{ inputs.rounds || '1' }}
           CASE: ${{ inputs.case }}
           LONG: ${{ github.event_name == 'schedule' && '1' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: failed-${{ runner.os }}
+          name: failed-${{ runner.os }}-${{ matrix.part }}
           path: target/fake-store-failed
           if-no-files-found: ignore
       # How a captcha, a sign-in and the main window look to the user.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: pictures-${{ runner.os }}
+          name: pictures-${{ runner.os }}-${{ matrix.part }}
           path: target/fake-store-pictures
           if-no-files-found: ignore

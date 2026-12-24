@@ -6,6 +6,7 @@ import { epicGame } from "../made-up.mjs";
 export const cases = [
     {
         name: "the store gone between two games",
+        isSlow: true,
         async play({ store, app, server }) {
             store.games = [epicGame("Lantern Keeper"), epicGame("Moss and Iron")];
             const { summary } = await app.run({ when: ({ claimed }) => claimed === 1, then: server.stop });
@@ -17,6 +18,7 @@ export const cases = [
     },
     {
         name: "the store gone during a checkout",
+        isSlow: true,
         async play({ store, app, server }) {
             store.games = [epicGame("Lantern Keeper")];
             const isAtCheckout = () => server.requests.some(({ path }) => path === "/purchase/preview");
@@ -29,6 +31,7 @@ export const cases = [
     },
     {
         name: "a paid order is refused",
+        isSlow: true,
         async play({ store, app }) {
             store.games = [epicGame("Costly Crown", { price: 1999 })];
             equal((await app.run()).summary, "the checkout showed a price, so nothing was ordered: Costly Crown");

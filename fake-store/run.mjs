@@ -1,5 +1,5 @@
 // Runs the ordinary app against the fake store and counts how often it did what it should:
-//   npm run fake-store -- --on-this-screen [rounds] [--long] [--app <an fgcd program>] [how a case's name starts]
+//   npm run fake-store -- --on-this-screen [rounds] [--long] [--app <an fgcd program>] [--part 1/3] [how a case's name starts]
 // It brings windows to the front again and again, so without that word it runs on GitHub's machines only.
 // docs/claiming.md says what it shows on the screen and what it cannot tell.
 
@@ -26,7 +26,7 @@ const STORE_IDS = ["epic", "steam", "gog", "indiegala", "prime"];
 
 const { values: options, positionals } = parseArgs({
     allowPositionals: true,
-    options: { long: { type: "boolean" }, app: { type: "string" }, tour: { type: "string" }, hosts: { type: "boolean" }, "on-this-screen": { type: "boolean" } },
+    options: { long: { type: "boolean" }, app: { type: "string" }, tour: { type: "string" }, hosts: { type: "boolean" }, part: { type: "string" }, "on-this-screen": { type: "boolean" } },
 });
 const rounds = Number(positionals.find((word) => /^\d+$/.test(word)) ?? 1);
 const wanted = positionals.find((word) => !/^\d+$/.test(word));
@@ -36,9 +36,13 @@ const work = join(root, "target", `fake-store-${process.pid}`);
 const certificate = makeCertificate();
 const files = readdirSync(join(import.meta.dirname, "cases")).filter((name) => name.endsWith(".mjs"));
 const cases = (await Promise.all(files.map((name) => import(`./cases/${name}`)))).flatMap((file) => file.cases);
-const chosen = options.tour
+const asked = options.tour
     ? [tour(options.tour)]
     : cases.filter(({ name, isLong }) => (wanted ? name.startsWith(wanted) : options.long || !isLong));
+// The slowest first, so that a round is over sooner, and each of several machines gets its share of them.
+const slowestFirst = asked.toSorted((one, other) => Boolean(other.isLong) - Boolean(one.isLong) || Boolean(other.isSlow) - Boolean(one.isSlow));
+const [part, parts] = (options.part ?? "1/1").split("/").map(Number);
+const chosen = slowestFirst.filter((_, number) => number % parts === part - 1);
 
 function buildApp() {
     execFileSync(process.execPath, [join(root, "scripts", "bundle.mjs")], { cwd: root, stdio: "inherit" });
@@ -133,16 +137,15 @@ if (process.env.CI) {
 } else if (!options["on-this-screen"]) {
     throw new Error("this opens many windows on this screen and brings them to the front. If that is fine, add --on-this-screen");
 }
-if (chosen.length === 0) throw new Error(`no case starts with "${wanted}"`);
+if (asked.length === 0) throw new Error(`no case starts with "${wanted}"`);
+if (chosen.length === 0) process.exit(0);
 if (!wayIn) throw new Error(`there is no way in for ${process.platform} yet`);
 const program = options.app ?? buildApp();
 if (readFileSync(program).includes("FAKE_STORE")) throw new Error("the way to the fake store is in the program itself; it may only come from outside");
 mkdirSync(work, { recursive: true });
 await wayIn.prepare(work);
 
-// The slowest first, so that a round is over sooner.
-const slowestFirst = chosen.toSorted((one, other) => Boolean(other.isLong) - Boolean(one.isLong) || Boolean(other.isSlow) - Boolean(one.isSlow));
-const queue = Array.from({ length: rounds }, () => slowestFirst).flat().map((one, number) => [one, number]);
+const queue = Array.from({ length: rounds }, () => chosen).flat().map((one, number) => [one, number]);
 const results = [];
 const since = Date.now();
 await Promise.all(Array.from({ length: AT_ONCE }, async () => {

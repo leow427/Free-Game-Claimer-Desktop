@@ -6,6 +6,7 @@ import { HOUR, due, epicGame, freebie } from "../made-up.mjs";
 export const cases = [
     {
         name: "scheduled runs",
+        isSlow: true,
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper"), epicGame("Moss and Iron")];
             store.freebies = [freebie("Paper Harbor")];
@@ -20,6 +21,7 @@ export const cases = [
     },
     {
         name: "several games in one run",
+        isSlow: true,
         async play({ store, app }) {
             // Epic's checkout ends in different ways, and one game has no page of its own in the list.
             store.games = [

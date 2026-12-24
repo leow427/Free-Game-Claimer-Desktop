@@ -1,6 +1,8 @@
 // The app as it stays by the clock: its menu, its main window, and what it tells the user by itself.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { HOUR, due, epicGame } from "../made-up.mjs";
 import { ACCOUNT } from "../sign-in.mjs";
 import { until } from "../user.mjs";
@@ -17,6 +19,25 @@ async function open(app, storage) {
 /** Once a line or an item of the menu has that text. */
 const menuSays = (user, text, ms = RUN_MS) =>
     until(`"${text}" in the menu`, async () => (await user.menu()).find(({ label }) => label.includes(text)), ms, 1000);
+
+/** FGCD says by itself, within `ms`, that the game needs the user, who then claims it from the menu. */
+async function solveFromMenu(store, app, ms, storage) {
+    const { user } = app;
+    const { main } = await open(app, storage);
+    await user.close(main);
+    const notice = await user.notice("Lantern Keeper needs you", ms);
+    ok(notice.body.startsWith('Choose "Claim Lantern Keeper" in FGCD\'s menu: '), notice.body);
+    ok(!(await user.windows()).some(({ isOnTop }) => isOnTop), "the store's window came up by itself");
+    await menuSays(user, "Needs you: Lantern Keeper");
+    await user.choose("Claim Lantern Keeper");
+    await user.notice("Its window is in front.", 60_000);
+    const window = await until("the captcha's window in front", async () => (await user.windows()).find(({ isOnTop }) => isOnTop));
+    app.show("a captcha from the menu");
+    await user.click(window, "I am human");
+    await user.notice("Check finished: claimed: Lantern Keeper.", RUN_MS);
+    await until("a menu that needs nothing", async () => !(await user.menu()).some(({ label }) => label.includes("Needs you")), 30_000, 1000);
+    deepEqual(store.orders, ["lantern-keeper"]);
+}
 
 export const cases = [
     {
@@ -73,24 +94,23 @@ export const cases = [
         },
     },
     {
-        name: "a captcha in a scheduled run",
+        name: "a captcha that waits for the user",
         async play({ store, app }) {
-            // It ends too soon to wait for quiet tries.
             store.games = [epicGame("Lantern Keeper", { captchaMs: 24 * HOUR, endsInDays: 1 })];
-            const { main } = await open(app, due());
-            await app.user.close(main);
-            const notice = await app.user.notice("Lantern Keeper needs you", 6 * 60_000);
-            ok(notice.body.startsWith('Choose "Claim Lantern Keeper" in FGCD\'s menu: '), notice.body);
-            ok(!(await app.user.windows()).some(({ isOnTop }) => isOnTop), "the store's window came up by itself");
-            await menuSays(app.user, "Needs you: Lantern Keeper");
-            await app.user.choose("Claim Lantern Keeper");
-            await app.user.notice("Its window is in front.", 60_000);
-            const window = await until("the captcha's window in front", async () => (await app.user.windows()).find(({ isOnTop }) => isOnTop));
-            app.show("a captcha from the menu");
-            await app.user.click(window, "I am human");
-            await app.user.notice("Check finished: claimed: Lantern Keeper.", RUN_MS);
-            ok(!(await app.user.menu()).some(({ label }) => label.includes("Needs you")), "the menu still asks for the user");
-            deepEqual(store.orders, ["lantern-keeper"]);
+            // As a scheduled run leaves it.
+            const waiting = { title: "Lantern Keeper", quiet_attempts: 1, last_attempt_at: Date.now() - HOUR, ends_at: Date.now() + 24 * HOUR };
+            writeFileSync(join(app.dir, "pending.json"), JSON.stringify({ games: { "p/lantern-keeper": waiting }, missed: {} }));
+            await solveFromMenu(store, app, 60_000);
+        },
+    },
+    {
+        name: "a captcha in a scheduled run",
+        // Upstream waits ten minutes for a hidden captcha to go away.
+        isLong: true,
+        async play({ store, app }) {
+            // It ends too soon to wait for more quiet tries.
+            store.games = [epicGame("Lantern Keeper", { captchaMs: 24 * HOUR, endsInDays: 1 })];
+            await solveFromMenu(store, app, 15 * 60_000, due());
         },
     },
     {

@@ -31,6 +31,8 @@ do {
         throw "it did not start"
     }
 } until ($isOver)
+# The file is there a moment before its text.
+Start-Sleep 1
 $code = "$(Get-Content "$folder\code.txt")".Trim()
 if ($code -notmatch '^-?\d+$') { throw "it ended without an exit code: $code" }
 exit [int]$code

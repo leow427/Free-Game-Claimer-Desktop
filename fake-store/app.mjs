@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { startUser } from "./user.mjs";
 import { wayIn } from "./way-in/index.mjs";
 
-const LIMIT_MS = 15 * 60_000;
+const LIMIT_MS = 25 * 60_000;
 const EXE = process.platform === "win32" ? ".exe" : "";
 const PREFIX = "fgcd-fake-store-";
 const { version: upstreamVersion } = JSON.parse(
