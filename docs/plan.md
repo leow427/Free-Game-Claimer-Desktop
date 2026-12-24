@@ -684,5 +684,26 @@ found. Nobody has signed in or claimed a game there. What is known to differ:
 - A desktop without tray icons (GNOME without the AppIndicator extension) has no menu, so no Quit and no Start at login. The window
   comes back by starting FGCD again.
 - `fgcd log` probably prints nothing in a Windows release build.
+- An installed FGCD updates itself on both since Dec 24 2026, see below.
 - The installers are an NSIS setup for this user on Windows and a .deb on Linux ([releasing.md](releasing.md)). Only an installed
   FGCD has its own name on Windows' notifications: the name comes from its entry in the Start menu.
+
+## Updates on Windows and Linux (Dec 24 2026)
+
+The owner wants FGCD to update itself on all three systems. [releasing.md](releasing.md#how-an-installed-fgcd-updates-itself) says how it
+works; why it is built like that:
+
+- **The updater plugin looks, downloads and checks the signature on every system, but installs on macOS only.** On Windows its
+  installation ends FGCD before the installer has run, so nothing is left to notice a failure. On Linux it asks for an
+  administrator's password, which FGCD never handles and nobody may be there to give.
+- **Windows:** the program is renamed while it runs, so its own installer can put the new one in place unseen. The old one comes
+  back if that fails.
+- **Linux:** the new version goes into the user's data folder and the package's program hands over to it, as Steam and
+  Discord do. An `apt` repository would update FGCD with the rest of the system, but needs a place to host it and a key of its own.
+- **On Linux the update comes over rustls,** not OpenSSL, so that one package fits systems with different versions of it.
+
+**Tried on GitHub's machines** (Windows Server, Ubuntu 22.04 and macOS), with `.github/workflows/updates.yml`: a version was installed as
+a user would, and its tray found a newer one, put it in place and started it, also after another start. An update with one bit
+changed, an old version announced as a new one, and a signed file that installs nothing were refused, and the old version stayed.
+Not tried: an update from a real release, and one on a user's own Windows or Ubuntu computer.
+

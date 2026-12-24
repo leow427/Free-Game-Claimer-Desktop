@@ -8,25 +8,25 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use tauri::utils::config::BundleType;
-use tauri::utils::platform::bundle_type;
 use tauri_plugin_updater::Update;
 
 /// scripts/windows-installer.nsh removes it with FGCD.
 const OLD: &str = "fgcd-old.exe";
 
-/// Not for a build, or a copy of the program, that no installer has put where it is.
+/// Not for a build, or a copy of the program, that no installer has put where it is. Tauri's own mark in the program is not
+/// asked for: a program that is signed before it is packed has none (docs/releasing.md).
 pub fn is_installed() -> bool {
-    bundle_type() == Some(BundleType::Nsis) && std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists())
+    std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists())
 }
 
-pub fn install(update: &Update, file: &[u8], _data_dir: &Path) -> Result<(), &'static str> {
+pub fn install(update: &Update, file: &[u8], data_dir: &Path) -> Result<(), &'static str> {
     let failed = |error: io::Error| {
         eprintln!("fgcd: cannot install the update: {error}");
         "the new version could not be put in place"
     };
     let exe = std::env::current_exe().map_err(failed)?;
-    let setup = std::env::temp_dir().join(format!("FGCD_{}-setup.exe", update.version));
+    // Not in the folder for temporary files: a program takes libraries that lie beside it, and anything can lie there.
+    let setup = data_dir.join("update-setup.exe");
     fs::write(&setup, file).map_err(failed)?;
     let installed = replace(&exe, || {
         run(&setup, &exe)?;

@@ -30,16 +30,21 @@ pub fn packaged() -> Option<PathBuf> {
     std::env::var_os(PACKAGED).map(PathBuf::from)
 }
 
-/// Goes on as the newest version, if that is not this one. Comes back if there is none or it cannot be started.
+/// Goes on as the newest version, if that is not this one. Comes back if there is none or it does not start, as when the
+/// system has lost a library that only it needs.
 // shortcut: a running FGCD that was handed over to does not see that a newer package was installed by hand, until it is
 // started again. Watch the package's program too if that bothers someone.
 pub fn hand_over(data_dir: &Path) {
     if !is_installed() {
         return;
     }
-    let Some(program) = newest(&data_dir.join(VERSIONS), OWN) else {
+    let Some((version, program)) = newest(&data_dir.join(VERSIONS), OWN) else {
         return;
     };
+    // Also, two programs that each take the other for the newer one would go on for ever.
+    if !super::starts_as(&program, &version) {
+        return eprintln!("fgcd: {} does not start", program.display());
+    }
     let Ok(packaged) = super::own_exe() else {
         return;
     };
@@ -47,11 +52,12 @@ pub fn hand_over(data_dir: &Path) {
     eprintln!("fgcd: cannot start {}: {error}", program.display());
 }
 
-/// The program of the newest version in `versions` that is newer than `own`.
-fn newest(versions: &Path, own: &str) -> Option<PathBuf> {
+/// The newest version in `versions` that is newer than `own`, and its program.
+fn newest(versions: &Path, own: &str) -> Option<(String, PathBuf)> {
     let own = Version::parse(own).ok()?;
-    let newest = found(versions).filter(|version| *version > own).max()?;
-    Some(versions.join(newest.to_string()).join(PROGRAM))
+    let newest = found(versions).filter(|version| *version > own).max()?.to_string();
+    let program = versions.join(&newest).join(PROGRAM);
+    Some((newest, program))
 }
 
 fn found(versions: &Path) -> impl Iterator<Item = Version> {
@@ -89,9 +95,11 @@ fn put(package: &[u8], version: &str, versions: &Path) -> io::Result<()> {
     fs::rename(unpacked, place)
 }
 
-/// Removes the versions before this one.
+/// Removes the versions before this one, unless this is a build that is in no package: they are the installed FGCD's.
 pub fn clean_up(data_dir: &Path) {
-    remove_older(&data_dir.join(VERSIONS), OWN);
+    if is_installed() {
+        remove_older(&data_dir.join(VERSIONS), OWN);
+    }
 }
 
 fn remove_older(versions: &Path, own: &str) {
@@ -135,7 +143,7 @@ mod tests {
         for name in ["0.2.0", "0.10.0", "0.9.0", "unpacked", "package.deb"] {
             fs::create_dir(versions.join(name)).unwrap();
         }
-        assert_eq!(newest(&versions, "0.1.0"), Some(versions.join("0.10.0/usr/bin/fgcd")));
+        assert_eq!(newest(&versions, "0.1.0"), Some(("0.10.0".into(), versions.join("0.10.0/usr/bin/fgcd"))));
         assert_eq!(newest(&versions, "0.10.0"), None, "it would start itself over and over");
         assert_eq!(newest(&versions, "1.0.0"), None, "a newer package was installed by hand");
         fs::remove_dir_all(versions).unwrap();
@@ -154,7 +162,7 @@ mod tests {
 
         let good = package(&folder, r#"[ "$1" = version ] && echo 9.0.0"#);
         put(&good, "9.0.0", &versions).unwrap();
-        assert_eq!(newest(&versions, "0.1.0"), Some(program));
+        assert_eq!(newest(&versions, "0.1.0"), Some(("9.0.0".into(), program)));
         put(&good, "9.0.0", &versions).unwrap();
         fs::remove_dir_all(folder).unwrap();
     }

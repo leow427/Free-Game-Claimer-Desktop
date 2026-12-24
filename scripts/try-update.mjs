@@ -144,7 +144,7 @@ const server = createServer((request, response) => {
     if (!offered) {
         response.writeHead(404).end();
     } else if (pathname === "/latest.json") {
-        const update = { signature: offered.signature, url: `${serverUrl}/update` };
+        const update = { signature: offered.signature, url: offered.url ?? `${serverUrl}/update` };
         response.end(JSON.stringify({ version: offered.version, platforms: { [system.target]: update } }));
     } else {
         response.end(offered.file);
@@ -166,9 +166,10 @@ async function stopTray() {
     await until("FGCD ended", () => system.running().length === 0);
 }
 
-async function refuse(what, offer, old) {
+async function refuse(what, offer, reason) {
     offered = offer;
     same(await update(), NOT_INSTALLED, `${what} is refused`);
+    same(events("update_failed").at(-1).reason, reason, "the reason");
     same(system.installedVersion(), old, "the old version is left");
 }
 
@@ -190,11 +191,15 @@ server.listen(PORT, "127.0.0.1");
 try {
     const changed = Buffer.from(good.file);
     changed[changed.length >> 1] ^= 1;
-    await refuse("an update with one bit changed", { ...good, file: changed }, old);
-    await refuse("an old version announced as a new one", { ...good, version: "100.0.0" }, old);
+    await refuse("an update with one bit changed", { ...good, file: changed }, "the new version is not signed as it should be");
+    await refuse("an old version announced as a new one", { ...good, version: "100.0.0" }, "the new version is not signed as it should be");
+    // From GitHub, as real updates are: the rest here does without HTTPS and its certificates.
+    const url = `https://raw.githubusercontent.com/${process.env.GITHUB_REPOSITORY}/${process.env.GITHUB_SHA}/LICENSE`;
+    const license = await fetch(url);
+    check(license.ok, `${url}: ${license.status}`);
     const junk = path.join(made, "junk");
-    writeFileSync(junk, "This installs nothing.");
-    await refuse("a signed file that does not install", { version: NEW, signature: signature(junk, NEW), file: readFileSync(junk) }, old);
+    writeFileSync(junk, Buffer.from(await license.arrayBuffer()));
+    await refuse("a signed file that does not install", { version: NEW, signature: signature(junk, NEW), url }, "the new version could not be put in place");
     same(events("update_failed").length, 3, "refusals in the log");
 
     offered = good;
@@ -214,6 +219,14 @@ try {
     same(events("app_started").at(-1).version, NEW, "started");
     same(await update(), 0, "there is no newer one");
     await stopTray();
+
+    if (process.platform === "linux") {
+        writeFileSync(path.join(system.data, "versions", NEW, "usr/bin/fgcd"), "damaged");
+        startTray();
+        await until("a start with a damaged new version", () => events("app_started").length === 4);
+        same(events("app_started").at(-1).version, old, "the package's own version started");
+        await stopTray();
+    }
 } finally {
     server.close();
     for (const file of [log, path.join(made, "tray.log")]) {
