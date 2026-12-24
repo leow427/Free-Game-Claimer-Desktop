@@ -17,8 +17,7 @@ FGCD needs macOS 14 or newer and runs on Apple silicon and Intel. It also runs o
 tried by hand but has not claimed a game yet.
 
 On Linux the gift box needs a desktop that shows such icons, as Ubuntu's does. GNOME on Fedora or Debian needs the extension
-AppIndicator for it. Without the gift box, start FGCD again to get its window back. Quit and Start at login are only in the gift
-box's menu.
+AppIndicator for it. Without the gift box, start FGCD again to get its window back. Quit is only in the gift box's menu.
 
 ## Use
 
@@ -30,10 +29,12 @@ box's menu.
    ("Keep me signed in" at Amazon), or the store may forget you within hours. The window closes by itself once you are signed in.
 4. **Allow notifications.** Only macOS asks for this, after your first sign-in or claim. Choose Allow, or FGCD can't tell you when a game
    needs you. Its menu says so if they are off.
-5. **Turn on Start at login** in the gift box's menu, so that FGCD keeps going after a restart.
 
 That's it! You can close the window. FGCD waits about 30 minutes before its first claim, so you have time to sign in. After
 that it looks for free games every 6 hours, unless you change that in the window.
+
+FGCD also starts when you log in, so it keeps going after a restart. macOS may tell you that it can run in the background. If you
+don't want that, turn off Start at login in the window or in the gift box's menu.
 
 Your computer has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
 
@@ -77,7 +78,7 @@ On a Mac:
 |---|---|
 | `Application Support/io.github.leow427.fgcd` | your settings, the claimed games and a log of the claims |
 | `WebKit/io.github.leow427.fgcd`, `Caches/io.github.leow427.fgcd` and what starts with that name in `HTTPStorages` | your sign-ins to the stores, and copies of their pages |
-| `LaunchAgents/io.github.leow427.fgcd.plist` | only with Start at login |
+| `LaunchAgents/io.github.leow427.fgcd.plist` | Start at login, while it is on |
 
 On Windows your settings are in `%APPDATA%\io.github.leow427.fgcd` and your sign-ins in `%LOCALAPPDATA%\io.github.leow427.fgcd`.
 On Linux both are in `~/.local/share/io.github.leow427.fgcd`, with the newer versions FGCD has updated itself to, and Start at login
@@ -85,7 +86,7 @@ is a file with that name in `~/.config/autostart`.
 
 ### Remove it
 
-1. Turn off Start at login in FGCD's menu, then choose Quit.
+1. Turn off Start at login in FGCD's window or menu, then choose Quit in the menu.
 2. On a Mac, move the app to the Trash. On Windows, delete the program, or remove it in Settings > Apps if you used the installer.
    On Ubuntu, run `sudo apt remove free-game-claimer-desktop`.
 3. To delete your settings and sign-ins too, delete the files and folders above. On a Mac, open Finder, choose Go > Go to

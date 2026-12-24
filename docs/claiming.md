@@ -142,5 +142,6 @@ another identifier and another binary name:
 npx tauri build --bundles app --config '{"identifier":"io.github.leow427.fgcd-dev","productName":"FGCD Dev","mainBinaryName":"fgcd-test"}'
 ```
 
-Start at login is kept under the identifier as well, so toggling it in a test bundle leaves the
-installed app's entry alone.
+Start at login is kept under the identifier as well, so a test bundle leaves the installed app's entry alone. But like any
+installed FGCD it turns its own on at its first start. Turn it off again before you delete the bundle, or start it with
+`FGCD_DATA_DIR` set, with which FGCD never does that by itself.
