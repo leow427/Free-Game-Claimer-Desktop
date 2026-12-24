@@ -32,7 +32,7 @@ export const cases = [
         async play({ store, app }) {
             store.giveaway = giveaway("Velvet Comet");
             store.signedIn.delete("gog");
-            equal((await app.run({ storage: GOG_ON })).summary, "found 1 free game, claimed none");
+            equal((await app.run({ storage: GOG_ON })).summary, "found 1 free game, claimed none; sign in to GOG");
             // From this the menu asks for the sign-in.
             equal(app.stored()["local:gogLoggedIn"], false);
             deepEqual(store.orders, []);
