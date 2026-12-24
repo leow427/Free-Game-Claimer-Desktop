@@ -13,6 +13,9 @@ annoying. The build was `main` at 87d274c. What was fixed is on the branch `fix/
 - **Windows 11 and Ubuntu 24.04 (in a virtual machine) were used by hand,** with real windows, menus and notifications. Windows had
   Do Not Disturb on, so notifications were seen in the notification centre only.
 - Every finding was checked in the code before it was fixed.
+- **The fixes and the installers were then tried once more** on the PC and in the virtual machine, which found the points 22 to 30. Their fixes
+  were tried a third time on Ubuntu, with a package built there. On Windows points 22 and 23, the longer half of 2 and the notifications' new
+  order were not tried again yet.
 
 ## Fixed
 
@@ -61,8 +64,27 @@ Worst first. M is macOS, W Windows, L Linux: where it was found.
 24. Small things: "just now" for a whole hour, a layout that jumped when claiming was paused, a "Claim unfinished" dialog that said both "next run"
     and "tomorrow", times that did not follow the system's 24 hours, and "signed out: Fortune Seller", as if the game were.
 
+### Found with the installers
+
+25. **A new version installed over a running FGCD broke it** (L): it opened nothing more, said "FGCD was moved", and Start at login then
+    wrote an entry that starts nothing. FGCD now sees that and starts the new version by itself.
+26. **On GNOME a window behind another one stayed there** (L), after "Open FGCD", "Claim now" and a click on a notification, 0 of 12. It now
+    comes to the front, 9 of 9. GNOME puts it at a new place then, on a small screen with its last lines below the edge.
+27. **Google's sign-in popup was 200 pixels high** (L), with its whole address as the title. It now has the size of a window. One that closes
+    itself would have left an empty window.
+28. **The "!" beside the gift box was missing after a login** (L), 5 of 5: FGCD set it before Ubuntu's panel had taken in the icon. Now it
+    is there, 3 of 3.
+29. **Times did not follow GNOME's 24-hour clock** (L).
+30. **A first start without a network did not say so** (L). The menu now says "The next check waits for the internet". The window says it only
+    after a first check.
+
 ## Not fixed
 
+- **The very first check names only Epic when no store can be reached.** The extension's first look-up stops there. Later checks name each.
+- **Ubuntu's App Center installs FGCD and does not list it,** so removing it takes a command, which the README has. A file that describes the
+  program did not change that.
+- **The gift box was missing twice in about 130 starts on Ubuntu,** with no cause found. Starting FGCD again opens its window.
+- **A screen with less than about 720 pixels of free height cuts off the window's bottom on Ubuntu,** where a program cannot place its window.
 - **On Windows a click on a notification in the notification centre does nothing.** Windows tells a running program only of a click on the pop-up,
   which nobody saw, since the PC had Do Not Disturb on. For the centre FGCD would have to register itself with Windows as the one to start (`ToastActivatorCLSID`).
 - **Start at login is off, and only in the menu.** Whether it should be on is an open question for the owner in [todo.md](todo.md). Until then the

@@ -86,7 +86,8 @@ On Linux both are in `~/.local/share/io.github.leow427.fgcd`, and Start at login
 ### Remove it
 
 1. Turn off Start at login in FGCD's menu, then choose Quit.
-2. Move the app to the Trash, or delete the program on Windows and Linux.
+2. On a Mac, move the app to the Trash. On Windows, delete the program, or remove it in Settings > Apps if you used the installer.
+   On Ubuntu, run `sudo apt remove free-game-claimer-desktop`.
 3. To delete your settings and sign-ins too, delete the files and folders above. On a Mac, open Finder, choose Go > Go to
    Folder and enter `~/Library` to find them.
 
