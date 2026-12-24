@@ -39,18 +39,24 @@ function hear(line) {
     else resolve(value);
 }
 
+const GONE = "the page is gone";
+
 /** What `expression` gives in the page at that address of the debugging port. */
 function evaluate(address, expression) {
     return new Promise((resolve, reject) => {
         const socket = new WebSocket(address);
         const params = { expression, returnByValue: true, awaitPromise: true };
         socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params }));
-        socket.onerror = () => reject(new Error("the page is gone"));
-        socket.onclose = () => reject(new Error("the page is gone"));
+        socket.onerror = () => reject(new Error(GONE));
+        socket.onclose = () => reject(new Error(GONE));
         socket.onmessage = ({ data }) => {
-            const { result, error } = JSON.parse(data);
+            const { id, result, error } = JSON.parse(data);
+            // An event, such as that the page closes.
+            if (!id) return;
             const said = result?.exceptionDetails;
-            if (error || said) reject(new Error(error?.message ?? said.exception?.description ?? said.text));
+            // The page went on to another address before it answered.
+            if (/navigated or closed|context was destroyed/.test(error?.message)) reject(new Error(GONE));
+            else if (error || said) reject(new Error(error?.message ?? said.exception?.description ?? said.text));
             else resolve(result.result.value);
             socket.close();
         };
@@ -104,7 +110,7 @@ function meet({ pid, name, command }) {
             const page = await pageIn({ dir, pid }, question.window);
             say({ id, value: page ? await evaluate(page, question.script) : null });
         } catch (error) {
-            say({ id, error: error.message });
+            say(error.message === GONE ? { id, value: null } : { id, error: error.message });
         }
     });
 }
