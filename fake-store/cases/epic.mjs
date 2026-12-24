@@ -9,9 +9,9 @@ export const cases = [
         isSlow: true,
         async play({ store, app, server }) {
             store.games = [epicGame("Lantern Keeper"), epicGame("Moss and Iron")];
-            const { summary } = await app.run({ when: ({ claimed }) => claimed === 1, then: server.stop });
+            const { summary } = await app.run({ when: ({ claimed }) => claimed === 1, then: server.leave });
             equal(summary, "claimed: Lantern Keeper; not tried, its page did not load or answer: Moss and Iron; could not reach IndieGala");
-            await server.restart();
+            server.comeBack();
             deepEqual((await app.run()).claimed, ["Moss and Iron"]);
             deepEqual(store.orders, ["lantern-keeper", "moss-and-iron"]);
         },
@@ -22,9 +22,9 @@ export const cases = [
         async play({ store, app, server }) {
             store.games = [epicGame("Lantern Keeper")];
             const isAtCheckout = () => server.requests.some(({ path }) => path === "/purchase/preview");
-            const { claimed } = await app.run({ when: isAtCheckout, then: server.stop });
+            const { claimed } = await app.run({ when: isAtCheckout, then: server.leave });
             deepEqual([claimed, store.orders], [[], []]);
-            await server.restart();
+            server.comeBack();
             equal((await app.run()).summary, "claimed: Lantern Keeper");
             deepEqual(store.orders, ["lantern-keeper"]);
         },

@@ -100,20 +100,25 @@ public static class Hands {
 
     static object Processes() {
         List<object> all = new List<object>();
+        List<int> seen = new List<int>();
         foreach (Process process in Process.GetProcesses()) {
             using (process) {
                 if (!process.ProcessName.StartsWith(prefix)) continue;
-                if (!commands.ContainsKey(process.Id)) {
+                seen.Add(process.Id);
+                string command;
+                if (!commands.TryGetValue(process.Id, out command)) {
                     string query = "SELECT CommandLine FROM Win32_Process WHERE ProcessId = " + process.Id;
                     using (ManagementObjectSearcher search = new ManagementObjectSearcher(query))
-                        foreach (ManagementBaseObject one in search.Get()) commands[process.Id] = one["CommandLine"] as string;
+                        foreach (ManagementBaseObject one in search.Get()) command = one["CommandLine"] as string;
+                    // None yet while it starts, and none any more when it has ended: the next look asks again.
+                    if (command == null) continue;
+                    commands[process.Id] = command;
                 }
-                string command;
-                // It may have ended meanwhile.
-                if (!commands.TryGetValue(process.Id, out command) || command == null) continue;
                 all.Add(new { pid = process.Id, name = process.ProcessName, command });
             }
         }
+        // Windows soon gives the id of one that has ended to another.
+        foreach (int gone in commands.Keys.Except(seen).ToList()) commands.Remove(gone);
         return all;
     }
 
@@ -181,6 +186,8 @@ public static class Hands {
             List<Dictionary<string, object>> items = Items(menu);
             IntPtr ignored;
             SendMessageTimeout(icon, WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero, 2, 2000, out ignored);
+            // One that was just closing is empty.
+            if (items.Count == 0) continue;
             return items;
         }
         throw new Exception("the menu did not open");

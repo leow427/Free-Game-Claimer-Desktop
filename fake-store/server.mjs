@@ -9,6 +9,7 @@ export async function startServer(certificate, sites) {
     const refused = new Set();
     const errors = [];
     const sockets = new Set();
+    let isGone = false;
     const answerTo = async (request, response) => {
         const url = new URL(request.url, `https://${request.headers.host}`);
         const chunks = [];
@@ -39,6 +40,7 @@ export async function startServer(certificate, sites) {
     proxy.on("connection", (socket) => {
         sockets.add(socket);
         socket.on("close", () => sockets.delete(socket)).on("error", () => {});
+        if (isGone) socket.destroy();
     });
     proxy.on("connect", (request, socket, head) => {
         const host = request.url.replace(/:443$/, "");
@@ -50,18 +52,24 @@ export async function startServer(certificate, sites) {
         if (head.length > 0) socket.unshift(head);
         stores.emit("connection", socket);
     });
-    const listen = (port) => new Promise((resolve, reject) => proxy.once("error", reject).listen(port, "127.0.0.1", resolve));
-    await listen(0);
-    const { port } = proxy.address();
+    await new Promise((resolve, reject) => proxy.once("error", reject).listen(0, "127.0.0.1", resolve));
+    const cut = () => sockets.forEach((socket) => socket.destroy());
     return {
-        port,
+        port: proxy.address().port,
         requests,
         refused,
         errors,
-        restart: () => listen(port),
+        /** Cuts every connection until `comeBack`. It keeps its port, which would soon be another case's. */
+        leave() {
+            isGone = true;
+            cut();
+        },
+        comeBack() {
+            isGone = false;
+        },
         stop() {
             proxy.close();
-            sockets.forEach((socket) => socket.destroy());
+            cut();
         },
     };
 }

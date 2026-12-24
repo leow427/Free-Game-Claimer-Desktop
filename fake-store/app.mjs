@@ -104,9 +104,9 @@ export class App {
         return { ...process.env, FGCD_DATA_DIR: this.dir, ...ways };
     }
 
-    /** Any command, such as ["signin", "epic"]; none at all is the app with its icon. */
-    start(args, storage = {}) {
-        this.store(storage);
+    /** Any command, such as ["signin", "epic"]; none at all is the app with its icon. `storage`: only for the first process. */
+    start(args, storage) {
+        if (storage) this.store(storage);
         const run = new Run(this, args);
         this.#runs.push(run);
         return run;

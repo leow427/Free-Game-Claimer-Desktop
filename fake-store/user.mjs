@@ -132,6 +132,16 @@ class User {
     choose = async (...path) => (await this.#tray()).ask({ do: "choose", path });
 }
 
+/** Nothing for half a line, as a process leaves it that ends while it writes. */
+function parse(line) {
+    try {
+        return JSON.parse(line);
+    } catch {
+        console.error(`the test user did not understand: ${line.slice(0, 200)}`);
+        return null;
+    }
+}
+
 export async function startUser() {
     const user = new User();
     const server = createServer((socket) => {
@@ -139,7 +149,8 @@ export async function startUser() {
         // A copy that was killed. The lines' reader passes the same error on.
         socket.on("error", () => {});
         createInterface({ input: socket }).on("error", () => {}).on("line", (line) => {
-            const said = JSON.parse(line);
+            const said = parse(line);
+            if (!said) return;
             if (said.notice) user.notices.push(said.notice);
             else if (said.opened) user.opened.push(said.opened);
             else if (own) own.hear(said);

@@ -31,6 +31,8 @@ async function solveFromMenu(store, app, title, ms) {
     ok(notice.body.startsWith(`Choose "Claim ${title}" in FGCD's menu: `), notice.body);
     ok(!(await user.windows()).some(({ isOnTop }) => isOnTop), "the store's window came up by itself");
     await menuSays(user, `Needs you: ${title}`);
+    // Grey until that run is over.
+    await until(`"Claim ${title}" to choose`, async () => (await user.menu()).some(({ label, isEnabled }) => label === `Claim ${title}` && isEnabled), RUN_MS, 1000);
     await user.choose(`Claim ${title}`);
     await user.notice(`${title}: the store shows a captcha. Its window is in front.`, 60_000);
     const window = await until("the captcha's window in front", async () => (await user.windows()).find(({ isOnTop }) => isOnTop));

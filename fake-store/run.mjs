@@ -119,6 +119,17 @@ async function play(program, { name, play, isLong }, number) {
     return { name, seconds, reason };
 }
 
+/**
+ * macOS lets no library into a signed release, which would then look for the real stores and is found out only at its end.
+ * This command opens no page.
+ */
+async function checkWayIn(program) {
+    const app = await App.make({ program, work, number: "way-in", server: { port: 0 } });
+    await app.start(["log"]).ended;
+    await app.stop();
+    await app.remove();
+}
+
 process.on("exit", () => {
     stopAll();
     wayIn?.leave?.();
@@ -147,6 +158,7 @@ const program = options.app ?? buildApp();
 if (readFileSync(program).includes("FAKE_STORE")) throw new Error("the way to the fake store is in the program itself; it may only come from outside");
 mkdirSync(work, { recursive: true });
 await wayIn.prepare(work);
+await checkWayIn(program);
 
 const queue = Array.from({ length: rounds }, () => chosen).flat().map((one, number) => [one, number]);
 const results = [];

@@ -5,6 +5,8 @@
 # Without this PowerShell goes on after an error and ends with 0.
 $ErrorActionPreference = "Stop"
 if (-not $env:GITHUB_ACTIONS) { throw "only for a machine of GitHub's: it changes the rights of files and closes the desktop" }
+# cmd would take a sign such as " or & for its own, and what follows for a command.
+foreach ($word in $args) { if ($word -notmatch '\A[\w ,./-]+\z') { throw "only letters, digits, spaces and , . / - are allowed: $word" } }
 $folder = "$env:RUNNER_TEMP\as-user"
 New-Item -ItemType Directory -Force $folder | Out-Null
 Copy-Item (Get-Command node).Source "$folder\node.exe"
