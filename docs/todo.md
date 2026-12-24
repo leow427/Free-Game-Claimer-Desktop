@@ -11,7 +11,7 @@ A finished item is deleted. An answered question is crossed out and keeps its an
 | Store | Real claims by FGCD | Next |
 |---|---|---|
 | Epic | 7: six in runs started by hand, one unattended in a hidden window | see that the sign-in lasts |
-| Steam | 2 free add-ons, one on the Mac and one on Windows, in runs started by hand | a full game, in a scheduled run |
+| Steam | 3 free add-ons, one each on macOS, Windows and Linux, in runs started by hand | a full game, in a scheduled run |
 | IndieGala | 8 freebies and a spin of the wheel, in runs started by hand | a scheduled run |
 | Prime Gaming | 7: one for Amazon Games, six for Epic, in runs started by hand | a scheduled run; an offer with a code |
 | GOG | none; signed in on Dec 23 2026 | a first claim |
@@ -83,16 +83,14 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
   `spike/*` branches are merged and can go.
-- [ ] **A first release,** 0.1.0, for all three systems ([releasing.md](releasing.md#making-a-release)). Before it, sign in and claim one
-  game on Linux (**owner**, by hand), or its notes keep saying that nobody has. On Windows a Steam add-on was claimed on Dec 24 2026.
+- [ ] **A first release,** 0.1.0, for all three systems ([releasing.md](releasing.md#making-a-release)). The claims on Windows and Linux
+  that it waited for were made on Dec 24 2026.
 - [ ] **Apply at SignPath** (**owner**) after that release ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
 
 ## 5. Later
 
-- [ ] **Linux:** sign in and claim a game (**owner**, by hand). Signed out, it was tried on Dec 23 and 24 2026
-  ([user-flow-audit.md](user-flow-audit.md)); plan.md lists what is known to differ.
-- [ ] **Windows beyond Steam's add-on** ([plan.md](plan.md#the-first-claim-on-windows-dec-24-2026)): a claim on Epic, and one in a
-  scheduled run.
+- [ ] **Windows and Linux beyond Steam's add-ons** ([plan.md](plan.md#the-first-claims-on-windows-and-linux-dec-24-2026)): a claim on
+  Epic (**owner** signs in), and one in a scheduled run.
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in FGCD's window and the form the other time. If
   it cannot be passed there, Epic does not work on Linux.
 - [ ] **Look at the macOS side of the audit's fixes:** notifications and the menu were not seen there.
