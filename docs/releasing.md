@@ -71,15 +71,19 @@ gh run download <run id>           # installer-Windows and installer-Linux, kept
   `%LOCALAPPDATA%\Free Game Claimer Desktop`, and fetches WebView2 if it is missing, which it is not on Windows 11. Removing FGCD in
   Windows' settings also removes Start at login (`scripts/windows-installer.nsh`). The settings and sign-ins stay unless the user ticks
   "Delete the application data".
-- **Linux:** a `.deb`, built on Ubuntu 22.04, since a program built on a newer system does not start on an older one. It
-  is meant for Ubuntu 22.04 and newer and Debian 12 and newer, but only Ubuntu 24.04 was tried. `sudo apt remove free-game-claimer-desktop` removes it. The App
-  Center installs it but does not list it: a metainfo file in the package did not change that. The settings, the sign-ins and Start at login's file stay.
+- **Linux:** a `.deb`, built on Ubuntu 22.04, since a program built on a newer system does not start on an older one. It is meant
+  for Ubuntu 22.04 and newer and Debian 12 and newer, but only Ubuntu 24.04 was tried. `sudo apt remove free-game-claimer-desktop`
+  removes it. The App Center installs it but does not list it: a metainfo file in the package did not change that. The settings, the
+  sign-ins and Start at login's file stay.
 - **Neither is signed.** Windows shows "Windows protected your PC" for a program it does not know, and the user has to choose More
-  info > Run anyway. A certificate for Windows costs money every year, which is the owner's decision. Ubuntu's App Center calls every
-  `.deb` from outside "Potentially unsafe", warns once more and asks for an administrator's password.
-- **Neither updates itself.** `fgcd update` is for the macOS app only. A newer installer goes over the old one.
-  On Windows it first offers to remove the old version, which is chosen beforehand, and shows the same tick for the data. Settings,
-  sign-ins and Start at login stay, unless the user ticks it. On Linux a running FGCD sees that it was replaced and starts the new
-  version by itself, as after an update on macOS.
+  info > Run anyway. A certificate for Windows costs money every year, which is the owner's decision. Ubuntu's App Center calls
+  every `.deb` from outside "Potentially unsafe", warns once more and asks for an administrator's password.
+- **Neither updates itself.** `fgcd update` is for the macOS app only. A newer installer goes over the old one. On Windows it first
+  offers to remove the old version, which is chosen beforehand, and shows the same tick for the data. Settings, sign-ins and Start
+  at login stay, unless the user ticks it. On Linux a running FGCD sees that it was replaced and starts the new version by itself,
+  as after an update on macOS.
 - **Trying one without touching a real FGCD:** never let the installer start the app at its end, since only a start with
   `FGCD_DATA_DIR` set has settings and sign-ins of its own there ([claiming.md](claiming.md)).
+- **A trial build for Windows without GitHub:** Ubuntu makes one with `gcc-mingw-w64-x86-64`, `nsis` and
+  `rustup target add x86_64-pc-windows-gnu`: bundle on a computer with Node 22, then
+  `npx tauri build --target x86_64-pc-windows-gnu --bundles nsis`. Only for a test: the one to give out is GitHub's.
