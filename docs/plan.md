@@ -671,7 +671,8 @@ found. Nobody has signed in or claimed a game there. What is known to differ:
 - On Linux the main window has a webview folder of its own, since two processes on one cookie file could lose a sign-in.
 - The Windows tray cannot show the "!"; a waiting captcha shows only in the menu and the notification. Ubuntu shows it.
 - On Windows a click on the gift box opens the window and a right click the menu. Elsewhere every click opens the menu.
-- A click on a notification opens the window. macOS does that by itself for an app; elsewhere FGCD does (`notify::open_on_click`).
+- A click on a notification opens the window. macOS does that by itself for an app; elsewhere FGCD does (`notify::open_on_click`). Not on
+  Windows once the notification is in the notification centre: seen on a real PC, 4 of 4.
 - Starting FGCD again opens the window of the one that runs. macOS does that by itself; elsewhere the second one leaves a file
   `open.request` for the first.
 - Links from the window reach the browser on Linux with a token that lets it come to the front. GNOME shows nothing otherwise.
