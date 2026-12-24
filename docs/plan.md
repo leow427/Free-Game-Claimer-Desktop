@@ -353,6 +353,16 @@ it was signed for, and when FGCD may not write to the folder it is in. Without a
 breaks off, FGCD tries again an hour later. A download that stood still was given up after 10 minutes. How it works and how a release is made: [releasing.md](releasing.md). Not tried: an update from GitHub, and one
 of a notarized app.
 
+## The website (Dec 24 2026)
+
+`site/` is one page for people who only want to install FGCD: plain HTML, CSS and a small script, with no build step. Any
+static host can serve the folder as it is. Its look is the app icon's. Its fonts are in the folder, so a visitor's browser asks
+nobody but the host and GitHub.
+
+The download links come from GitHub's list of releases, pre-releases too, by the endings `.dmg`, `-setup.exe` and `_amd64.deb`.
+A release needs no change to the page as long as `scripts/release-files.sh` keeps them. A system without a file says "Not out
+yet", and without an answer from GitHub the links lead to the releases page. Tried with made-up answers, not with a real release.
+
 ## The reviews before the first release (Dec 23 2026)
 
 Three reviews of all the code (safety, performance, a first-time user) and one click-through of the real window by somebody who

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffc94d"/>
+      <stop offset="1" stop-color="#f59f14"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity=".28"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#ground)" filter="url(#shadow)"/>
+  <!-- The bow; its lower edge is behind the box. -->
+  <path d="M512 344C498 248 420 182 346 194C278 206 280 298 342 320C398 338 456 344 512 344C568 344 626 338 682 320C744 298 746 206 678 194C604 182 526 248 512 344Z" fill="none" stroke="#e5484d" stroke-width="56" stroke-linejoin="round"/>
+  <!-- The box and the D-pad sit on multiples of 64, so their edges fall on whole pixels at 16 px. -->
+  <rect x="256" y="320" width="512" height="512" rx="88" fill="#fff8e8"/>
+  <path d="M448 412a28 28 0 0 1 28 -28h72a28 28 0 0 1 28 28V512H676a28 28 0 0 1 28 28v72a28 28 0 0 1 -28 28H576V740a28 28 0 0 1 -28 28h-72a28 28 0 0 1 -28 -28V640H348a28 28 0 0 1 -28 -28v-72a28 28 0 0 1 28 -28H448Z" fill="#1f2023"/>
+  <path d="M512 418l28 40h-56ZM512 734l28 -40h-56ZM354 576l40 -28v56ZM670 576l-40 -28v56Z" fill="#70727a" stroke="#70727a" stroke-width="8" stroke-linejoin="round"/>
+</svg>

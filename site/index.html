@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free Game Claimer Desktop</title>
+<meta name="description" content="A small app that claims free games from Epic Games, Steam and other stores for you, in the background.">
+<meta property="og:title" content="Free Game Claimer Desktop">
+<meta property="og:description" content="Free games, claimed for you in the background.">
+<meta name="theme-color" content="#ffc94d">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="fonts/bagel-fat-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="download.js" defer></script>
+</head>
+<body>
+
+<header class="hero">
+  <div class="pitch">
+    <p class="name"><img src="icon.svg" alt="" width="52" height="52">Free Game Claimer Desktop</p>
+    <h1>Free games, claimed for you.</h1>
+    <p class="lead">Game stores keep giving games away, and then the offer ends. FGCD sits quietly on your computer, checks every few hours and adds the free ones to your own accounts.</p>
+    <a class="button" id="download" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases">Download from GitHub</a>
+    <p class="note" id="note">Free and open source. For Mac, Windows and Ubuntu.</p>
+  </div>
+
+  <div class="gift">
+    <svg class="lid" viewBox="0 0 440 190" aria-hidden="true">
+      <path d="M220 122C208 42 142 -8 82 10C30 26 32 98 82 112C130 124 176 122 220 122C264 122 310 124 358 112C408 98 410 26 358 10C298 -8 232 42 220 122Z" transform="translate(0 14)" fill="none" stroke="#e5484d" stroke-width="30" stroke-linejoin="round"/>
+      <rect x="4" y="128" width="432" height="60" rx="20" fill="#fff8e8"/>
+      <rect x="194" y="128" width="52" height="60" fill="#e5484d"/>
+    </svg>
+    <img class="window" src="window.png" width="720" height="1200" alt="FGCD's window with a list of this week's free games from Epic and Prime Gaming">
+    <svg class="box" viewBox="0 0 440 300" aria-hidden="true">
+      <path d="M0 0H440V236a64 64 0 0 1-64 64H64a64 64 0 0 1-64-64Z" fill="#fff8e8"/>
+      <path d="M186 44a16 16 0 0 1 16-16h36a16 16 0 0 1 16 16v72h72a16 16 0 0 1 16 16v36a16 16 0 0 1-16 16h-72v72a16 16 0 0 1-16 16h-36a16 16 0 0 1-16-16v-72h-72a16 16 0 0 1-16-16v-36a16 16 0 0 1 16-16h72Z" fill="#1f2023"/>
+      <path d="M220 48l17 24h-34ZM220 252l17-24h-34ZM118 150l24-17v34ZM322 150l-24-17v34Z" fill="#70727a" stroke="#70727a" stroke-width="5" stroke-linejoin="round"/>
+    </svg>
+  </div>
+</header>
+
+<section class="ribbon" aria-label="Stores">
+  <ul>
+    <li>Epic Games</li><li>Steam</li><li>Prime Gaming</li><li>IndieGala</li><li>GOG</li>
+  </ul>
+</section>
+
+<main>
+  <section class="setup">
+    <h2>Set it up once</h2>
+    <ol>
+      <li><h3>Open FGCD</h3><p>It lives in the menu bar on a Mac, or beside the clock on Windows and Ubuntu. Look for the gift box.</p></li>
+      <li><h3>Pick your stores</h3><p>Epic and Steam are already on. Tick any others you use.</p></li>
+      <li><h3>Sign in to each one</h3><p>Tick “Remember me” so the store doesn’t forget you.</p></li>
+      <li><h3>Close the window</h3><p>FGCD keeps going without it. Your games turn up in your libraries.</p></li>
+    </ol>
+  </section>
+
+  <section class="facts">
+    <h2>What it does and doesn’t do</h2>
+    <div class="pad">
+      <div><h3>It never buys anything</h3><p>FGCD only places orders that cost nothing. If a checkout shows a price, it stops.</p></div>
+      <div><h3>It never sees your passwords</h3><p>You type them into the store’s own page. There is no FGCD account.</p></div>
+      <div><h3>Captchas are still yours</h3><p>When a game needs you, FGCD tells you and opens the right page.</p></div>
+      <div><h3>It uses your own accounts</h3><p>Some stores may not like claims made by a program, so this is at your own risk.</p></div>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <h2>Install the beta</h2>
+    <div class="systems">
+      <div>
+        <h3>Mac</h3>
+        <p>Needs macOS 14 or newer. Open the file and drag FGCD into Applications.</p>
+        <a data-file="mac" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases">Get it for Mac</a>
+      </div>
+      <div>
+        <h3>Windows 11</h3>
+        <p>An early test version. Windows will warn you, because FGCD has no certificate there yet. Choose More info, then Run anyway.</p>
+        <a data-file="windows" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases">Get it for Windows</a>
+      </div>
+      <div>
+        <h3>Ubuntu 24.04</h3>
+        <p>An early test version. Open the .deb file with App Center, or install it with apt.</p>
+        <a data-file="linux" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases">Get it for Ubuntu</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>The store logic comes from <a href="https://github.com/spin311/epic-free-games-claim">Free Game Claimer</a>, a browser extension by spin311. If you like this app, <a href="https://github.com/sponsors/spin311">sponsor them</a>.</p>
+  <p><a href="https://github.com/leow427/Free-Game-Claimer-Desktop">Source code</a> <a href="https://github.com/leow427/Free-Game-Claimer-Desktop/issues">Report a problem</a></p>
+  <p>FGCD isn’t made by or connected to any of these stores.</p>
+</footer>
+
+</body>
+</html>
