@@ -34,7 +34,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Management;
-using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -43,10 +42,19 @@ using System.Web.Script.Serialization;
 public static class Hands {
     delegate bool OnWindow(IntPtr window, IntPtr data);
     [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
-    [StructLayout(LayoutKind.Sequential)] struct Place { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential)] struct Icon { public int Size; public IntPtr Window; public uint Id; public Guid Guid; }
-    [DllImport("user32", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
-    [DllImport("shell32")] static extern int Shell_NotifyIconGetRect(ref Icon icon, out Place place);
+    delegate IntPtr Procedure(IntPtr window, uint message, IntPtr first, IntPtr second);
+    [StructLayout(LayoutKind.Sequential)] struct CopyData { public IntPtr Kind; public int Size; public IntPtr Data; }
+    [StructLayout(LayoutKind.Sequential)] struct Message { public IntPtr Window; public uint Kind; public IntPtr First, Second; public uint Time; public Point Point; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WindowClass {
+        public uint Style; public Procedure Procedure; public int ClassExtra, WindowExtra;
+        public IntPtr Instance, Icon, Cursor, Background; public string Menu, Name;
+    }
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern ushort RegisterClass(ref WindowClass made);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(uint more, string name, string title, uint style, int left, int top, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr data);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProc(IntPtr window, uint message, IntPtr first, IntPtr second);
+    [DllImport("user32")] static extern int GetMessage(out Message message, IntPtr window, uint from, uint to);
+    [DllImport("user32")] static extern IntPtr DispatchMessage(ref Message message);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string name, string title);
     [DllImport("user32")] static extern bool EnumWindows(OnWindow found, IntPtr data);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
@@ -65,11 +73,13 @@ public static class Hands {
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr menu, uint item, StringBuilder text, int size, uint flags);
 
     const uint BY_POSITION = 0x400, GREYED = 0x1 | 0x2, CHECKED = 0x8, SEPARATOR = 0x800;
-    const uint WM_CLOSE = 0x10, WM_CANCELMODE = 0x1F, WM_COMMAND = 0x111, WM_RBUTTONUP = 0x205, MN_GETHMENU = 0x1E1;
+    const uint WM_CLOSE = 0x10, WM_CANCELMODE = 0x1F, WM_COPYDATA = 0x4A, WM_COMMAND = 0x111, WM_RBUTTONUP = 0x205, MN_GETHMENU = 0x1E1;
     /// From the tray-icon crate: what the taskbar sends it for its icon.
     const uint WM_USER_TRAYICON = 6002;
 
     static string prefix;
+    /// Kept, or it would be cleaned up while Windows still calls it.
+    static readonly Procedure taskbarProcedure = Taskbar;
     static readonly Dictionary<int, string> commands = new Dictionary<int, string>();
 
     static List<IntPtr> WindowsOf(int pid) {
@@ -143,48 +153,24 @@ public static class Hands {
         return items;
     }
 
-    /// Whether the icon is in the taskbar. Its number there is the first or second its program gave out.
-    static int PlaceOf(IntPtr window) {
-        int result = 0;
-        for (uint id = 0; id < 4; id++) {
-            Icon icon = new Icon { Size = Marshal.SizeOf(typeof(Icon)), Window = window, Id = id };
-            Place place;
-            result = Shell_NotifyIconGetRect(ref icon, out place);
-            if (result == 0) return 0;
-        }
-        return result;
+    /// What programs find in place of the system's taskbar: a menu opens only for an icon that has a place in one.
+    static IntPtr Taskbar(IntPtr window, uint message, IntPtr first, IntPtr second) {
+        if (message != WM_COPYDATA) return DefWindowProc(window, message, first, second);
+        CopyData said = (CopyData)Marshal.PtrToStructure(second, typeof(CopyData));
+        // 1: an icon comes, changes or goes. 3: where it is, once for each of two corners. Any place will do.
+        return said.Kind == (IntPtr)1 ? (IntPtr)1 : said.Kind == (IntPtr)3 ? (IntPtr)0x200020 : IntPtr.Zero;
     }
 
-    /// Windows hides new icons behind the ^ arrow, where a menu opens only while the arrow is. This is a user who drags it out.
-    static void TakeOut(int pid, IntPtr icon) {
-        string name = Process.GetProcessById(pid).ProcessName;
-        int result = 0, known = 0;
-        bool isOut = false;
-        for (int tries = 0; tries < 80; tries++) {
-            result = PlaceOf(icon);
-            if (result == 0) return;
-            Thread.Sleep(50);
-            if (isOut) continue;
-            using (RegistryKey all = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings")) {
-                string[] names = all == null ? new string[0] : all.GetSubKeyNames();
-                known = names.Length;
-                foreach (string one in names) {
-                    using (RegistryKey own = all.OpenSubKey(one, true)) {
-                        if (!((string)own.GetValue("ExecutablePath", "")).EndsWith("\\" + name + ".exe")) continue;
-                        own.SetValue("IsPromoted", 1);
-                        isOut = true;
-                    }
-                }
-            }
-            // The taskbar looks at that when an icon comes, and this is what it says to all programs when it starts anew itself.
-            if (isOut) PostMessage(icon, RegisterWindowMessage("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero);
-        }
-        throw new Exception("the icon is not in the taskbar: 0x" + result.ToString("x") + ", " + (isOut ? "taken out" : "not among " + known));
+    static void BeTaskbar() {
+        WindowClass taskbar = new WindowClass { Procedure = taskbarProcedure, Name = "Shell_TrayWnd" };
+        RegisterClass(ref taskbar);
+        CreateWindowEx(0, taskbar.Name, "", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        Message message;
+        while (GetMessage(out message, IntPtr.Zero, 0, 0) > 0) DispatchMessage(ref message);
     }
 
     /// Opens the menu as a right-click on the icon does, reads it and closes it again.
     static List<Dictionary<string, object>> Menu(int pid, IntPtr icon) {
-        TakeOut(pid, icon);
         PostMessage(icon, WM_USER_TRAYICON, IntPtr.Zero, (IntPtr)WM_RBUTTONUP);
         for (int tries = 0; tries < 60; tries++) {
             Thread.Sleep(50);
@@ -234,6 +220,8 @@ public static class Hands {
 
     public static void Run(string named) {
         prefix = named;
+        // On a desktop with a taskbar of its own the menu cases fail: Windows hides a new program's icon behind the ^ arrow.
+        if (FindWindow("Shell_TrayWnd", null) == IntPtr.Zero) new Thread(BeTaskbar) { IsBackground = true }.Start();
         JavaScriptSerializer json = new JavaScriptSerializer();
         System.IO.StreamReader questions = new System.IO.StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         System.IO.StreamWriter answers = new System.IO.StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
