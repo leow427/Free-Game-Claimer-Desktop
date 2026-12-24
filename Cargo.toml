@@ -23,6 +23,8 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
     "std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSettings",
     "UNNotificationTrigger", "UNUserNotificationCenter",
 ] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -31,6 +33,9 @@ tauri-winrt-notification = "0.8"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
 notify-rust = "4"
+semver = "1"
+# Not native-tls, which would tie the package to one version of OpenSSL.
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
 
 # Not panic = "abort": a claim run and a sign-in window end cleanly after a panic (catch_unwind).
 [profile.release]

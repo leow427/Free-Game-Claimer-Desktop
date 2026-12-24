@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "bundle": "node scripts/bundle.mjs",
+    "fake-store": "node fake-store/run.mjs",
     "update-upstream": "node scripts/update-upstream.mjs"
   },
   "devDependencies": {

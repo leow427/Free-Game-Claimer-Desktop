@@ -43,10 +43,7 @@ impl Host {
         match text("op")? {
             "start" => Ok(self.start()),
             "idle" => {
-                // Said before it got the last thing it was sent: it will say so again.
-                if call["received"].as_u64() == Some(self.sent_to_background) {
-                    self.idle_since = Some(Instant::now());
-                }
+                self.background_state.note_idle(call["received"].as_u64());
                 Ok(Value::Null)
             }
             "failed" => {
@@ -128,7 +125,7 @@ impl Host {
     }
 
     fn start(&mut self) -> Value {
-        self.is_started = true;
+        self.background_state.is_started = true;
         // Upstream's default is once a day, on a new date. Its own rule that a game is tried again only a day later
         // (three hours when it ends soon) then often skips the next day's run, so FGCD looks more often.
         if self.storage.get("local:claimFrequency").is_null() {
@@ -182,7 +179,7 @@ impl Host {
             // Sent again when the page was not listening yet.
             tab.claim.get_or_insert_with(|| Claim::new(&self.storage, &tab.opened_url));
         }
-        if !self.tabs[&id].has_page {
+        if !self.tabs[&id].page.is_here() {
             return respond(responder, Err(NOBODY_LISTENS.into()));
         }
         let n = self.open_call(id, responder, None);
@@ -197,7 +194,7 @@ impl Host {
         }
         if let Some(source) = call["source"].as_str() {
             // As a browser without host permission: never on a page that has left the stores.
-            if store_host(self.tabs[&id].url.as_str()).is_none() {
+            if store_host(self.tabs[&id].page.url.as_str()).is_none() {
                 return respond(responder, Err("Cannot access contents of the page".into()));
             }
             let n = self.open_call(id, responder, None);

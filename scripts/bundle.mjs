@@ -57,6 +57,19 @@ const windowTitle = {
     },
 };
 
+// Upstream's settings get FGCD's own switch, above this one of theirs.
+const startAtLogin = {
+    name: "fgcd-start-at-login",
+    setup(build) {
+        const standIn = path.join(root, "page", "window-start-at-login.tsx");
+        build.onResolve({ filter: /[\\/]ListOnlySwitch\.tsx$/ }, ({ importer }) => (importer === standIn ? undefined : { path: standIn }));
+        build.onEnd(({ metafile }) => {
+            const isIn = Object.keys(metafile.inputs).some((file) => path.resolve(file) === standIn);
+            if (!isIn) throw new Error("upstream's settings no longer have ListOnlySwitch.tsx, so Start at login has no place");
+        });
+    },
+};
+
 function replaceOnce(text, from, to, file) {
     if (text.split(from).length !== 2) throw new Error(`${file} no longer has ${from} once`);
     return text.replace(from, to);
@@ -147,7 +160,7 @@ async function writeUpstreamValues(frameInputs) {
     await checkBrowserCalls("content.js", "page/browser.ts", module.contentBrowser);
     // Throws here, not in the window, when upstream dropped a text FGCD replaces.
     try {
-        module.withWindowTexts(module.catalog, "");
+        module.withWindowTexts(module.catalog, "", true);
     } catch (error) {
         // Its own stack prints the whole module, which is a data: address.
         throw new Error(error.message);
@@ -220,7 +233,7 @@ await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);
 await bundle("window.ts", "window.js", WINDOW_STAND_INS, "production", {
-    plugins: [...popup.plugins, windowTitle],
+    plugins: [...popup.plugins, windowTitle, startAtLogin],
     alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
     jsx: "automatic",
     jsxImportSource: "preact",

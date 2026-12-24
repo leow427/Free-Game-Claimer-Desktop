@@ -9,14 +9,26 @@ and Linux are built by GitHub. Every release needs the owner's word (AGENTS.md).
   while no claim run and no window of FGCD's is open, and no claim run starts meanwhile. Without an answer or a whole
   download, as right after waking, it tries again an hour later. After 25 minutes an update is given up in any case.
 - `fgcd update` reads `latest.json` from the newest release on GitHub. A higher version is downloaded, its signature checked,
-  and the app exchanged in one step. The tray then ends and starts the new version, without a window. If FGCD was quit and
+  and put in place. The tray then ends and starts the new version, without a window. If FGCD was quit and
   opened again during the update, the old tray goes on until its next start, but its claim runs are the new version's.
+- How the new version takes its place is each system's own (`src/update/`):
+  - **macOS:** the app is exchanged in one step.
+  - **Windows:** the new installer runs unseen, into the folder FGCD is in. Since it would end a running FGCD to write over it, the
+    running program is first renamed to `fgcd-old.exe`, which the new version removes. If the installer fails, or what it
+    installed does not start, the old program gets its name back.
+  - **Linux:** the package's files belong to root, and FGCD never asks for a password. So the new `.deb` is unpacked into
+    `versions/<version>` in FGCD's data folder, and `/usr/bin/fgcd` hands over to the newest version there whenever it starts. A
+    newer package installed by hand wins over it. `apt` goes on naming the version it installed itself.
+  - On Windows and Linux the new version has to answer `fgcd version` before it is used. So every version has to know that command.
 - Only a file signed with the update key gets installed. The signature also holds the version, so that nobody who can answer in
   GitHub's place can pass off an old release as a new one.
 - Where FGCD may not replace itself, such as on the disk image it came on, it says once a day that there is a new version. It
-  never asks for an administrator's password.
-- A development build is in no app and does not look. `attempts.jsonl` has `updated` and `update_failed`.
+  never asks for an administrator's password. On Linux a new version that needs a library this computer does not have ends the
+  same way, and has to be installed by hand.
+- A development build is in no app or installer and does not look. `attempts.jsonl` has `updated` and `update_failed`.
 - The stores' sign-ins, the settings and the log are not in the app, so an update leaves them alone.
+- `.github/workflows/updates.yml` has an installed FGCD update itself on all three systems (`scripts/try-update.mjs`), for pull
+  requests that change how it does so, and by hand. It uses a key and a server of its own, never the real ones.
 
 ## The two keys, set up once by the owner
 
@@ -44,28 +56,23 @@ Both are set up since Dec 23 2026. On a new Mac, do the first step again and cop
 
 1. By a pull request: raise `version` in `Cargo.toml` and write `docs/release-notes/<version>.md`, which people read on the
    release's page.
-2. On the newest `main`, with everything committed, make the files for macOS:
-
-   ```bash
-   bash scripts/release-files.sh
-   ```
-
-   It runs the checks, builds for Apple silicon and Intel, signs, has Apple notarize the disk image, and puts the .dmg, the
-   update and `latest.json` into `target/release-files/`. It publishes nothing.
-3. Have GitHub build the installers for Windows and Linux from the same commit, and wait for the run:
+2. On the newest `main`, have GitHub build the installers for Windows and Linux, and wait for the run:
 
    ```bash
    gh workflow run installers.yml
    ```
 
-   Then put them beside the others. The script refuses a run of another commit, or one that a pull request started:
+3. From the same commit, with everything committed, make the files of the release:
 
    ```bash
-   bash scripts/installer-files.sh <run id>
+   bash scripts/release-files.sh <run id>
    ```
 
+   It gets the installers from that run, and refuses one of another commit or one that a pull request started. It asks for the
+   update key's password, runs the checks, builds for Apple silicon and Intel, signs, has Apple notarize the disk image, and
+   puts the .dmg, the macOS update, both installers and `latest.json` into `target/release-files/`. It publishes nothing.
 4. Open the .dmg and try the app, and try both installers.
-5. Publish the five files. Installed copies on macOS find the release within a day, so this is the step that cannot be taken back.
+5. Publish the five files. Installed copies find the release within a day, so this is the step that cannot be taken back.
    A draft or a pre-release is not offered to them.
 
    ```bash
@@ -92,12 +99,12 @@ gh run download <run id>           # installer-Windows and installer-Linux, kept
 - **Linux:** a `.deb`, built on Ubuntu 22.04, since a program built on a newer system does not start on an older one. It is meant
   for Ubuntu 22.04 and newer and Debian 12 and newer, but only Ubuntu 24.04 was tried. `sudo apt remove free-game-claimer-desktop`
   removes it. The App Center installs it but does not list it: a metainfo file in the package did not change that. The settings, the
-  sign-ins and Start at login's file stay.
-- **Neither is signed.** Windows shows "Windows protected your PC" for a program it does not know, and the user has to choose More
+  sign-ins, versions that came as an update and Start at login's file stay.
+- **Neither is signed for its system.** (The update key's signature is only for installed copies.) Windows shows "Windows protected your PC" for a program it does not know, and the user has to choose More
   info > Run anyway. Where Smart App Control is on, Windows 11 blocks a program without a certificate and allows no exception.
   Ubuntu's App Center calls every `.deb` from outside "Potentially unsafe", warns once more and asks for an administrator's
   password. A signature would not change that on Linux, so there is none (the owner, Dec 24 2026).
-- **Neither updates itself.** `fgcd update` is for the macOS app only. A newer installer goes over the old one. On Windows it first
+- **Both update themselves,** see above. A newer installer can also go over the old one by hand. On Windows it first
   offers to remove the old version, which is chosen beforehand, and shows the same tick for the data. Settings, sign-ins and Start
   at login stay, unless the user ticks it. On Linux a running FGCD sees that it was replaced and starts the new version by itself,
   as after an update on macOS.

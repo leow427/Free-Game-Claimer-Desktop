@@ -76,7 +76,7 @@ impl Host {
         // Not told yet, and nothing the page before it reported counts.
         tab.claim = Some(Claim::new(&self.storage, &tab.opened_url));
         tab.reload = Some(Reload { n, since: Instant::now() });
-        tab.has_page = false;
+        tab.page.leave();
         tab.mailbox.leave_page();
         let _ = tab.window.navigate(tab.opened_url.clone());
         if tab.is_shown {

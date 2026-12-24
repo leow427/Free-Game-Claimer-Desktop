@@ -8,15 +8,17 @@
 //!
 //! Here are the process, the run's loop and what the `Host` keeps. The rest of the host is in the modules below:
 //! `calls` answers the background, `tabs` holds the windows, `store_pages` listens to them, `renewal` renews Epic's
-//! sign-in. What they decide is in `options`, `game`, `link`, `listed`, `mailbox`, `summary` and src/flow.rs, which
-//! work on plain values, so that a test can reach it without a window.
+//! sign-in. What they decide is in `background`, `options`, `game`, `link`, `listed`, `mailbox`, `page`, `summary`
+//! and src/flow.rs, which work on plain values, so that a test can reach it without a window.
 
+mod background;
 mod calls;
 mod game;
 pub mod link;
 mod listed;
 mod mailbox;
 mod options;
+mod page;
 mod renewal;
 mod store_pages;
 mod summary;
@@ -37,6 +39,7 @@ use crate::flow::Pending;
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::storage::{LAST_RUN_KEY, Storage};
 use crate::store_window::{self, Handle, PageEvent, SCHEME};
+use background::BackgroundState;
 use calls::OpenCall;
 pub use options::parse_args;
 use options::{ClaimOptions, Trigger};
@@ -196,10 +199,7 @@ struct Host {
     /// The wheel's last prize, as it was before this run.
     last_prize: Value,
     last_number: u64,
-    is_started: bool,
-    /// Messages and storage changes.
-    sent_to_background: u64,
-    idle_since: Option<Instant>,
+    background_state: BackgroundState,
     results: Vec<GameResult>,
     failure: Option<String>,
 }
@@ -240,9 +240,7 @@ impl Host {
             registered: Vec::new(),
             fired: Vec::new(),
             last_number: 0,
-            is_started: false,
-            sent_to_background: 0,
-            idle_since: None,
+            background_state: BackgroundState::default(),
             results: Vec::new(),
             failure: None,
         };
@@ -277,7 +275,7 @@ impl Host {
             self.probe_renewal();
             self.expire_renewal();
             self.exchange_with_pages();
-            if let Some(reason) = overdue(self.is_started, started.elapsed()) {
+            if let Some(reason) = overdue(self.background_state.is_started, started.elapsed()) {
                 self.failure = Some(reason.into());
             }
             if self.failure.is_some() || self.is_over() {
@@ -288,7 +286,7 @@ impl Host {
     }
 
     fn is_over(&mut self) -> bool {
-        let Some(idle_since) = self.idle_since else {
+        let Some(idle_for) = self.background_state.idle_for() else {
             return false;
         };
         // `fgcd claim <address>`: the list is read, so upstream can be asked for that one game.
@@ -297,7 +295,7 @@ impl Host {
         }
         let is_shown = self.tabs.values().any(|tab| tab.is_shown);
         let has_tabs = self.tabs.values().any(Tab::is_upstreams);
-        has_waited_enough(idle_since.elapsed(), has_tabs, is_shown)
+        has_waited_enough(idle_for, has_tabs, is_shown)
     }
 
     fn claim_listed(&mut self, product: &str) -> bool {
@@ -414,9 +412,9 @@ impl Host {
     }
 
     fn eval_in_background(&mut self, script: &str) {
-        self.idle_since = None;
-        self.sent_to_background += 1;
-        let _ = self.background.eval(script);
+        if self.background_state.tell() {
+            let _ = self.background.eval(script);
+        }
     }
 
     /// `answer_to`: the tab, page and entry that wait for the answer.

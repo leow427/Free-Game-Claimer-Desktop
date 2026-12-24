@@ -48,11 +48,9 @@ fn is_false(value: &bool) -> bool {
 pub enum Event {
     AppStarted { version: String },
     AppQuit,
-    #[cfg(target_os = "macos")]
     Updated { version: String },
     /// There is a newer version, but it could not be put in place. `reason`: never the updater's own words, which can
     /// name a signed address or the user's home.
-    #[cfg(target_os = "macos")]
     UpdateFailed { version: String, reason: &'static str },
     SigninOpened { store: String },
     StoreOpened { store: String },

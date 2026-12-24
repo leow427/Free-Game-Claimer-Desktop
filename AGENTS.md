@@ -16,6 +16,7 @@ unchanged inside FGCD's webview. Rust is the program around it.
 | The host: tray, windows, the claim-run process, what a browser gives an extension (messages, storage, timers, tabs, notifications), the attempt log, the schedule, start at login, packaging | Rust | `src/`, `build.rs`, `Cargo.toml`, `tauri.conf.json`, `icons/` | All of FGCD's own behaviour goes here. |
 | Glue: stand-ins for the extension framework's imports and for the `browser` API, in FGCD's hidden background page, its main window and in store pages; the bridge from each to Rust; the bundling of upstream's scripts | TypeScript, FGCD's | `page/`, `scripts/bundle.mjs`, `package.json` | Adapts only. It holds no store logic and stays as small as it can. `dist/` is its build output and is not committed. |
 | Main window | TypeScript, upstream's popup | `popup/`, `components/`, `hooks/` in `upstream/wxt-dev-wxt/entrypoints/`, run on Preact | Never edit. FGCD's stand-ins are `page/window*.ts`; its texts that differ are in `page/window-texts.ts`, its colours and layout that differ in `page/window.css`; the process around it is `src/window.rs`. |
+| Fake store | JavaScript, and for each system's way in Objective-C, C or PowerShell, FGCD's | `fake-store/` | Plays all stores, and a user at the windows, for tests of the whole app. Never part of the app, and nothing in the app leads to it. |
 
 If a task seems to need store logic written in Rust, stop and ask: that is a change of plan, not
 an implementation detail.
@@ -40,6 +41,8 @@ an implementation detail.
   Then stop only the tray (`fgcd` with no command; its main window closes with it), by its process id with a plain
   `kill`. If `fgcd claim`, `fgcd signin` or `fgcd open` is running, leave everything open and tell the owner. A request to
   test a change is not a request for the real app.
+- Never open many windows on the owner's computer (the owner, Dec 24 2026). `npm run fake-store` opens store windows for as long
+  as it runs, so push to a `ci/…` branch instead: GitHub then runs it on its own machines. Ask before every run on the owner's.
 
 ## Working alongside other sessions
 
@@ -60,6 +63,7 @@ bash scripts/check.sh      # bundle, tests and clippy. No cargo build: it replac
 cargo build
 cargo test
 cargo clippy --all-targets -- -D warnings
+npm run fake-store         # the whole app against made-up stores. Opens windows, so GitHub runs it (push to ci/…); see docs/claiming.md
 npm run update-upstream    # moves upstream/ to its newest version and checks it; see docs/claiming.md
 npx tauri build            # the macOS .app and .dmg; see docs/claiming.md for a test bundle
 ```

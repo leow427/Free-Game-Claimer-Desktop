@@ -22,7 +22,7 @@ use crate::signin::sign_in_url;
 use crate::storage::{BADGE_KEY, INSTALLED_KEY, LAST_RUN_KEY, Storage, write_private};
 use crate::store_window::{self, SCHEME};
 use crate::upstream::{UPSTREAM, https_host, store_host};
-use crate::{notify, tray};
+use crate::{autostart, notify, tray};
 
 /// From the tray.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -43,6 +43,7 @@ pub struct State {
     pub is_claiming: bool,
     /// The store whose sign-in window is open, by its id.
     pub signing_in: Option<String>,
+    pub starts_at_login: bool,
 }
 
 const WINDOW: &str = "main";
@@ -58,6 +59,8 @@ const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 const BACKGROUND: Color = Color(0x1f, 0x20, 0x23, 0xff);
 /// The tray's word for it, not storage's: a run that was killed leaves that set.
 pub const IS_CLAIMING_KEY: &str = "local:isClaiming";
+/// For the switch of page/window-start-at-login.tsx. Not in storage either: the system has it.
+const STARTS_AT_LOGIN_KEY: &str = "fgcd:startsAtLogin";
 
 const REPOSITORY: &str = "https://github.com/leow427/Free-Game-Claimer-Desktop";
 // shortcut: shows the profile until GitHub Sponsors is on for the account, change it if donations go elsewhere.
@@ -103,7 +106,8 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
             let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("FGCD's own address is valid");
-            let first_values = page_values(&storage);
+            let state = State { starts_at_login: autostart::is_on(&app.config().identifier), ..State::default() };
+            let first_values = first_values(&storage, &state);
             let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(address))
                 .title(TITLE)
                 .inner_size(360.0, 680.0)
@@ -115,9 +119,10 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
                 .initialization_script(format!(
-                    "const __fgcdStorage = {}; const __fgcdWayBack = {}; const __fgcdClock = {};",
+                    "const __fgcdStorage = {}; const __fgcdGiftBox = {}; const __fgcdStartsAtLogin = {}; const __fgcdClock = {};",
                     json!(first_values),
-                    json!(way_back()),
+                    json!(notify::GIFT_BOX),
+                    json!(state.starts_at_login),
                     json!(clock())
                 ))
                 .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost"))
@@ -131,8 +136,7 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             let builder = builder.data_directory(app.path().app_local_data_dir()?.join("window"));
             let window = builder.build()?;
             listen_to_tray(window.clone(), events);
-            let first_keys = first_values.into_iter().map(|(key, _)| key).collect();
-            let state = State::default();
+            let first_keys = page_values(&storage).into_iter().map(|(key, _)| key).collect();
             let main = MainWindow { window, storage, first_keys, state, next_check: String::new(), is_loaded: false, unsaid: None, claims: Vec::new() };
             std::thread::spawn(move || main.run(&received));
             Ok(())
@@ -156,6 +160,10 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
             let event = match serde_json::from_str(&line) {
                 Ok(Word::Show) => {
                     store_window::show(&window);
+                    // Nothing answers for a window that was just closed. Whether it is visible does not matter.
+                    if window.is_visible().is_ok() {
+                        let _ = tell_tray("shown");
+                    }
                     continue;
                 }
                 Ok(Word::Finished) => {
@@ -191,6 +199,13 @@ fn page_values(storage: &Storage) -> Map<String, Value> {
     values
 }
 
+/// What the page starts with. The switch for Start at login would show off until the tray's first word.
+fn first_values(storage: &Storage, state: &State) -> Map<String, Value> {
+    let mut values = page_values(storage);
+    values.insert(STARTS_AT_LOGIN_KEY.into(), json!(state.starts_at_login));
+    values
+}
+
 /// Whether each store is signed in, for the page. Not that a store is signed out while its sign-in window is open: the warning
 /// would come up just as the user signs in.
 fn login_values<'a>(storage: &'a Storage, signing_in: Option<&'a str>) -> impl Iterator<Item = (String, Value)> + 'a {
@@ -206,13 +221,6 @@ fn login_values<'a>(storage: &'a Storage, signing_in: Option<&'a str>) -> impl I
 fn next_check(storage: &Storage, is_claiming: bool, is_online: bool, now: u64) -> String {
     let is_waiting = !is_claiming && *storage.get("local:active") != false;
     if is_waiting { schedule::next_check_line(storage, is_online, now) } else { String::new() }
-}
-
-/// How the window comes back once it is closed, for the welcome steps.
-fn way_back() -> String {
-    let start_at_login =
-        if cfg!(target_os = "windows") { "Right-click it and turn on Start at login" } else { "Turn on Start at login there" };
-    format!("click {}. {start_at_login}", notify::GIFT_BOX)
 }
 
 struct MainWindow {
@@ -286,8 +294,9 @@ impl MainWindow {
     fn show_state(&self) {
         if self.is_loaded {
             let is_claiming = (IS_CLAIMING_KEY.to_string(), json!(self.state.is_claiming));
+            let starts_at_login = (STARTS_AT_LOGIN_KEY.to_string(), json!(self.state.starts_at_login));
             let logins = login_values(&self.storage, self.state.signing_in.as_deref());
-            self.tell_page(&logins.chain([is_claiming]).collect());
+            self.tell_page(&logins.chain([is_claiming, starts_at_login]).collect());
         }
     }
 
@@ -364,6 +373,7 @@ impl MainWindow {
                 }
                 self.ask_tray(&format!("listed {platform} {link}"))
             }
+            "startAtLogin" => tell_tray(if call["on"] == true { "login-on" } else { "login-off" }),
             // The tray sees the new alarms by itself.
             "updateFrequency" => Ok(Value::Null),
             // Switched on, a check that is due starts at once, not only at the next alarm.
@@ -560,8 +570,19 @@ mod tests {
         for words in ["your Mac", "menu bar", "taskbar", "system tray"] {
             assert!(!page.contains(words), "\"{words}\" is not true on every system");
         }
-        assert!(page.contains("__fgcdWayBack"));
-        assert_eq!(way_back().contains("menu bar"), cfg!(target_os = "macos"));
+        assert!(page.contains("__fgcdGiftBox"));
+        assert_eq!(notify::GIFT_BOX.contains("menu bar"), cfg!(target_os = "macos"));
+    }
+
+    #[test]
+    fn the_switch_for_start_at_login_shows_what_the_tray_says() {
+        let page = include_str!("../dist/window.js");
+        assert!(page.contains(&format!("\"{STARTS_AT_LOGIN_KEY}\"")) && page.contains("__fgcdStartsAtLogin"));
+        let storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        for starts_at_login in [true, false] {
+            let state = State { starts_at_login, ..State::default() };
+            assert_eq!(first_values(&storage, &state)[STARTS_AT_LOGIN_KEY], starts_at_login, "from the first moment on");
+        }
     }
 
     #[test]
@@ -591,7 +612,7 @@ mod tests {
 
     #[test]
     fn the_trays_words_arrive_as_one_line_each() {
-        for word in [Word::Show, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()) }), Word::Say("a\nb".into()), Word::Finished] {
+        for word in [Word::Show, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: true }), Word::Say("a\nb".into()), Word::Finished] {
             let line = serde_json::to_string(&word).unwrap();
             assert!(!line.contains('\n'));
             assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);

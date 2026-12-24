@@ -40,8 +40,12 @@ const STORE: &str = "Store window open";
 const UPDATING: &str = "Updating FGCD";
 const OFFLINE: &str = "This computer is offline. Try again when it has internet.";
 pub const MOVED: &str = "FGCD was moved. Quit it and open it again.";
+#[cfg(target_os = "macos")]
 const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is FGCD in your Applications folder? You can also \
     download it from github.com/leow427/Free-Game-Claimer-Desktop/releases.";
+#[cfg(not(target_os = "macos"))]
+const NOT_INSTALLED: &str = "A new version is out but could not be installed. You can download it from \
+    github.com/leow427/Free-Game-Claimer-Desktop/releases.";
 /// Left by a second start for the running FGCD.
 const OPEN_REQUEST: &str = "open.request";
 /// Left for the open sign-in window, to come to the front.
@@ -62,6 +66,28 @@ struct Settings {
     /// Kept, so that a version that turns out not to be newer cannot restart FGCD over and over.
     #[serde(default)]
     looked_for_update: Option<u64>,
+    /// FGCD has turned Start at login on, or the user chose. So it is in a file from before FGCD did that.
+    #[serde(default = "yes")]
+    is_login_settled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Settings {
+    /// `text`: tray.json's, or none for a new user. A damaged one may have said that Start at login is off.
+    fn parse(text: Option<&str>) -> Settings {
+        let known = Settings { is_login_settled: true, ..Settings::default() };
+        text.map_or_else(Settings::default, |text| serde_json::from_str(text).unwrap_or(known))
+    }
+
+    fn read(path: &Path) -> Settings {
+        match std::fs::read_to_string(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings::parse(None),
+            text => Settings::parse(Some(&text.unwrap_or_default())),
+        }
+    }
 }
 
 /// The user opened FGCD again while it runs: the running one is to show its window. macOS tells that one itself
@@ -90,6 +116,8 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
     log.trim();
     log.record(&Event::AppStarted { version: env!("CARGO_PKG_VERSION").into() });
     sessions::check(&context.config().identifier, data_dir);
+    #[cfg(not(target_os = "macos"))]
+    update::clean_up(data_dir);
     let data_dir = data_dir.to_path_buf();
     let (clicks, clicked) = mpsc::channel();
     if is_window_wanted(is_quiet, &data_dir) {
@@ -238,6 +266,8 @@ struct Running {
 struct Window {
     process: Child,
     told: Option<State>,
+    /// Told to come to the front, and it has not said yet that it is there: it may be closing.
+    is_wanted: bool,
 }
 
 impl Window {
@@ -250,10 +280,7 @@ impl Window {
 
 impl Tray {
     fn new(app: AppHandle, tray: TrayIcon, data_dir: PathBuf, clicks: Sender<String>, is_restarting: Arc<AtomicBool>) -> Tray {
-        let settings = std::fs::read_to_string(data_dir.join("tray.json"))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let settings = Settings::read(&data_dir.join("tray.json"));
         let start_at_login = autostart::is_on(&app.config().identifier);
         Tray {
             app,
@@ -285,6 +312,7 @@ impl Tray {
     }
 
     fn run(mut self, clicked: &Receiver<String>) {
+        self.start_at_login_by_default();
         loop {
             self.tick();
             match clicked.recv_timeout(if self.window.is_some() { WINDOW_TICK } else { TICK }) {
@@ -293,6 +321,26 @@ impl Tray {
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+    }
+
+    /// Once, for a new user. Where it cannot be, as on the disk image FGCD came on, the next start tries again.
+    /// shortcut: an app moved after that is no longer started, keep the user's wish if people move theirs.
+    fn start_at_login_by_default(&mut self) {
+        if self.settings.is_login_settled || !autostart::is_by_default() {
+            return;
+        }
+        match self.set_start_at_login(true) {
+            Ok(()) => self.save_settings(),
+            Err(error) => eprintln!("fgcd: cannot turn on Start at login: {error}"),
+        }
+    }
+
+    fn set_start_at_login(&mut self, on: bool) -> std::io::Result<()> {
+        let id = &self.app.config().identifier;
+        let result = autostart::set(on, id);
+        self.start_at_login = autostart::is_on(id);
+        self.settings.is_login_settled |= result.is_ok();
+        result
     }
 
     fn tick(&mut self) {
@@ -431,7 +479,7 @@ impl Tray {
             self.is_updated = false;
             self.is_restarting.store(true, Ordering::Relaxed);
             self.app.exit(0);
-        } else if update::installed_app().is_some()
+        } else if update::is_installed()
             && update::is_check_due(self.settings.looked_for_update, now)
             && schedule::may_start(false, self.woke_at.map(|at| at.elapsed()), schedule::is_online(), Duration::ZERO)
         {
@@ -492,6 +540,13 @@ impl Tray {
                 return;
             }
             "open" => self.open_window(),
+            // The main window's answer to `Word::Show`.
+            "shown" => {
+                if let Some(window) = &mut self.window {
+                    window.is_wanted = false;
+                }
+                return;
+            }
             "claim" => self.start(&["claim"], CLAIMING, true),
             // The main window's answer to `Word::Finished` while something covers it.
             "unseen" => self.tell_last_run(),
@@ -524,12 +579,13 @@ impl Tray {
                     Err(error) => notify::show(TITLE, &format!("The settings file could not be put aside: {error}.")),
                 }
             }
-            "login" => {
-                let id = &self.app.config().identifier;
-                if let Err(error) = autostart::set(!self.start_at_login, id) {
-                    notify::show(TITLE, &format!("Start at login was not changed: {error}."));
+            // The menu's, and the main window's switch.
+            "login" | "login-on" | "login-off" => {
+                let on = if id == "login" { !self.start_at_login } else { id == "login-on" };
+                match self.set_start_at_login(on) {
+                    Ok(()) => self.save_settings(),
+                    Err(error) => self.answer(&format!("Start at login was not changed: {error}.")),
                 }
-                self.start_at_login = autostart::is_on(id);
             }
             id => {
                 if let Some(store) = id.strip_prefix("signin-") {
@@ -606,6 +662,7 @@ impl Tray {
         // It may just have been closed.
         self.update_window();
         if let Some(window) = &mut self.window {
+            window.is_wanted = true;
             return window.tell(&Word::Show);
         }
         // The window would end at once.
@@ -627,7 +684,7 @@ impl Tray {
                         let _ = clicks.send(line);
                     }
                 });
-                self.window = Some(Window { process, told: None });
+                self.window = Some(Window { process, told: None, is_wanted: false });
             }
             Err(_) if self.is_moved => self.is_moved_told |= notify::try_show(TITLE, MOVED),
             Err(error) => notify::show(TITLE, &format!("The window did not open: {error}.")),
@@ -639,7 +696,11 @@ impl Tray {
             return;
         };
         if let Ok(Some(status)) = window.process.try_wait() {
+            let is_wanted = window.is_wanted;
             self.window = None;
+            if is_wanted {
+                return self.open_window();
+            }
             if !status.success() {
                 notify::show(TITLE, "The window closed because of an error.");
             }
@@ -654,7 +715,7 @@ impl Tray {
         let what = self.child.as_ref().map(|child| child.what);
         // The first look-up too, or upstream's popup would offer a claim that is then refused.
         let signing_in = self.child.as_ref().filter(|child| child.what == SIGN_IN).and_then(|child| child.args.last().cloned());
-        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(is_claim_run), signing_in };
+        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(is_claim_run), signing_in, starts_at_login: self.start_at_login };
         if window.told.as_ref() != Some(&state) {
             window.tell(&Word::State(state.clone()));
             window.told = Some(state);
@@ -813,6 +874,18 @@ mod tests {
         assert!(is_window_wanted(false, &data_dir));
         assert!(!data_dir.join(OPEN_REQUEST).exists(), "or the next quiet start would open one");
         std::fs::remove_dir_all(&data_dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_new_user_gets_start_at_login_by_itself() {
+        let is_settled = |text| Settings::parse(text).is_login_settled;
+        assert!(!is_settled(None), "a new user");
+        assert!(is_settled(Some("{\"looked_for_update\":5}")), "a user from before FGCD turned it on");
+        assert!(is_settled(Some("{")), "damaged: it may have been turned off");
+        assert!(!is_settled(Some("{\"is_login_settled\":false}")), "it could not be turned on yet");
+        let turned_off = Settings { is_login_settled: true, ..Settings::default() };
+        assert!(is_settled(Some(&serde_json::to_string(&turned_off).unwrap())));
+        assert!(!Settings::read(Path::new("/nonexistent/tray.json")).is_login_settled);
     }
 
     #[test]

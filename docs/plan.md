@@ -176,7 +176,9 @@ app only watched.
 - **"Sign in with Google" did nothing.** It opens a popup, which the webview dropped. The test app
   now allows popups; tried again on Dec 22 2026, the popup opened and stayed grey. Google's policy is to refuse sign-in
   from embedded webviews. **On Dec 24 2026 Google's sign-in page opened properly** on Epic, on macOS, Windows and Ubuntu, since
-  FGCD opens popups in windows of its own (Dec 23). The testers stopped at its email field; the owner remembers signing in with it.
+  FGCD opens popups in windows of its own (Dec 23). The testers stopped at its email field. The owner signed in to Epic with it
+  to the end that day, on Windows, in FGCD's window. The popup had gone behind Epic's window, which happened on Ubuntu too. FGCD now ties the two on
+  Windows and Linux: on Ubuntu the popup was seen to stay in front, also after the sign-in was asked for again.
 - **The session lasts** through closing and reopening the window, and through killing the app and
   starting it again. A reboot is not tested yet.
 - **A claim went through: 1 attempt, 0 captchas, 1 claimed** (Graveyard Keeper). Epic offered the
@@ -333,8 +335,9 @@ app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 
 - **In it:** macOS, signed and notarized, for Apple silicon and Intel; updates that arrive by themselves; notifications of
   FGCD's own; help with linking the Epic account at Amazon; a store page that crashes costs no game; texts for strangers.
-- **Windows and Linux are in it too** (changed Dec 24 2026), as early test versions without a certificate or updates. The free way
-  to a certificate for Windows needs a release first ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
+- **Windows and Linux are in it too** (changed Dec 24 2026), as early test versions without a certificate. They update
+  themselves like the Mac's. The free way to a certificate for Windows needs a release first
+  ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
 - **Later:** Prime Gaming's codes, linking
   accounts without the user, macOS 27's "Running in Background" mark, other languages. GOG is in it as "not tested yet" unless
   it gives a game away before.
@@ -385,6 +388,10 @@ FGCD needs next to nothing. What they led to:
 - **IndieGala is left alone while it is off.** Upstream asked it in every run.
 - **A store window ends itself** five minutes after its hour, even when its page hangs.
 - **Start at login refuses an app opened from a disk image,** which would be gone at the next start.
+- **Start at login is on for a new user** (the owner, Dec 24 2026), with a switch in the window too. Off, FGCD claimed nothing after a
+  restart, and the only word about it was the last line of the first steps. FGCD turns it on once, at its first start from a place
+  where it can stay, and `is_login_settled` in `tray.json` then keeps it as the user leaves it. Whoever had FGCD before that keeps
+  what they had. Development builds and copies with `FGCD_DATA_DIR` never turn it on by themselves.
 - **If the menu bar part fails inside, FGCD ends** instead of leaving an icon that does nothing.
 
 **Tried in a test copy** with empty data (Dec 23 2026): the first start, "Claim now" signed out, which now says "you're not signed
@@ -696,8 +703,92 @@ found. FGCD has claimed one add-on on each since, see "The first claims on Windo
   `open.request` for the first.
 - Links from the window reach the browser on Linux with a token that lets it come to the front. GNOME shows nothing otherwise.
 - FGCD knows whether there is a network on macOS and Linux, not on Windows.
-- A desktop without tray icons (GNOME without the AppIndicator extension) has no menu, so no Quit and no Start at login. The window
-  comes back by starting FGCD again.
+- A desktop without tray icons (GNOME without the AppIndicator extension) has no menu, so no Quit. The window, with the switch for
+  Start at login, comes back by starting FGCD again.
 - `fgcd log` probably prints nothing in a Windows release build.
+- An installed FGCD updates itself on both since Dec 24 2026, see below.
 - The installers are an NSIS setup for this user on Windows and a .deb on Linux ([releasing.md](releasing.md)). Only an installed
   FGCD has its own name on Windows' notifications: the name comes from its entry in the Start menu.
+
+## Updates on Windows and Linux (Dec 24 2026)
+
+The owner wants FGCD to update itself on all three systems. [releasing.md](releasing.md#how-an-installed-fgcd-updates-itself) says how it
+works; why it is built like that:
+
+- **The updater plugin looks, downloads and checks the signature on every system, but installs on macOS only.** On Windows its
+  installation ends FGCD before the installer has run, so nothing is left to notice a failure. On Linux it asks for an
+  administrator's password, which FGCD never handles and nobody may be there to give.
+- **Windows:** the program is renamed while it runs, so its own installer can put the new one in place unseen. The old one comes
+  back if that fails.
+- **Linux:** the new version goes into the user's data folder and the package's program hands over to it, as Steam and
+  Discord do. An `apt` repository would update FGCD with the rest of the system, but needs a place to host it and a key of its own.
+- **On Linux the update comes over rustls,** not OpenSSL, so that one package fits systems with different versions of it.
+
+**Tried on GitHub's machines** (Windows Server, Ubuntu 22.04 and macOS), with `.github/workflows/updates.yml`: a version was installed as
+a user would, and its tray found a newer one, put it in place and started it, also after another start. An update with one bit
+changed, an old version announced as a new one, and a signed file that installs nothing were refused, and the old version stayed.
+Not tried: an update from a real release, and one on a user's own Windows or Ubuntu computer.
+
+## A fake store (built Dec 24 2026)
+
+FGCD's reliability could only be measured with real giveaways, a few a week. `npm run fake-store` now runs the whole app against
+made-up games as often as wanted, on macOS, Windows and Linux. [claiming.md](claiming.md#runs-against-a-fake-store) has how to run it
+and what it cannot show.
+
+**Decided by the owner:**
+
+- No switch for a test store in the app, since that would weaken a check for everyone. The fake store answers at the stores' real
+  addresses, and its pages follow the real ones as closely as possible, without saved copies of them in the public repository.
+- It runs on GitHub for every pull request, on all three systems and for all five stores.
+- What has to hold: a free game of each store is claimed and the store's own orders agree; nothing that costs money is ordered and
+  nothing twice; with a captcha the user is told, its window is in front, and solving it finishes the claim; a sign-in copes with a
+  wrong password and a captcha, closes by itself, and the claim then works.
+- No windows on the owner's computer without asking first.
+
+**How it gets in.** The ordinary build is tested, from outside: a library loaded into a renamed copy on macOS and Linux, and WebView2's
+own environment variables on Windows, give its webviews a proxy on the same computer and accept the fake store's certificate.
+A first try with a cargo feature in the app worked as well and was dropped for the reason above. On a person's computer the hosts file
+and a certificate in the keychain are not used, though they are simpler: they hold for the whole computer, so the owner's browser and
+the installed FGCD, which is signed in, would have met the fake store too.
+
+**Measured on GitHub's machines,** each case with a copy of its own and with upstream's real waits:
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| The ordinary cases, three rounds in a row | 144 of 144 | 147 of 147 | 147 of 147 |
+| The captcha cases with the two that take over ten minutes, once | 6 of 6 | 6 of 6 | 6 of 6 |
+| One IndieGala game, before the last fix below | | | 1,186 of 1,200 |
+| The same with it | | | 500 of 500 |
+
+macOS plays 48 cases and not 49: a second start goes through macOS there, which knows no test copy. In the 500 runs WebView2 left out a
+page's start 13 times, and each was made up for.
+
+**What it found in FGCD,** all fixed:
+
+- **A check could hang for two hours.** A setting that changed just as a check started, as when a user opens the window and soon
+  presses "Claim now", was sent to a page whose script did not run yet. It was lost but counted, so the check waited for the page
+  until its time limit, and the window said "Checking…". Seen in 4 of 80 tries on Linux; `src/claim/background.rs` now decides when a
+  page can be told, with tests.
+- **Starting FGCD again could open no window.** When its window was just closing, the tray told that window to come to the front, and
+  it went away with the message. Seen in 1 of 40 tries on Windows. The window now says that it is there, and one that ends without
+  saying so is opened anew.
+- **A game or a whole store could be given up although its page had loaded,** on Windows. WebView2 now and then says only that a page
+  has loaded and not that it came, and FGCD then took the tab for one without a page and refused each message to it: "not tried, its
+  page did not load or answer", or a list never asked for. Seen in 14 of 1,200 runs with one IndieGala game, and very likely what lost
+  Epic's list once before. A page that has loaded now counts as there; `src/claim/page.rs` decides it, with tests.
+
+**What it showed besides:**
+
+- After a kill the next run takes up where it was: a game not ordered yet is claimed, one ordered in the last second is found to be
+  owned. None was ordered twice.
+- A page that never finishes loading is claimed all the same, after 45 s; one that never answers costs a minute and the other games go on.
+- When the stores are gone, each one still to be looked up costs a run about a minute, since upstream asks four times. The run ends by
+  itself and names what it could not reach.
+- A scheduled run claims one Epic game and holds the second, and a run some hours later claims that one.
+- `fgcd claim` ends by itself on Windows. That it did not was seen twice over SSH, in a session without a desktop, and never on
+  GitHub's desktop.
+
+**Seen in the pictures** of a captcha, a sign-in and the main window on each system, looked at by an AI that did not know FGCD: with a
+captcha it is clear what to do and what follows, and nothing covers it. The main window says "Checking…" for up to a second after "Check
+finished". On the bare Linux desktop of GitHub's machines (Openbox) a sign-in window opens behind the main window; on Ubuntu's it came
+to the front.
