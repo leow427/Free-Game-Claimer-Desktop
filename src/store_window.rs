@@ -155,6 +155,11 @@ pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> 
 /// `window.closed` and leaves the window to the program. A page that lies about it only closes its own popup.
 pub fn close_finished_popups(app: &AppHandle) {
     for (_, popup) in app.webview_windows().into_iter().filter(|(label, _)| label.starts_with(POPUP_PREFIX)) {
+        #[cfg(target_os = "windows")]
+        if is_empty(&popup) {
+            let _ = popup.destroy();
+            continue;
+        }
         let window = popup.clone();
         let _ = popup.eval_with_callback("window.closed", move |raw| {
             if raw == "true" {
@@ -162,6 +167,19 @@ pub fn close_finished_popups(app: &AppHandle) {
             }
         });
     }
+}
+
+/// Whether a popup's page has closed itself: wry then takes away the webview, the window's one child, and leaves the window.
+#[cfg(target_os = "windows")]
+fn is_empty(popup: &WebviewWindow) -> bool {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetWindow(window: *mut c_void, command: u32) -> *mut c_void;
+    }
+    const GW_CHILD: u32 = 5;
+    // SAFETY: it takes any handle, and gives none for a window that is gone.
+    popup.hwnd().is_ok_and(|window| unsafe { GetWindow(window.0, GW_CHILD) }.is_null())
 }
 
 /// In front of every app and kept there: FGCD has no Dock icon to find a covered window by, and macOS may refuse to

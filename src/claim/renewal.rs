@@ -113,10 +113,11 @@ impl Host {
     }
 }
 
-
 /// Whether Epic is or ever was signed in, so that there is something to renew.
 pub fn was_signed_in(storage: &Storage) -> bool {
-    [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY].iter().any(|key| *storage.get(key) == true)
+    // For a sign-in from before FGCD kept the second key.
+    let has_claimed = storage.get("local:epicClaimed").as_array().is_some_and(|games| !games.is_empty());
+    has_claimed || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY].iter().any(|key| *storage.get(key) == true)
 }
 
 /// What a page in the renewal's window may say: whether Epic shows the user as signed in.
@@ -142,6 +143,11 @@ mod tests {
         storage.set(EPIC_LOGIN_KEY, json!(false)).unwrap();
         storage.set(WAS_SIGNED_IN_KEY, json!(true)).unwrap();
         assert!(was_signed_in(&storage), "signed out since; Epic may still know the user");
+        storage.set(WAS_SIGNED_IN_KEY, Value::Null).unwrap();
+        storage.set("local:epicClaimed", json!([])).unwrap();
+        assert!(!was_signed_in(&storage));
+        storage.set("local:epicClaimed", json!(["p/a"])).unwrap();
+        assert!(was_signed_in(&storage), "signed out before FGCD kept that key");
     }
 
     #[test]
