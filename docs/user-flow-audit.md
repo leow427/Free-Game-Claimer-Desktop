@@ -14,8 +14,8 @@ annoying. The build was `main` at 87d274c. What was fixed is on the branch `fix/
   Do Not Disturb on, so notifications were seen in the notification centre only.
 - Every finding was checked in the code before it was fixed.
 - **The fixes and the installers were then tried once more** on the PC and in the virtual machine, which found the points 22 to 30. Their fixes
-  were tried a third time, with programs built on Ubuntu for both systems. That round found the points 31 and 32, whose fixes have tests but
-  were not tried by hand.
+  were tried a third time, with programs built on Ubuntu for both systems. That round found the points 31 and 32, whose fixes
+  were tried by hand on Ubuntu, not on Windows.
 
 ## Fixed
 

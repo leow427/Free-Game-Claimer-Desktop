@@ -476,8 +476,7 @@ run started by the real tray with the window open.
 
 - A signed-in claim started from the window, the tray's "Open FGCD" clicked by hand, and links opening in the browser.
 - The window in a bundled app (Dock icon, reopening from the Dock), and on Windows and Linux.
-- Donate leads to GitHub Sponsors, which is not set up for the account yet, and problem reports need the repository
-  to be public. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
+- Donate leads to GitHub Sponsors, which is not set up for the account yet. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
 
 ## The first signed-in Steam claim (Dec 22 2026)
 
