@@ -9,6 +9,7 @@ use tauri::{Url, WebviewWindow};
 use super::game::Claim;
 use super::mailbox::Mailbox;
 use super::options::Trigger;
+use super::page::Page;
 use super::summary::HELD;
 use super::{Host, HostEvent, listed};
 use crate::attempts::{Event, now_ms};
@@ -20,24 +21,15 @@ use crate::upstream::{UPSTREAM, epic_product_key, store_host};
 pub const EPIC_ATTEMPTS_KEY: &str = "local:epicClaimAttempts";
 /// When the last Epic checkout started, whatever started its run.
 pub const LAST_EPIC_CHECKOUT_KEY: &str = "fgcd:lastEpicCheckout";
-/// A video in a hidden page can keep it from ever finishing, and upstream gives a page up after 60 s. Not much sooner:
-/// upstream's script gives Epic's page only 15 s to show its button once it is told to claim.
-const LOAD_TIMEOUT: Duration = Duration::from_secs(45);
 /// The webview says nothing of a page that fails to load, so a request tab that takes this long is given up. Short,
 /// so that upstream's retries, 60 s in all, get a fresh one.
 const REQUEST_TAB_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Tab {
     pub window: WebviewWindow,
-    pub url: Url,
-    /// The address it was opened with, which names the claim: `url` follows the store's redirects.
+    pub page: Page,
+    /// The address it was opened with, which names the claim: the page's own follows the store's redirects.
     pub opened_url: Url,
-    /// A page has come; wry drops an evaluation made before that.
-    pub has_page: bool,
-    pub is_loaded: bool,
-    /// Upstream's script takes messages in it.
-    pub is_listening: bool,
-    loading_since: Instant,
     pub is_shown: bool,
     /// The host it makes the background's requests to; such a tab is no tab to upstream.
     pub fetches_for: Option<String>,
@@ -54,36 +46,24 @@ impl Tab {
         self.fetches_for.is_none() && !self.is_renewal
     }
 
-    pub fn start_page(&mut self, url: Url) {
-        self.url = url;
-        self.has_page = true;
-        self.is_loaded = false;
-        self.is_listening = false;
-        self.loading_since = Instant::now();
-    }
-
-    pub fn is_complete(&self) -> bool {
-        is_complete(self.is_loaded, self.is_listening, self.loading_since.elapsed())
-    }
-
     /// A request tab that landed on another site.
     pub fn is_elsewhere(&self) -> bool {
-        self.fetches_for.as_ref().is_some_and(|host| store_host(self.url.as_str()).as_ref() != Some(host))
+        self.fetches_for.as_ref().is_some_and(|host| store_host(self.page.url.as_str()).as_ref() != Some(host))
     }
 
     /// A request waits for the page of its host; one that landed elsewhere must not get it.
     pub fn takes_items(&self) -> bool {
-        self.fetches_for.is_none() || self.is_loaded && !self.is_elsewhere()
+        self.fetches_for.is_none() || self.page.is_loaded && !self.is_elsewhere()
     }
 
     fn is_stuck(&self) -> bool {
-        self.fetches_for.is_some() && !self.is_loaded && self.loading_since.elapsed() >= REQUEST_TAB_TIMEOUT
+        self.fetches_for.is_some() && self.page.is_loading_for(REQUEST_TAB_TIMEOUT)
     }
 
     /// As a browser gives it to upstream.
     pub fn describe(&self, id: u64) -> Value {
-        let status = if self.is_complete() { "complete" } else { "loading" };
-        json!({ "id": id, "windowId": id, "url": self.url.as_str(), "status": status, "active": self.is_shown })
+        let status = if self.page.is_complete() { "complete" } else { "loading" };
+        json!({ "id": id, "windowId": id, "url": self.page.url.as_str(), "status": status, "active": self.is_shown })
     }
 }
 
@@ -177,11 +157,7 @@ impl Host {
         let tab = Tab {
             window,
             opened_url: url.clone(),
-            url,
-            has_page: false,
-            is_loaded: false,
-            is_listening: false,
-            loading_since: Instant::now(),
+            page: Page::awaited(url),
             is_shown,
             fetches_for,
             is_renewal: false,
@@ -206,7 +182,7 @@ impl Host {
             .iter()
             .filter(|(id, tab)| {
                 tab.is_upstreams()
-                    && url_start.is_none_or(|start| tab.url.as_str().starts_with(start))
+                    && url_start.is_none_or(|start| tab.page.url.as_str().starts_with(start))
                     && query["windowId"].as_u64().is_none_or(|window| window == **id)
                     && query["active"].as_bool().is_none_or(|active| active == tab.is_shown)
             })
@@ -253,25 +229,6 @@ impl Host {
     }
 }
 
-/// Upstream's scripts need only the parsed document, so a page that never finishes counts as loaded after a while.
-fn is_complete(is_loaded: bool, is_listening: bool, loading_for: Duration) -> bool {
-    is_loaded || is_listening && loading_for >= LOAD_TIMEOUT
-}
-
 pub fn tab_id(call: &Value) -> u64 {
     call["tabId"].as_u64().unwrap_or(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_page_that_never_finishes_counts_as_loaded_once_its_script_listens() {
-        let [early, late] = [LOAD_TIMEOUT / 2, LOAD_TIMEOUT];
-        assert!(is_complete(true, false, Duration::ZERO), "a page that finishes does not wait");
-        assert!(is_complete(false, true, late));
-        assert!(!is_complete(false, true, early));
-        assert!(!is_complete(false, false, late * 10), "still being read, or no page upstream has a script for");
-    }
 }

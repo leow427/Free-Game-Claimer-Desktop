@@ -1,0 +1,58 @@
+// Runs in a page of the app: what a person can read there and click on. Only what is on the screen counts, so a button
+// behind a banner or out of reach is none.
+
+/** One function, since its text is what goes into the page. */
+export function page([hand, ...args]) {
+    const squeeze = (text) => (text ?? "").replace(/\s+/g, " ").trim();
+    const isSeen = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+
+    /** The page and the frames in it that belong to the same site. The captcha's does not, see `click`. */
+    const documents = (from) => [from, ...Array.from(from.querySelectorAll("iframe")).filter(isSeen).flatMap((frame) => {
+        try {
+            return frame.contentDocument ? documents(frame.contentDocument) : [];
+        } catch {
+            return [];
+        }
+    })];
+    const all = (selector) => documents(document).flatMap((one) => Array.from(one.querySelectorAll(selector))).filter(isSeen);
+
+    /** Whether a click at its middle would meet it, in its own page and in each page around that. */
+    const isInReach = (element) => {
+        element.scrollIntoView({ block: "nearest", inline: "nearest" });
+        const { left, top, width, height } = element.getBoundingClientRect();
+        const met = element.ownerDocument.elementFromPoint(left + width / 2, top + height / 2);
+        const isMet = met !== null && (element.contains(met) || met.contains(element));
+        const frame = element.ownerDocument.defaultView.frameElement;
+        return isMet && (frame === null || isInReach(frame));
+    };
+
+    const labelOf = (element) => squeeze(element.getAttribute("aria-label") || element.innerText || element.value || element.title);
+    const fieldNames = (field) => [field.placeholder, field.name, field.getAttribute("aria-label"), ...Array.from(field.labels ?? [], ({ innerText }) => innerText)].map(squeeze);
+
+    const does = {
+        read: () => documents(document).map(({ body }) => squeeze(body?.innerText)).join(" "),
+        click(label) {
+            // IndieGala's header has a link with the same word as the button of its form.
+            const buttons = all("button, label, summary, [role=button], [role=switch], [role=tab], input[type=submit], input[type=checkbox]");
+            const found = [...buttons, ...all("a")].find((element) => labelOf(element) === label && !element.disabled && isInReach(element));
+            found?.click();
+            if (found) return true;
+            // A page cannot reach into the captcha's frame, not even the test user's hands: the fake one clicks for them.
+            const captchas = label === "I am human" ? all('iframe[src*="hcaptcha.com"]') : [];
+            const captcha = captchas.find((frame) => frame.getBoundingClientRect().width > 0 && isInReach(frame));
+            captcha?.contentWindow.postMessage("click", "*");
+            return Boolean(captcha);
+        },
+        type(name, text) {
+            const field = all("input, textarea").find((field) => fieldNames(field).includes(name) && isInReach(field));
+            if (!field) return false;
+            field.focus();
+            // As typed, also for a page that listens to its fields.
+            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, text);
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            field.dispatchEvent(new Event("change", { bubbles: true }));
+            return true;
+        },
+    };
+    return does[hand](...args);
+}

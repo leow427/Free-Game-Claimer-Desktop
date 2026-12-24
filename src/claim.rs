@@ -8,8 +8,8 @@
 //!
 //! Here are the process, the run's loop and what the `Host` keeps. The rest of the host is in the modules below:
 //! `calls` answers the background, `tabs` holds the windows, `store_pages` listens to them, `renewal` renews Epic's
-//! sign-in. What they decide is in `background`, `options`, `game`, `link`, `listed`, `mailbox`, `summary` and
-//! src/flow.rs, which work on plain values, so that a test can reach it without a window.
+//! sign-in. What they decide is in `background`, `options`, `game`, `link`, `listed`, `mailbox`, `page`, `summary`
+//! and src/flow.rs, which work on plain values, so that a test can reach it without a window.
 
 mod background;
 mod calls;
@@ -18,6 +18,7 @@ pub mod link;
 mod listed;
 mod mailbox;
 mod options;
+mod page;
 mod renewal;
 mod store_pages;
 mod summary;
