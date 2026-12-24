@@ -318,6 +318,14 @@ static gpointer serve_notifications(gpointer data) {
     return NULL;
 }
 
+/// Questions wait until the first page is there: a process that is asked while WebKit still starts may never load one.
+void listen_to_user(void) {
+    static gboolean is_listening;
+    if (is_listening || !channel) return;
+    is_listening = TRUE;
+    g_io_add_watch(channel, G_IO_IN | G_IO_HUP, on_line, NULL);
+}
+
 __attribute__((constructor(102))) static void meet_user(int count, char **arguments) {
     const char *port = getenv("FAKE_STORE_USER_PORT");
     if (!port || !strstr(program_invocation_short_name, "fgcd")) return;
@@ -332,6 +340,7 @@ __attribute__((constructor(102))) static void meet_user(int count, char **argume
     char *hello = g_strdup_printf("{\"process\":\"%s\",\"pid\":%d}", command, getpid());
     say(hello);
     g_free(hello);
-    g_io_add_watch(channel, G_IO_IN | G_IO_HUP, on_line, NULL);
+    // It has a menu and no page.
+    if (!strcmp(command, "tray")) listen_to_user();
     g_thread_unref(g_thread_new("notifications", serve_notifications, NULL));
 }

@@ -24,9 +24,14 @@ static void send_to_fake_store(WebKitWebContext *context) {
     g_free(address);
 }
 
-/// For the test user: a script in a window whose first page is still on its way keeps that page from loading.
+/// In user-linux.c.
+void listen_to_user(void);
+
+/// For the test user, who runs no script in a window before that.
 static void on_load(WebKitWebView *view, WebKitLoadEvent event, gpointer data) {
-    if (event >= WEBKIT_LOAD_COMMITTED) g_object_set_data(G_OBJECT(view), "has-page", view);
+    if (event < WEBKIT_LOAD_COMMITTED) return;
+    g_object_set_data(G_OBJECT(view), "has-page", view);
+    listen_to_user();
 }
 
 static void before_load(WebKitWebView *view) {

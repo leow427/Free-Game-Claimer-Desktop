@@ -4,15 +4,21 @@
 
 # Without this PowerShell goes on after an error and ends with 0.
 $ErrorActionPreference = "Stop"
+if (-not $env:GITHUB_ACTIONS) { throw "only for a machine of GitHub's: it changes the rights of files and restarts the desktop" }
 $folder = "$env:RUNNER_TEMP\as-user"
 New-Item -ItemType Directory -Force $folder | Out-Null
 Copy-Item (Get-Command node).Source "$folder\node.exe"
 # Without the first the process keeps an administrator's level; without the second it may not write here.
 icacls "$folder\node.exe" /setintegritylevel Medium /Q | Out-Null
 icacls . /grant "${env:USERNAME}:(OI)(CI)F" /T /C /Q | Out-Null
+# The desktop has those rights too, and the taskbar then takes no icon from a program without them. So it starts anew below.
+Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" AutoRestartShell 0
+Stop-Process -Name explorer -Force
+$desktop = "require('child_process').spawn('explorer.exe', { detached: true, stdio: 'ignore' }).unref(); setTimeout(() => {}, 10000)"
 $words = ($args | ForEach-Object { "`"$_`"" }) -join " "
 Set-Content "$folder\run.cmd" @"
 @cd /d "$PWD"
+@"$folder\node.exe" -e "$desktop"
 @"$folder\node.exe" $words > "$folder\output.txt" 2>&1
 @> "$folder\code.txt" echo %errorlevel%
 "@
