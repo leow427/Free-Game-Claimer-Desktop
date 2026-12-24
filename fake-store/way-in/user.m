@@ -11,7 +11,8 @@
 #import <sys/socket.h>
 
 static FILE *in, *out;
-static NSHashTable<NSMenu *> *menus;
+/// In the order they were made.
+static NSPointerArray *menus;
 
 static void say(NSDictionary *what) {
     NSData *line = [NSJSONSerialization dataWithJSONObject:what options:0 error:nil];
@@ -38,14 +39,27 @@ static const char *noted(const char *path, char *const argv[]) {
     return "/usr/bin/true";
 }
 
+/// Without the library for what is not a copy of FGCD: a Mac that lets it into the system's own programs ends them, since
+/// theirs is another kind of code, and FGCD would take its notification for refused.
+static char *const *environment_for(const char *program, char *const env[]) {
+    if (strstr(program, "fgcd") || !env) return env;
+    int count = 0, kept = 0;
+    while (env[count]) count++;
+    char **own = calloc(count + 1, sizeof *own);
+    for (int at = 0; at < count; at++) {
+        if (strncmp(env[at], "DYLD_", 5)) own[kept++] = env[at];
+    }
+    return own;
+}
+
 static int spawn_noted(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions, const posix_spawnattr_t *attributes,
                        char *const argv[], char *const env[]) {
-    return posix_spawn(pid, noted(path, argv), actions, attributes, argv, env);
+    return posix_spawn(pid, noted(path, argv), actions, attributes, argv, environment_for(path, env));
 }
 
 static int spawnp_noted(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions, const posix_spawnattr_t *attributes,
                         char *const argv[], char *const env[]) {
-    return posix_spawnp(pid, noted(path, argv), actions, attributes, argv, env);
+    return posix_spawnp(pid, noted(path, argv), actions, attributes, argv, environment_for(path, env));
 }
 
 /// FGCD tells what it was not asked for only while somebody uses the keyboard or the mouse, and the test user does.
@@ -85,14 +99,15 @@ static NSArray *windows(void) {
 
 static void (*add_item)(id, SEL, NSMenuItem *);
 static void noted_add_item(NSMenu *self, SEL command, NSMenuItem *item) {
-    [menus addObject:self];
+    if (![menus.allObjects containsObject:self]) [menus addPointer:(__bridge void *)self];
     add_item(self, command, item);
 }
 
-/// The icon's: the one that ends with Quit and hangs on no other. The app's own at the top of the screen has none like it.
+/// The icon's: the newest that ends with its Quit. The app's own at the top of the screen says "Quit" and the app's name.
 static NSMenu *tray_menu(void) {
-    for (NSMenu *menu in menus) {
-        if (!menu.supermenu && [menu.itemArray.lastObject.title hasPrefix:@"Quit"] && menu != NSApp.mainMenu) return menu;
+    for (NSMenu *menu in menus.allObjects.reverseObjectEnumerator) {
+        NSString *last = menu.itemArray.lastObject.title;
+        if ([last isEqual:@"Quit"] || [last hasPrefix:@"Quit ("]) return menu;
     }
     return nil;
 }
@@ -175,7 +190,7 @@ __attribute__((constructor)) static void meet_user(void) {
     in = fdopen(connection, "r");
     out = fdopen(dup(connection), "w");
     fcntl(fileno(out), F_SETFD, FD_CLOEXEC);
-    menus = [NSHashTable weakObjectsHashTable];
+    menus = [NSPointerArray weakObjectsPointerArray];
     add_item = (void *)method_setImplementation(class_getInstanceMethod(NSMenu.class, @selector(addItem:)), (IMP)noted_add_item);
     char **argv = *_NSGetArgv();
     NSString *command = argv[1] && strncmp(argv[1], "--", 2) ? text(argv[1]) : @"tray";

@@ -83,7 +83,8 @@ function meet({ pid, name, command }) {
     met.set(pid, socket);
     // A process of a case that is over.
     socket.on("error", () => {});
-    const say = (said) => socket.write(`${JSON.stringify(said)}\n`);
+    // The process may end while its answer is on its way.
+    const say = (said) => socket.writable && socket.write(`${JSON.stringify(said)}\n`);
     const [, what = "tray"] = command.match(/^(?:"[^"]*"|\S+)\s+([a-z]+)/) ?? [];
     say({ process: what, pid });
     createInterface({ input: socket }).on("line", async (line) => {
@@ -137,7 +138,7 @@ export const windows = {
     async prepare(work) {
         const script = join(import.meta.dirname, "user-windows.ps1");
         const flags = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Prefix", PREFIX, "-Browser", join(work, "rundll32.exe")];
-        hands = spawn("powershell", flags, { stdio: ["pipe", "pipe", "inherit"] });
+        hands = spawn("powershell", flags, { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
         const lines = createInterface({ input: hands.stdout });
         await new Promise((resolve, reject) => {
             hands.once("exit", () => reject(new Error("the test user's part for Windows did not start")));
@@ -170,7 +171,7 @@ export const windows = {
 $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
 [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-$image.Save('${path}')`]);
+$image.Save('${path}')`], { windowsHide: true });
     },
     forget: (name) => copies.delete(name),
     /** At the very end. */

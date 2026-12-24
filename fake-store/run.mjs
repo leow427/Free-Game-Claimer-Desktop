@@ -18,7 +18,6 @@ import { prime } from "./prime.mjs";
 import { startServer } from "./server.mjs";
 import { ACCOUNT, captchaSites } from "./sign-in.mjs";
 import { steam } from "./steam.mjs";
-import { tour } from "./tour.mjs";
 import { wayIn } from "./way-in/index.mjs";
 
 const AT_ONCE = Math.min(8, availableParallelism());
@@ -26,7 +25,7 @@ const STORE_IDS = ["epic", "steam", "gog", "indiegala", "prime"];
 
 const { values: options, positionals } = parseArgs({
     allowPositionals: true,
-    options: { long: { type: "boolean" }, app: { type: "string" }, tour: { type: "string" }, hosts: { type: "boolean" }, part: { type: "string" }, "on-this-screen": { type: "boolean" } },
+    options: { long: { type: "boolean" }, app: { type: "string" }, hosts: { type: "boolean" }, part: { type: "string" }, "on-this-screen": { type: "boolean" } },
 });
 const rounds = Number(positionals.find((word) => /^\d+$/.test(word)) ?? 1);
 const wanted = positionals.find((word) => !/^\d+$/.test(word));
@@ -36,9 +35,7 @@ const work = join(root, "target", `fake-store-${process.pid}`);
 const certificate = makeCertificate();
 const files = readdirSync(join(import.meta.dirname, "cases")).filter((name) => name.endsWith(".mjs"));
 const cases = (await Promise.all(files.map((name) => import(`./cases/${name}`)))).flatMap((file) => file.cases);
-const asked = options.tour
-    ? [tour(options.tour)]
-    : cases.filter(({ name, isLong }) => (wanted ? name.startsWith(wanted) : options.long || !isLong));
+const asked = cases.filter(({ name, isLong }) => (wanted ? name.startsWith(wanted) : options.long || !isLong));
 // The slowest first, so that a round is over sooner, and each of several machines gets its share of them.
 const slowestFirst = asked.toSorted((one, other) => Boolean(other.isLong) - Boolean(one.isLong) || Boolean(other.isSlow) - Boolean(one.isSlow));
 const [part, parts] = (options.part ?? "1/1").split("/").map(Number);

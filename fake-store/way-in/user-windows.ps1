@@ -45,6 +45,7 @@ public static class Hands {
     [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct Place { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] struct Icon { public int Size; public IntPtr Window; public uint Id; public Guid Guid; }
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
     [DllImport("shell32")] static extern int Shell_NotifyIconGetRect(ref Icon icon, out Place place);
     [DllImport("user32")] static extern bool EnumWindows(OnWindow found, IntPtr data);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
@@ -157,17 +158,28 @@ public static class Hands {
     /// Windows hides new icons behind the ^ arrow, where a menu opens only while the arrow is. This is a user who drags it out.
     static void TakeOut(int pid, IntPtr icon) {
         string name = Process.GetProcessById(pid).ProcessName;
-        int result = 0;
+        int result = 0, known = 0;
+        bool isOut = false;
         for (int tries = 0; tries < 80; tries++) {
             result = PlaceOf(icon);
             if (result == 0) return;
-            using (RegistryKey all = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings"))
-                foreach (string one in all == null ? new string[0] : all.GetSubKeyNames())
-                    using (RegistryKey own = all.OpenSubKey(one, true))
-                        if (((string)own.GetValue("ExecutablePath", "")).EndsWith("\\" + name + ".exe")) own.SetValue("IsPromoted", 1);
             Thread.Sleep(50);
+            if (isOut) continue;
+            using (RegistryKey all = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings")) {
+                string[] names = all == null ? new string[0] : all.GetSubKeyNames();
+                known = names.Length;
+                foreach (string one in names) {
+                    using (RegistryKey own = all.OpenSubKey(one, true)) {
+                        if (!((string)own.GetValue("ExecutablePath", "")).EndsWith("\\" + name + ".exe")) continue;
+                        own.SetValue("IsPromoted", 1);
+                        isOut = true;
+                    }
+                }
+            }
+            // The taskbar looks at that when an icon comes, and this is what it says to all programs when it starts anew itself.
+            if (isOut) PostMessage(icon, RegisterWindowMessage("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero);
         }
-        throw new Exception("the icon is not in the taskbar: 0x" + result.ToString("x"));
+        throw new Exception("the icon is not in the taskbar: 0x" + result.ToString("x") + ", " + (isOut ? "taken out" : "not among " + known));
     }
 
     /// Opens the menu as a right-click on the icon does, reads it and closes it again.
