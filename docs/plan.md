@@ -176,7 +176,9 @@ app only watched.
 - **"Sign in with Google" did nothing.** It opens a popup, which the webview dropped. The test app
   now allows popups; tried again on Dec 22 2026, the popup opened and stayed grey. Google's policy is to refuse sign-in
   from embedded webviews. **On Dec 24 2026 Google's sign-in page opened properly** on Epic, on macOS, Windows and Ubuntu, since
-  FGCD opens popups in windows of its own (Dec 23). The testers stopped at its email field; the owner remembers signing in with it.
+  FGCD opens popups in windows of its own (Dec 23). The testers stopped at its email field. The owner signed in to Epic with it
+  to the end that day, on Windows, in FGCD's window. The popup had gone behind Epic's window, which happened on Ubuntu too. FGCD now ties the two on
+  Windows and Linux: on Ubuntu the popup was seen to stay in front, also after the sign-in was asked for again.
 - **The session lasts** through closing and reopening the window, and through killing the app and
   starting it again. A reboot is not tested yet.
 - **A claim went through: 1 attempt, 0 captchas, 1 claimed** (Graveyard Keeper). Epic offered the

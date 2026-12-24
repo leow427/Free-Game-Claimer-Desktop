@@ -94,7 +94,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
             let on_popup = move |url, features| {
                 let _ = popups.send(SigninEvent::Popup(url));
                 let label = format!("{}{}", store_window::POPUP_PREFIX, count.fetch_add(1, Ordering::Relaxed));
-                store_window::open_popup(&opener, &label, features)
+                store_window::open_popup(&opener, WINDOW, &label, features)
             };
             let on_event = move |event| {
                 let _ = pages.send(SigninEvent::Page(event));
@@ -244,7 +244,7 @@ impl Signin {
                 answers.clear();
                 store_window::close_finished_popups(self.window.app_handle());
                 if tray::take_request(&self.data_dir, tray::SIGN_IN_REQUEST) {
-                    store_window::show(&self.window);
+                    store_window::show_with_popups(&self.window);
                 }
                 if self.store.platform == attempts::EPIC {
                     let events = self.events.clone();
