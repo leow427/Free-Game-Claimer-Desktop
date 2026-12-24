@@ -156,6 +156,10 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
             let event = match serde_json::from_str(&line) {
                 Ok(Word::Show) => {
                     store_window::show(&window);
+                    // Nothing answers for a window that was just closed. Whether it is visible does not matter.
+                    if window.is_visible().is_ok() {
+                        let _ = tell_tray("shown");
+                    }
                     continue;
                 }
                 Ok(Word::Finished) => {

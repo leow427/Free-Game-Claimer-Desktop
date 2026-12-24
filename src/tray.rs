@@ -238,6 +238,8 @@ struct Running {
 struct Window {
     process: Child,
     told: Option<State>,
+    /// Told to come to the front, and it has not said yet that it is there: it may be closing.
+    is_wanted: bool,
 }
 
 impl Window {
@@ -492,6 +494,13 @@ impl Tray {
                 return;
             }
             "open" => self.open_window(),
+            // The main window's answer to `Word::Show`.
+            "shown" => {
+                if let Some(window) = &mut self.window {
+                    window.is_wanted = false;
+                }
+                return;
+            }
             "claim" => self.start(&["claim"], CLAIMING, true),
             // The main window's answer to `Word::Finished` while something covers it.
             "unseen" => self.tell_last_run(),
@@ -606,6 +615,7 @@ impl Tray {
         // It may just have been closed.
         self.update_window();
         if let Some(window) = &mut self.window {
+            window.is_wanted = true;
             return window.tell(&Word::Show);
         }
         // The window would end at once.
@@ -627,7 +637,7 @@ impl Tray {
                         let _ = clicks.send(line);
                     }
                 });
-                self.window = Some(Window { process, told: None });
+                self.window = Some(Window { process, told: None, is_wanted: false });
             }
             Err(_) if self.is_moved => self.is_moved_told |= notify::try_show(TITLE, MOVED),
             Err(error) => notify::show(TITLE, &format!("The window did not open: {error}.")),
@@ -639,7 +649,11 @@ impl Tray {
             return;
         };
         if let Ok(Some(status)) = window.process.try_wait() {
+            let is_wanted = window.is_wanted;
             self.window = None;
+            if is_wanted {
+                return self.open_window();
+            }
             if !status.success() {
                 notify::show(TITLE, "The window closed because of an error.");
             }
