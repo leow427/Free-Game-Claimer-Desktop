@@ -525,7 +525,8 @@ impl Tray {
         }
     }
 
-    /// To a click in the main window, which shows it: notifications may be off, or not allowed yet.
+    /// To a click in the main window or the menu. The window shows it if there is one: notifications may be off, or not
+    /// allowed yet.
     fn answer(&mut self, text: &str) {
         match &mut self.window {
             Some(window) => window.tell(&Word::Say(text.into())),

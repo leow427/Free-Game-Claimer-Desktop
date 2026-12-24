@@ -51,9 +51,14 @@ pub fn unclaimed(storage: &Storage, now: u64) -> usize {
                 .any(|noted| storage.get(noted).as_array().is_some_and(|keys| keys.iter().any(|noted| *noted == key.as_str())))
         })
     };
+    // GOG's list never says that the account has the game.
+    let history = storage.get("local:claimHistory").as_array();
+    let was_claimed = |game: &Value| {
+        history.is_some_and(|claims| claims.iter().any(|claim| ["title", "platform"].iter().all(|key| claim[key] == game[key])))
+    };
     let is_open = |game: &&Value| {
         let is_marked = ["claimed", "unavailable", "future"].iter().any(|mark| game[mark] == true);
-        !is_marked && !is_noted(game) && end_of(game).is_none_or(|end| end > now)
+        !is_marked && !is_noted(game) && !was_claimed(game) && end_of(game).is_none_or(|end| end > now)
     };
     games(storage).filter(is_open).count()
 }
@@ -152,6 +157,12 @@ mod tests {
         let steam = json!([{ "title": "S", "link": "https://store.steampowered.com/app/1" }, { "title": "T", "claimed": true }]);
         storage.set("local:steamGames", steam).unwrap();
         assert_eq!(unclaimed(&storage, now), 2, "one with no end, and not the one the account has");
+        let gog = json!([{ "title": "G", "platform": "GOG", "link": "https://www.gog.com/en/game/g" }]);
+        storage.set("local:gogGames", gog).unwrap();
+        storage.set("local:claimHistory", json!([{ "title": "G", "platform": "Steam" }])).unwrap();
+        assert_eq!(unclaimed(&storage, now), 3);
+        storage.set("local:claimHistory", json!([{ "title": "G", "platform": "GOG" }])).unwrap();
+        assert_eq!(unclaimed(&storage, now), 2, "claimed before, which its list does not say");
     }
 
     #[test]

@@ -106,6 +106,8 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
                 .title(TITLE)
                 .inner_size(360.0, 680.0)
                 .min_inner_size(360.0, 320.0)
+                // A small or enlarged screen may be lower than that.
+                .prevent_overflow()
                 .theme(Some(Theme::Dark))
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
@@ -127,7 +129,7 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             listen_to_tray(window.clone(), events);
             let first_keys = first_values.into_iter().map(|(key, _)| key).collect();
             let state = State::default();
-            let main = MainWindow { window, storage, first_keys, state, next_check: String::new(), is_loaded: false, claims: Vec::new() };
+            let main = MainWindow { window, storage, first_keys, state, next_check: String::new(), is_loaded: false, unsaid: None, claims: Vec::new() };
             std::thread::spawn(move || main.run(&received));
             Ok(())
         })
@@ -160,7 +162,11 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
                     continue;
                 }
                 Ok(Word::State(state)) => WindowEvent::Tray(state),
-                Ok(Word::Say(text)) => WindowEvent::Say(text),
+                Ok(Word::Say(text)) => {
+                    // The click may have been in the tray's menu, with this window behind another.
+                    show(&window);
+                    WindowEvent::Say(text)
+                }
                 Err(_) => continue,
             };
             let _ = events.send(event);
@@ -215,6 +221,8 @@ struct MainWindow {
     /// What the page shows of the schedule.
     next_check: String,
     is_loaded: bool,
+    /// An answer from before the page could show it.
+    unsaid: Option<String>,
     /// Clicks on a card's Claim, answered when no claim run is going (any more).
     claims: Vec<UriSchemeResponder>,
 }
@@ -236,6 +244,9 @@ impl MainWindow {
                     self.next_check.clear();
                     self.show_all();
                     self.show_state();
+                    if let Some(text) = self.unsaid.take() {
+                        self.say(&text);
+                    }
                 }
                 Ok(WindowEvent::Tray(state)) => {
                     self.state = state;
@@ -261,8 +272,12 @@ impl MainWindow {
     }
 
     /// The answer to a click, where the user is looking.
-    fn say(&self, text: &str) {
-        let _ = self.window.eval(format!("__fgcd.notice({})", json!(text)));
+    fn say(&mut self, text: &str) {
+        if self.is_loaded {
+            let _ = self.window.eval(format!("__fgcd.notice({})", json!(text)));
+        } else {
+            self.unsaid = Some(text.into());
+        }
     }
 
     fn show_state(&self) {
@@ -381,7 +396,7 @@ impl MainWindow {
         self.storage.update(key, change).map(|_| Value::Null).map_err(|error| error.to_string())
     }
 
-    fn ask_tray(&self, click: &str) -> Result<Value, String> {
+    fn ask_tray(&mut self, click: &str) -> Result<Value, String> {
         if self.state.is_busy {
             self.say(busy_text(self.state.is_claiming));
             return Err("busy".into());
@@ -405,7 +420,7 @@ fn activation_token(window: &WebviewWindow) -> Option<String> {
 }
 
 fn busy_text(is_claiming: bool) -> &'static str {
-    if is_claiming { "FGCD is still checking the stores. Try again when it's done." } else { "Close the store's window first, then try again." }
+    if is_claiming { "FGCD is still checking the stores. Try again when it's done." } else { "FGCD is busy. Close the store's window if one is open, or try again in a few minutes." }
 }
 
 /// The tray keeps a sign-in or a check that comes while it is busy for later.
@@ -561,7 +576,7 @@ mod tests {
     #[test]
     fn a_refused_click_says_what_to_wait_for() {
         assert!(busy_text(true).contains("checking"));
-        assert!(busy_text(false).contains("Close"));
+        assert!(busy_text(false).contains("if one is open"), "it may also be an update");
     }
 
     #[test]
