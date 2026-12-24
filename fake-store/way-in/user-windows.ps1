@@ -5,6 +5,12 @@ param([Parameter(Mandatory)][string]$Prefix, [Parameter(Mandatory)][string]$Brow
 
 $ErrorActionPreference = "Stop"
 
+# WebView2 ignores its variables then, and FGCD would look for the real stores.
+$user = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if ($user.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw "not with an administrator's rights, see as-user.ps1"
+}
+
 # What a test copy finds in place of the system's rundll32, which it opens pages in the browser with.
 Add-Type -OutputType ConsoleApplication -OutputAssembly $Browser -TypeDefinition @'
 using System;

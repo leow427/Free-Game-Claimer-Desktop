@@ -2,6 +2,8 @@
 # to the fake store. This runs a script of Node's with an ordinary user's rights, as people run FGCD, and passes on what it
 # prints and its exit code. Anything with those rights has a window of its own, hence the files.
 
+# Without this PowerShell goes on after an error and ends with 0.
+$ErrorActionPreference = "Stop"
 $folder = "$env:RUNNER_TEMP\as-user"
 New-Item -ItemType Directory -Force $folder | Out-Null
 Copy-Item (Get-Command node).Source "$folder\node.exe"
@@ -12,7 +14,7 @@ $words = ($args | ForEach-Object { "`"$_`"" }) -join " "
 Set-Content "$folder\run.cmd" @"
 @cd /d "$PWD"
 @"$folder\node.exe" $words > "$folder\output.txt" 2>&1
-@echo %errorlevel%> "$folder\code.txt"
+@> "$folder\code.txt" echo %errorlevel%
 "@
 runas /trustlevel:0x20000 "cmd /c `"$folder\run.cmd`""
 
@@ -29,4 +31,6 @@ do {
         throw "it did not start"
     }
 } until ($isOver)
-exit [int](Get-Content "$folder\code.txt")
+$code = "$(Get-Content "$folder\code.txt")".Trim()
+if ($code -notmatch '^-?\d+$') { throw "it ended without an exit code: $code" }
+exit [int]$code

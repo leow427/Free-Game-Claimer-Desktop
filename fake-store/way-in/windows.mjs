@@ -135,10 +135,6 @@ async function look() {
 
 export const windows = {
     async prepare(work) {
-        // The mark of an administrator's rights: WebView2 then ignores its variables, and FGCD would meet the real stores.
-        if (execFileSync("whoami", ["/groups"], { encoding: "utf8" }).includes("S-1-16-12288")) {
-            throw new Error("not with an administrator's rights, see as-user.ps1");
-        }
         const script = join(import.meta.dirname, "user-windows.ps1");
         const flags = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Prefix", PREFIX, "-Browser", join(work, "rundll32.exe")];
         hands = spawn("powershell", flags, { stdio: ["pipe", "pipe", "inherit"] });
