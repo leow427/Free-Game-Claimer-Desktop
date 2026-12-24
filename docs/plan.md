@@ -331,9 +331,11 @@ them has been needed live yet.
 The owner wants to be faster without racing. What takes long now is seeing FGCD work by itself, so the owner uses the installed
 app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 
-- **In it:** macOS only, signed and notarized, for Apple silicon and Intel; updates that arrive by themselves; notifications of
+- **In it:** macOS, signed and notarized, for Apple silicon and Intel; updates that arrive by themselves; notifications of
   FGCD's own; help with linking the Epic account at Amazon; a store page that crashes costs no game; texts for strangers.
-- **Later:** Windows and Linux, Prime Gaming's codes, linking
+- **Windows and Linux are in it too** (changed Dec 24 2026), as early test versions without a certificate or updates. The free way
+  to a certificate for Windows needs a release first ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
+- **Later:** Prime Gaming's codes, linking
   accounts without the user, macOS 27's "Running in Background" mark, other languages. GOG is in it as "not tested yet" unless
   it gives a game away before.
 - **Claim now with several Epic games stays as it is.** In the one real run of several all games were claimed, though most

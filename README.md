@@ -11,10 +11,28 @@ hasn't been tested with a real giveaway yet. [docs/todo.md](docs/todo.md) says w
 
 ## Install
 
-There is no download yet, the first release is being prepared. Until then you can [build it yourself](#build).
+Get the file for your computer from the [newest release](https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest).
+It's free.
 
-FGCD needs macOS 14 or newer and runs on Apple silicon and Intel. It also runs on Windows 11 and Ubuntu 24.04, where it was
-tried by hand but has not claimed a game yet.
+**Mac** (macOS 14 or newer, Apple silicon or Intel): open the `.dmg` and drag FGCD into your Applications folder. It updates itself
+from then on.
+
+The versions for **Windows and Linux are early test versions**. They start and show the free games, but nobody has claimed a game with
+them yet. If you try one, [let me know how it went](https://github.com/leow427/Free-Game-Claimer-Desktop/issues)! They don't update
+themselves, so look for a new release now and then and install it over the old one.
+
+**Windows 11:** open the file that ends in `-setup.exe`. Windows will say "Windows protected your PC", because FGCD has no
+certificate yet. Choose **More info**, then **Run anyway**. Your browser may ask if you want to keep the file too. If there is no
+Run anyway, Smart App Control is probably on. It blocks every app without a certificate, so FGCD won't run on that PC for now.
+
+**Ubuntu 24.04:** open the `.deb` with the App Center. It says "Potentially unsafe", as it does for every app from outside its store,
+and asks for your password. Or run this in the folder you downloaded it to:
+
+```bash
+sudo apt install ./FGCD_*_amd64.deb
+```
+
+Only get FGCD from this page. If you'd rather not trust a download, you can [build it yourself](#build).
 
 On Linux the gift box needs a desktop that shows such icons, as Ubuntu's does. GNOME on Fedora or Debian needs the extension
 AppIndicator for it. Without the gift box, start FGCD again to get its window back. Quit and Start at login are only in the gift
@@ -66,8 +84,7 @@ FGCD tells you about games that wait for you at most once a day, and only while 
   doesn't disguise itself, but read a store's rules if you aren't sure.
 - **It never buys anything.** It only places orders that cost nothing. If a checkout shows a price, it stops.
 - **It never sees your passwords.** You type them into the store's own page.
-- **Nothing is sent to anyone else.** FGCD talks to the stores you use and, once there are releases, to GitHub to look for a new
-  version. There are no statistics and no account with FGCD.
+- **Nothing is sent to anyone else.** FGCD talks to the stores you use and, on a Mac, to GitHub to look for a new version. There are no statistics and no account with FGCD.
 
 ### What FGCD keeps on your computer
 
@@ -86,7 +103,7 @@ On Linux both are in `~/.local/share/io.github.leow427.fgcd`, and Start at login
 ### Remove it
 
 1. Turn off Start at login in FGCD's menu, then choose Quit.
-2. On a Mac, move the app to the Trash. On Windows, delete the program, or remove it in Settings > Apps if you used the installer.
+2. On a Mac, move the app to the Trash. On Windows, remove it in Settings > Apps.
    On Ubuntu, run `sudo apt remove free-game-claimer-desktop`.
 3. To delete your settings and sign-ins too, delete the files and folders above. On a Mac, open Finder, choose Go > Go to
    Folder and enter `~/Library` to find them.
