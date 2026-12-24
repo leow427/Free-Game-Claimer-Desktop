@@ -1,4 +1,5 @@
-// Turns the links to GitHub's list of releases into downloads. Without an answer from GitHub they stay as they are.
+// Turns the links to GitHub's list of releases into downloads. Without an answer from GitHub, or a file for a
+// system, they stay as they are.
 const api = "https://api.github.com/repos/leow427/Free-Game-Claimer-Desktop/releases";
 const endings = { mac: ".dmg", windows: "-setup.exe", linux: "_amd64.deb" };
 const names = { mac: "Mac", windows: "Windows", linux: "Ubuntu" };
@@ -16,6 +17,7 @@ function visitorSystem() {
 }
 
 const system = visitorSystem();
+if (names[system]) button.textContent = `Download for ${names[system]}`;
 
 if (system === "phone") {
     note.textContent = "It only runs on a computer, so open this page on yours!";
@@ -36,21 +38,11 @@ async function linkDownloads() {
     if (!response.ok) return;
     // Not /releases/latest, which leaves out a beta marked as a pre-release. The newest comes first.
     const files = (await response.json()).flatMap((release) => release.assets);
-    const urls = {};
     for (const [key, ending] of Object.entries(endings)) {
-        urls[key] = files.find((file) => file.name.endsWith(ending))?.browser_download_url;
-        const link = document.querySelector(`[data-file="${key}"]`);
-        if (urls[key]) link.href = urls[key];
-        else link.replaceWith(Object.assign(document.createElement("span"), { className: "soon", textContent: "Not out yet" }));
-    }
-    if (system === "phone") return;
-    if (urls[system]) {
-        button.href = urls[system];
-        button.textContent = `Download for ${names[system]}`;
-    } else if (!Object.values(urls).some(Boolean)) {
-        button.href = "https://github.com/leow427/Free-Game-Claimer-Desktop";
-        button.textContent = "See it on GitHub";
-        note.textContent = "It’s almost ready! The download will be right here.";
+        const url = files.find((file) => file.name.endsWith(ending))?.browser_download_url;
+        if (!url) continue;
+        document.querySelector(`[data-file="${key}"]`).href = url;
+        if (key === system) button.href = url;
     }
 }
 

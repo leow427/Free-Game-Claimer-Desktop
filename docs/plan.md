@@ -360,8 +360,8 @@ static host can serve the folder as it is. Its look is the app icon's. Its fonts
 nobody but the host and GitHub.
 
 The download links come from GitHub's list of releases, pre-releases too, by the endings `.dmg`, `-setup.exe` and `_amd64.deb`.
-A release needs no change to the page as long as `scripts/release-files.sh` keeps them. A system without a file says "Not out
-yet", and without an answer from GitHub the links lead to the releases page. Tried with made-up answers, not with a real release.
+A release needs no change to the page as long as `scripts/release-files.sh` keeps them. Without
+such a file, or an answer from GitHub, a link leads to the releases page. Tried with made-up answers, not with a real release.
 
 ## The reviews before the first release (Dec 23 2026)
 
