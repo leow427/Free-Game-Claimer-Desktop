@@ -481,6 +481,19 @@ run started by the real tray with the window open.
 - The window in a bundled app (Dock icon, reopening from the Dock), and on Windows and Linux.
 - Donate leads to GitHub Sponsors, which is not set up for the account yet. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
 
+## The first claim on Windows (Dec 24 2026)
+
+FGCD 0.1.0 from its installer, on a Windows 11 PC, on Steam:
+
+- **The sign-in worked with Steam's QR code.** The owner scanned it in FGCD's window with the Steam app. FGCD saw the sign-in and closed
+  the window by itself. The first code stayed blurred with a spinner; opening the window again gave one that worked.
+- **Upstream's script claimed a free add-on,** The Holiday Express, 2.3 s after its checkout started and with no captcha. The run was
+  started by hand with `claim --listed` and an entry put into `local:steamGames`, as in "The first signed-in Steam claim".
+- **Steam's side was checked.** A minute later the same page had no free offer for this account, while signed out it still had one.
+- **A normal run after it (`fgcd claim`) ended well.** The sign-in still held, Steam listed no free game, and Epic and IndieGala, where
+  nobody is signed in on that PC, were reported as signed out.
+- Not tried: a full game, a scheduled run that claims, any other store.
+
 ## The first signed-in Steam claim (Dec 22 2026)
 
 - **The sign-in holds from one process to the next.** After the owner signed in, `local:steamLoggedIn` was removed and a normal
@@ -665,7 +678,8 @@ meaning, so the diff still has to be read; the run's log lists the commits and f
 `.github/workflows/checks.yml` runs the four commands on both, for pull requests, code pushes to `main` and pushes to
 `ci/**`; macOS is built locally. Both build and pass the tests. On Dec 23 and 24 2026 FGCD was used by hand on Windows 11 and in a
 virtual machine with Ubuntu Desktop 24.04 (GNOME on Wayland), signed out: [user-flow-audit.md](user-flow-audit.md) has what was
-found. Nobody has signed in or claimed a game there. What is known to differ:
+found. On Windows FGCD has claimed one add-on since, see "The first claim on Windows". Nobody has signed in or claimed a game on Linux.
+What is known to differ:
 
 - The webview's data follows the bundle identifier there, not the program's name, so a renamed test copy would open the
   owner's sessions. With `FGCD_DATA_DIR` set FGCD changes its identifier, which gives it sessions of its own.
