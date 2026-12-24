@@ -64,7 +64,8 @@ Worst first. M is macOS, W Windows, L Linux: where it was found.
 - **Start at login is off, and only in the menu.** Whether it should be on is an open question for the owner in [todo.md](todo.md). Until then the
   welcome steps ask for it.
 - **The extension's part:** a waiting captcha does not name its game in the window (the menu and the notification do), only a store with
-  something to claim is known to be signed out, and "Only list free games" and "Claim automatically" can both be on.
+  something to claim is known to be signed out, and "Only list free games" and "Claim automatically" can both be on. A GOG giveaway
+  that the user claimed on GOG's own site still counts as "found", since the extension does not record it.
 - **A store window shows for about two seconds** when the user starts a run and is signed out. A run they start shows its windows on purpose.
 - **Google's popup shows its page's title and no address.**
 - **Epic's sign-in page asked "Verify you are human" once** on Ubuntu. Nobody tried to pass it, so whether Epic works there is open.
