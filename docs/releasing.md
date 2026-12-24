@@ -72,8 +72,8 @@ gh run download <run id>           # installer-Windows and installer-Linux, kept
   Windows' settings also removes Start at login (`scripts/windows-installer.nsh`). The settings and sign-ins stay unless the user ticks
   "Delete the application data".
 - **Linux:** a `.deb`, built on Ubuntu 22.04, since a program built on a newer system does not start on an older one. It
-  is meant for Ubuntu 22.04 and newer and Debian 12 and newer, but only Ubuntu 24.04 was tried. `sudo apt remove free-game-claimer-desktop` removes it, or the App Center,
-  which lists it because of the file in `linux/`. The settings, the sign-ins and Start at login's file stay.
+  is meant for Ubuntu 22.04 and newer and Debian 12 and newer, but only Ubuntu 24.04 was tried. `sudo apt remove free-game-claimer-desktop` removes it. The App
+  Center installs it but does not list it: a metainfo file in the package did not change that. The settings, the sign-ins and Start at login's file stay.
 - **Neither is signed.** Windows shows "Windows protected your PC" for a program it does not know, and the user has to choose More
   info > Run anyway. A certificate for Windows costs money every year, which is the owner's decision. Ubuntu's App Center calls every
   `.deb` from outside "Potentially unsafe", warns once more and asks for an administrator's password.

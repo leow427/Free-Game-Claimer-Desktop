@@ -3,13 +3,6 @@
   "bundle": {
     "targets": [
       "deb"
-    ],
-    "linux": {
-      "deb": {
-        "files": {
-          "/usr/share/metainfo/io.github.leow427.fgcd.metainfo.xml": "linux/io.github.leow427.fgcd.metainfo.xml"
-        }
-      }
-    }
+    ]
   }
 }
