@@ -18,11 +18,11 @@ function visitorSystem() {
 const system = visitorSystem();
 
 if (system === "phone") {
-    note.textContent = "FGCD runs on a Mac or PC, so open this page there.";
+    note.textContent = "It only runs on a computer, so open this page on yours!";
     button.textContent = "See it on GitHub";
     button.href = "https://github.com/leow427/Free-Game-Claimer-Desktop";
     if (navigator.share) {
-        button.textContent = "Send this page to your computer";
+        button.textContent = "Send it to your computer";
         button.addEventListener("click", (event) => {
             event.preventDefault();
             // Rejects when the visitor closes the share sheet.
@@ -50,7 +50,7 @@ async function linkDownloads() {
     } else if (!Object.values(urls).some(Boolean)) {
         button.href = "https://github.com/leow427/Free-Game-Claimer-Desktop";
         button.textContent = "See it on GitHub";
-        note.textContent = "The first beta is almost ready. The download will be right here.";
+        note.textContent = "It’s almost ready! The download will be right here.";
     }
 }
 

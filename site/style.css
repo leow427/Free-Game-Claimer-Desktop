@@ -24,6 +24,9 @@ a { color: inherit; text-underline-offset: .2em; }
 .hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 56px; align-items: center; padding: 40px var(--side) 0; }
 .pitch { padding-block: 24px 64px; }
 .name { display: flex; align-items: center; gap: 10px; margin-bottom: 36px; font-weight: 600; }
+/* A gift tag: the paper shows through its hole. */
+.tag { width: fit-content; margin: 0 0 26px 4px; padding: 10px 26px 11px 50px; border-radius: 26px 12px 12px 26px; background: radial-gradient(circle at 26px 50%, var(--paper) 7px, var(--box) 7.5px); font: 400 1.7rem/1.2 "Bagel Fat One", Rubik, sans-serif; rotate: -3deg; }
+.lead + .lead { margin-top: -18px; }
 .lead { max-width: 31em; margin: 44px 0 32px; font-size: 1.25rem; }
 .button { display: inline-block; padding: 20px 34px; border-radius: 20px; background: var(--pad); color: var(--box); font-size: 1.3rem; font-weight: 700; text-decoration: none; box-shadow: 0 6px 0 #a8650a; transition: transform .1s, box-shadow .1s; }
 .button:focus-visible { outline-color: var(--pad); border-radius: 20px; }
@@ -58,8 +61,12 @@ a { color: inherit; text-underline-offset: .2em; }
 .pad::after { top: calc(50% - var(--bar) / 2); height: var(--bar); inset-inline: 36px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 40'%3E%3Cpath d='M4 20L24 5v30Z' fill='%2370727a' stroke='%2370727a' stroke-width='5' stroke-linejoin='round'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 40'%3E%3Cpath d='M24 20L4 35V5Z' fill='%2370727a' stroke='%2370727a' stroke-width='5' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-size: 28px 40px; background-position: 22px center, calc(100% - 22px) center; }
-.pad > div { min-height: 170px; padding: 8px 28px; display: flex; flex-direction: column; justify-content: center; }
+.pad > div { min-height: 180px; padding: 8px 28px; display: flex; flex-direction: column; justify-content: center; }
 .pad h3 { margin-bottom: 8px; font-size: 1.5rem; }
+
+.origin { background: var(--box); padding: 96px var(--side) 104px; }
+.origin p { max-width: 36em; margin-top: 20px; font-size: 1.25rem; }
+.origin h2 + p { margin-top: 32px; }
 
 .install, footer { background: var(--pad); color: var(--box); }
 .install { padding: 104px var(--side) 72px; }
@@ -69,7 +76,7 @@ a { color: inherit; text-underline-offset: .2em; }
 .systems a, .soon { margin-top: auto; color: var(--paper); font-weight: 600; }
 footer { padding: 32px var(--side) 56px; font-size: 1rem; color: #c9c5bb; }
 footer p + p { margin-top: 12px; }
-footer p:nth-child(2) a { margin-right: 24px; }
+footer p:first-child a { margin-right: 24px; }
 
 @media (max-width: 1280px) {
   .lid { right: 0; }
@@ -84,7 +91,7 @@ footer p:nth-child(2) a { margin-right: 24px; }
   .ribbon ul { justify-content: flex-start; }
 }
 @media (max-width: 700px) {
-  .setup, .facts, .install { padding-block: 72px; }
+  .setup, .facts, .origin, .install { padding-block: 72px; }
   /* Too narrow for the corners: one bar down the side. */
   .pad { grid-template-columns: 1fr; gap: 36px; padding: 40px 28px 40px 92px; border-radius: 44px; }
   .pad::before { left: 20px; width: 52px; inset-block: 24px; border-radius: 16px; background-size: 24px 17px; background-position: center 16px, center calc(100% - 16px); }
