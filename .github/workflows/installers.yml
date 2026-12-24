@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# One push can start it twice, and Windows' minutes count double while the repository is private.
+concurrency:
+  group: installers-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     strategy:
