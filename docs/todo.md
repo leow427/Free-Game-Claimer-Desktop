@@ -83,8 +83,12 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
   `spike/*` branches are merged and can go.
-- [ ] **A first release.** With the installers for Windows and Linux ([releasing.md](releasing.md)) or macOS only? (**owner**) They are
-  not signed, and FGCD does not update itself there.
+- [ ] **Make the release key** (**owner**) and sign the installers with it once
+  ([releasing.md](releasing.md#the-keys-set-up-once-by-the-owner)).
+- [ ] **A first release.** With the installers for Windows and Linux ([releasing.md](releasing.md)) or macOS only? (**owner**) Windows
+  will warn about its installer, and FGCD does not update itself on either. But SignPath, the free way to a certificate for
+  Windows, takes only programs that have a release for it.
+- [ ] **Apply at SignPath** (**owner**) after that release ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
 
 ## 5. Later
 
