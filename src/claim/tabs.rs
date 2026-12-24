@@ -9,6 +9,7 @@ use tauri::{Url, WebviewWindow};
 use super::game::Claim;
 use super::mailbox::Mailbox;
 use super::options::Trigger;
+use super::summary::HELD;
 use super::{Host, HostEvent, listed};
 use crate::attempts::{Event, now_ms};
 use crate::flow::QuietTry;
@@ -121,7 +122,9 @@ impl Host {
 
     /// Whether a scheduled run may open this Epic game's page now, or why not.
     fn try_quietly(&mut self, key: &str, address: &str) -> Result<(), String> {
-        let ends_at = Url::parse(address).ok().and_then(|url| listed::end_of(listed::find_game(&self.storage, &url)?));
+        let game = Url::parse(address).ok().and_then(|url| listed::find_game(&self.storage, &url));
+        let ends_at = game.and_then(listed::end_of);
+        let title = game.and_then(|game| game["title"].as_str()).unwrap_or(key).to_string();
         let last_checkout = self.storage.get(LAST_EPIC_CHECKOUT_KEY).as_u64();
         let claim_frequency = self.storage.get("local:claimFrequency").as_str().unwrap_or_default();
         match self.pending.quiet_try(key, last_checkout, ends_at, claim_frequency, now_ms()) {
@@ -135,6 +138,7 @@ impl Host {
                 let attempts = listed::without_epic_attempt(self.storage.get(EPIC_ATTEMPTS_KEY), key);
                 self.store_for_page(EPIC_ATTEMPTS_KEY, attempts)?;
                 self.log.record(&Event::HeldForNextRun { product: key.into() });
+                self.results.push((title, HELD));
                 Err("held for the next run".into())
             }
         }

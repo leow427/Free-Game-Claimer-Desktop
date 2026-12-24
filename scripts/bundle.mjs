@@ -147,7 +147,7 @@ async function writeUpstreamValues(frameInputs) {
     await checkBrowserCalls("content.js", "page/browser.ts", module.contentBrowser);
     // Throws here, not in the window, when upstream dropped a text FGCD replaces.
     try {
-        module.withWindowTexts(module.catalog);
+        module.withWindowTexts(module.catalog, "");
     } catch (error) {
         // Its own stack prints the whole module, which is a data: address.
         throw new Error(error.message);

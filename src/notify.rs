@@ -3,6 +3,16 @@
 #[cfg(target_os = "macos")]
 pub use macos::is_bundled;
 
+/// FGCD's icon in the words of each system, for what FGCD tells the user.
+pub const GIFT_BOX: &str = if cfg!(target_os = "macos") {
+    "the gift box in the menu bar"
+} else if cfg!(target_os = "windows") {
+    // Windows 11 hides new icons there.
+    "the gift box by the clock (maybe behind the ^ arrow)"
+} else {
+    "the gift box in the system tray"
+};
+
 /// Never fails a run: a notification that cannot be shown is printed instead.
 pub fn show(title: &str, body: &str) {
     try_show(title, body);

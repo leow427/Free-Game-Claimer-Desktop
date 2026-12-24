@@ -133,7 +133,9 @@ impl Host {
             self.store("local:claimFrequency", json!(UPSTREAM.claim_frequency));
         }
         let installed = installed_event(self.storage.get(INSTALLED_KEY).as_str(), &UPSTREAM.version);
-        self.store(INSTALLED_KEY, json!(UPSTREAM.version));
+        for (key, value) in version_values(installed.as_ref(), &UPSTREAM.version) {
+            self.store(key, value);
+        }
 
         let is_scheduled = self.trigger == Trigger::Scheduled;
         if is_scheduled {
@@ -264,9 +266,33 @@ fn installed_event(stored: Option<&str>, version: &str) -> Option<Value> {
     }
 }
 
+/// Stored in this order. Until there is a version, the main window shows the welcome card by itself (`page_values` in
+/// src/window.rs); upstream stores that it is due only a little later, and a window opened in between would not show it.
+fn version_values(installed: Option<&Value>, version: &str) -> Vec<(&'static str, Value)> {
+    let is_new = installed.is_some_and(|event| event["reason"] == "install");
+    let welcome = is_new.then_some(("local:welcomePending", json!(true)));
+    welcome.into_iter().chain([(INSTALLED_KEY, json!(version))]).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::Storage;
+
+    #[test]
+    fn a_window_opened_at_any_moment_of_the_first_start_shows_the_welcome() {
+        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-version-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        for (key, value) in version_values(installed_event(None, "2.0").as_ref(), "2.0") {
+            storage.set(key, value).unwrap();
+            assert!(storage.get(INSTALLED_KEY).is_null() || *storage.get("local:welcomePending") == true, "after {key}");
+        }
+        assert_eq!(storage.get(INSTALLED_KEY), "2.0");
+        for stored in ["1.9", "2.0"] {
+            let values = version_values(installed_event(Some(stored), "2.0").as_ref(), "2.0");
+            assert_eq!(values, [(INSTALLED_KEY, json!("2.0"))], "nobody new, so no welcome");
+        }
+    }
 
     #[test]
     fn upstream_hears_of_an_install_and_of_each_update_once() {

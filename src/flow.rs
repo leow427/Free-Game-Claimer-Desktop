@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::notify::GIFT_BOX;
 use crate::storage::write_private;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
@@ -192,7 +193,7 @@ pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u6
     if !urgent.is_empty() {
         let choice = if let [title] = urgent[..] { format!("choose \"Claim {title}\"") } else { "claim them there".into() };
         let titles = urgent.join(", ");
-        lines.push(format!("{titles}: the store wants to see that you're human. Click the gift box in the menu bar and {choice}."));
+        lines.push(format!("{titles}: the store wants to see that you're human. Click {GIFT_BOX} and {choice}."));
     }
     if !untold.is_empty() {
         let titles: Vec<&str> = untold.iter().map(|(_, (title, _))| title.as_str()).collect();
@@ -222,7 +223,7 @@ pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: 
     }
     let due: Vec<&str> = signed_out.iter().copied().filter(|store| told.signed_out.insert(store.to_string())).collect();
     (!due.is_empty()).then(|| {
-        format!("FGCD isn't signed in to {}, so it can't claim there. Click the gift box in the menu bar and choose Sign in.", due.join(", "))
+        format!("FGCD isn't signed in to {}, so it can't claim there. Click {GIFT_BOX} and choose Sign in.", due.join(", "))
     })
 }
 
@@ -420,14 +421,14 @@ mod tests {
         let mut pending = pending_after(3, None);
         assert_eq!(
             notice(&pending, &mut Told::default(), true, NOW).unwrap(),
-            "Some Game: the store wants to see that you're human. Click the gift box in the menu bar and choose \"Claim Some Game\"."
+            format!("Some Game: the store wants to see that you're human. Click {GIFT_BOX} and choose \"Claim Some Game\".")
         );
         for _ in 0..3 {
             pending.needs_user("p/another", "Another", None, true, NOW);
         }
         assert_eq!(
             notice(&pending, &mut Told::default(), true, NOW).unwrap(),
-            "Another, Some Game: the store wants to see that you're human. Click the gift box in the menu bar and claim them there."
+            format!("Another, Some Game: the store wants to see that you're human. Click {GIFT_BOX} and claim them there.")
         );
     }
 

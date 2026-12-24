@@ -6,6 +6,9 @@ import { createI18n } from "./i18n";
 import { withWindowTexts } from "./window-texts";
 import { storage } from "./window-storage";
 
+// From Rust, like the page's first values.
+declare const __fgcdGiftBox: string;
+
 type Message = { action: string; data?: any };
 
 // What FGCD grants is fixed, so these never fire.
@@ -45,7 +48,7 @@ async function sendMessage({ action, data }: Message): Promise<unknown> {
 export const browser = {
     action: { setBadgeText: ({ text }: { text: string }) => call("badge", { text }) },
     alarms: { get: async (name: string) => (await call("alarmGet", { name })) ?? undefined },
-    i18n: createI18n(withWindowTexts(catalog)),
+    i18n: createI18n(withWindowTexts(catalog, __fgcdGiftBox)),
     // Upstream asks only for its own stores' sites and for notifications, which FGCD all has.
     permissions: { contains: async () => true, request: async () => true, onAdded: never, onRemoved: never },
     runtime: {

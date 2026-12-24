@@ -4,6 +4,9 @@ use serde_json::{Value, json};
 
 use super::game::CLAIMED;
 
+/// Not tried yet, to keep Epic's checkouts apart (`Pending::quiet_try`).
+pub const HELD: &str = "saved for a later check";
+
 /// A claim tab that ended: its game's title and how.
 pub type GameResult = (String, &'static str);
 
@@ -22,15 +25,16 @@ pub fn with_prize(results: &[GameResult], prize: Option<&str>) -> Vec<GameResult
     results.iter().cloned().chain(prize.map(|prize| (prize.into(), WON))).collect()
 }
 
-pub fn summary(results: &[GameResult], failure: Option<&str>) -> String {
+/// `unclaimed`: how many listed games could still be claimed.
+pub fn summary(results: &[GameResult], failure: Option<&str>, unclaimed: usize) -> String {
     match failure {
-        Some(failure) => format!("{}; {failure}", summarize(results)),
-        None => summarize(results),
+        Some(failure) => format!("{}; {failure}", summarize(results, unclaimed)),
+        None => summarize(results, unclaimed),
     }
 }
 
 /// "claimed: A, B; signed out: C", in the order the results first came up.
-fn summarize(results: &[GameResult]) -> String {
+fn summarize(results: &[GameResult], unclaimed: usize) -> String {
     let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
     for (title, result) in results {
         match groups.iter_mut().find(|(known, _)| known == result) {
@@ -39,20 +43,31 @@ fn summarize(results: &[GameResult]) -> String {
         }
     }
     if groups.is_empty() {
-        return "nothing to claim".into();
+        return match unclaimed {
+            0 => "nothing to claim".into(),
+            1 => "found 1 free game, claimed none".into(),
+            _ => format!("found {unclaimed} free games, claimed none"),
+        };
     }
     groups.iter().map(|(result, titles)| format!("{result}: {}", titles.join(", "))).collect::<Vec<_>>().join("; ")
 }
 
-/// The run as the tray shows it, or none to leave it the one `before`: a scheduled run mostly finds nothing to claim,
+/// The run as the tray shows it, or none to leave it the one `before`: a scheduled run mostly claims nothing,
 /// which would soon hide what the last one claimed.
-pub fn last_run(results: &[GameResult], failure: Option<&str>, is_scheduled: bool, before: &Value, now: u64) -> Option<Value> {
-    let is_empty = results.is_empty() && failure.is_none();
-    if is_empty && is_scheduled && before["claimed"] == true {
+pub fn last_run(
+    results: &[GameResult],
+    failure: Option<&str>,
+    unclaimed: usize,
+    is_scheduled: bool,
+    before: &Value,
+    now: u64,
+) -> Option<Value> {
+    let is_news = failure.is_some() || results.iter().any(|(_, result)| *result != HELD);
+    if !is_news && is_scheduled && before["claimed"] == true {
         return None;
     }
     let has_claimed = failure.is_none() && results.iter().any(|(_, result)| [CLAIMED, WON].contains(result));
-    Some(json!({ "at": now, "summary": summary(results, failure), "claimed": has_claimed }))
+    Some(json!({ "at": now, "summary": summary(results, failure, unclaimed), "claimed": has_claimed }))
 }
 
 #[cfg(test)]
@@ -61,9 +76,27 @@ mod tests {
 
     #[test]
     fn the_summary_groups_games_by_result() {
-        assert_eq!(summarize(&[]), "nothing to claim");
+        assert_eq!(summarize(&[], 0), "nothing to claim");
         let results = [("A".into(), "claimed"), ("B".into(), "signed out"), ("C".into(), "claimed")];
-        assert_eq!(summarize(&results), "claimed: A, C; signed out: B");
+        assert_eq!(summarize(&results, 2), "claimed: A, C; signed out: B");
+    }
+
+    #[test]
+    fn a_run_that_claimed_nothing_says_what_it_found() {
+        assert_eq!(summarize(&[], 1), "found 1 free game, claimed none");
+        assert_eq!(summarize(&[], 5), "found 5 free games, claimed none");
+        assert_eq!(summary(&[], Some("why"), 5), "found 5 free games, claimed none; why");
+        assert_eq!(last_run(&[], None, 5, true, &Value::Null, 2).unwrap()["summary"], "found 5 free games, claimed none");
+    }
+
+    #[test]
+    fn games_kept_for_later_are_named_but_do_not_hide_the_last_claim() {
+        let results = [("A".into(), CLAIMED), ("B".into(), HELD), ("C".into(), HELD)];
+        assert_eq!(summarize(&results, 2), "claimed: A; saved for a later check: B, C");
+        let claimed = json!({ "at": 1, "summary": "claimed: A", "claimed": true });
+        assert_eq!(last_run(&results[1..], None, 2, true, &claimed, 2), None);
+        assert!(last_run(&results[1..], None, 2, true, &Value::Null, 2).is_some());
+        assert!(last_run(&results[1..], None, 2, false, &claimed, 2).is_some(), "the user asked for it");
     }
 
     #[test]
@@ -77,24 +110,24 @@ mod tests {
         assert_eq!(won_prize(&yesterdays, &todays).as_deref(), Some("💿 10 GalaSilver"));
         assert_eq!(won_prize(&Value::Null, &prize(&"é".repeat(99), "x")).unwrap().chars().count(), MAX_PRIZE_CHARS);
         let results = with_prize(&[("A".into(), CLAIMED)], Some("10 GalaSilver"));
-        assert_eq!(summarize(&results), "claimed: A; won on IndieGala's wheel: 10 GalaSilver");
-        assert_eq!(last_run(&with_prize(&[], Some("x")), None, true, &Value::Null, 2).unwrap()["claimed"], true, "kept in the tray");
-        assert_eq!(summarize(&with_prize(&[], None)), "nothing to claim");
+        assert_eq!(summarize(&results, 0), "claimed: A; won on IndieGala's wheel: 10 GalaSilver");
+        assert_eq!(last_run(&with_prize(&[], Some("x")), None, 0, true, &Value::Null, 2).unwrap()["claimed"], true, "kept in the tray");
+        assert_eq!(summarize(&with_prize(&[], None), 0), "nothing to claim");
     }
 
     #[test]
     fn a_quiet_run_that_found_nothing_does_not_hide_the_last_claim() {
         let claimed = json!({ "at": 1, "summary": "claimed: A", "claimed": true });
         let nothing = json!({ "at": 2, "summary": "nothing to claim", "claimed": false });
-        assert_eq!(last_run(&[], None, true, &claimed, 2), None);
-        assert_eq!(last_run(&[], None, true, &Value::Null, 2), Some(nothing.clone()), "the first run");
-        assert_eq!(last_run(&[], None, false, &claimed, 2), Some(nothing), "the user asked for it");
+        assert_eq!(last_run(&[], None, 0, true, &claimed, 2), None);
+        assert_eq!(last_run(&[], None, 0, true, &Value::Null, 2), Some(nothing.clone()), "the first run");
+        assert_eq!(last_run(&[], None, 0, false, &claimed, 2), Some(nothing), "the user asked for it");
         let failed = json!({ "at": 2, "summary": "nothing to claim; why", "claimed": false });
-        assert_eq!(last_run(&[], Some("why"), true, &claimed, 2), Some(failed));
+        assert_eq!(last_run(&[], Some("why"), 0, true, &claimed, 2), Some(failed));
         let results = [("B".into(), CLAIMED)];
         let next = json!({ "at": 2, "summary": "claimed: B", "claimed": true });
-        assert_eq!(last_run(&results, None, true, &claimed, 2), Some(next));
+        assert_eq!(last_run(&results, None, 0, true, &claimed, 2), Some(next));
         let cut_short = json!({ "at": 2, "summary": "claimed: B; why", "claimed": false });
-        assert_eq!(last_run(&results, Some("why"), true, &claimed, 2), Some(cut_short), "its failure may be hidden by the next");
+        assert_eq!(last_run(&results, Some("why"), 0, true, &claimed, 2), Some(cut_short), "its failure may be hidden by the next");
     }
 }

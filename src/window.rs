@@ -92,12 +92,16 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             let first_values = page_values(&storage);
             let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(address))
                 .title(TITLE)
-                .inner_size(360.0, 600.0)
+                .inner_size(360.0, 680.0)
                 .min_inner_size(360.0, 320.0)
                 .theme(Some(Theme::Dark))
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
-                .initialization_script(format!("const __fgcdStorage = {};", json!(first_values)))
+                .initialization_script(format!(
+                    "const __fgcdStorage = {}; const __fgcdGiftBox = {};",
+                    json!(first_values),
+                    json!(notify::GIFT_BOX)
+                ))
                 .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost"))
                 .on_page_load(move |_, payload| {
                     if payload.event() == PageLoadEvent::Finished {
@@ -408,6 +412,16 @@ mod tests {
         for address in ["file:///etc/passwd", "javascript:alert(1)", "http://www.gog.com/", "fgcd://localhost/", "x"] {
             assert_eq!(destination(address, &storage()), None, "{address}");
         }
+    }
+
+    #[test]
+    fn the_page_takes_the_words_for_the_gift_boxs_place_from_here() {
+        let page = include_str!("../dist/window.js");
+        for words in ["your Mac", "menu bar", "taskbar", "system tray"] {
+            assert!(!page.contains(words), "\"{words}\" is not true on every system");
+        }
+        assert!(page.contains("__fgcdGiftBox"));
+        assert_eq!(notify::GIFT_BOX.contains("menu bar"), cfg!(target_os = "macos"));
     }
 
     #[test]

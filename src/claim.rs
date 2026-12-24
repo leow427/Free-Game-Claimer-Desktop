@@ -318,13 +318,14 @@ impl Host {
         // It is the page's own text and may be a code, so the log only says that there was one.
         let logged = summary::with_prize(&self.results, prize.as_ref().map(|_| "a prize"));
         let results = summary::with_prize(&self.results, prize.as_deref());
-        let summary = summary::summary(&results, self.failure.as_deref());
+        let unclaimed = listed::unclaimed(&self.storage, now_ms());
+        let summary = summary::summary(&results, self.failure.as_deref(), unclaimed);
         let is_scheduled = self.trigger == Trigger::Scheduled;
         let before = self.storage.get(LAST_RUN_KEY);
-        if let Some(run) = summary::last_run(&results, self.failure.as_deref(), is_scheduled, before, now_ms()) {
+        if let Some(run) = summary::last_run(&results, self.failure.as_deref(), unclaimed, is_scheduled, before, now_ms()) {
             self.store(LAST_RUN_KEY, run);
         }
-        self.log.record(&Event::ClaimRunEnded { summary: summary::summary(&logged, self.failure.as_deref()) });
+        self.log.record(&Event::ClaimRunEnded { summary: summary::summary(&logged, self.failure.as_deref(), unclaimed) });
         let mode = if self.trigger == Trigger::DryRun { " --dry-run (nothing ordered)" } else { "" };
         // Not `println!`, which panics when nobody reads stdout any more.
         let _ = writeln!(std::io::stdout(), "fgcd claim{mode}: {summary}");

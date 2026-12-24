@@ -1,7 +1,8 @@
 // Upstream's texts that are not true of a desktop app, or that promise something on its author's behalf.
 type Entry = { message: string; placeholders?: Record<string, { content: string }> };
 
-const TEXTS: Record<string, string> = {
+// `giftBox`: where FGCD's icon is, in the words of the user's system.
+const texts = (giftBox: string): Record<string, string> => ({
     accessRequestFailed: "FGCD could not use $SITE$.",
     autoClaimSwitch: "Claim automatically",
     claimNowButtonBusy: "Checking…",
@@ -26,7 +27,7 @@ const TEXTS: Record<string, string> = {
     healthNotFreeHelp:
         "$STORE$'s checkout showed a price for a game listed as free, so FGCD placed no order. It tries that game again later.",
     listOnlySwitch: "Only list free games, don't claim them",
-    // The menu bar's menu says "Sign in" too.
+    // The gift box's menu says "Sign in" too.
     loginLogIn: "Sign in",
     loginLoggedIn: "Signed in",
     loginSignedOutTooltip: "Not signed in as of the last claim run, so free games can't be claimed. Click to sign in.",
@@ -44,20 +45,19 @@ const TEXTS: Record<string, string> = {
     welcomeAutoClaimOff: "Claim automatically is off. Turn it on in Settings, or press Claim now there.",
     // Also shown during the look-up right after the install, which claims nothing.
     welcomeFirstClaimRunning: "FGCD is checking the stores…",
-    // window.css keeps the line breaks.
+    // window.css keeps the line breaks. Short, so that both stores' Sign in show under it without scrolling.
     welcomeText: [
-        "1. Epic and Steam are on. Tick any other store you use below.",
-        "2. Choose Sign in next to each one. Use your email and password (Google doesn't work here yet) and tick \"Remember me\". FGCD never sees your password.",
-        "3. FGCD then claims free games by itself.",
-        "You can close this window. FGCD stays in the menu bar as a gift box. Turn on Start at login there, or it stops when your Mac restarts.",
+        "1. Choose Sign in next to your stores below. Use your email and password (Google doesn't work here yet) and tick \"Remember me\". FGCD never sees your password.",
+        "2. That's all. FGCD claims free games by itself, also with this window closed.",
+        `To open it again, click ${giftBox}. Turn on Start at login there, or FGCD stops when your computer restarts.`,
     ].join("\n"),
     welcomeTitle: "First, sign in to your stores",
     // Upstream's has the extension's version, which is not FGCD's.
     whatsNewTitle: "What's new",
-};
+});
 
-export function withWindowTexts(catalog: Record<string, Entry>): Record<string, Entry> {
-    const changed = Object.entries(TEXTS).map(([key, message]) => {
+export function withWindowTexts(catalog: Record<string, Entry>, giftBox: string): Record<string, Entry> {
+    const changed = Object.entries(texts(giftBox)).map(([key, message]) => {
         if (!catalog[key]) throw new Error(`upstream has no text ${key} any more`);
         return [key, { ...catalog[key], message }];
     });

@@ -19,6 +19,7 @@ use tauri::{AppHandle, RunEvent};
 use crate::attempts::{Event, Log, now_ms};
 use crate::claim::link;
 use crate::flow::{self, Pending, Told};
+use crate::notify::GIFT_BOX;
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, Storage, write_private};
 use crate::window::{self, State};
@@ -41,9 +42,10 @@ pub const MOVED: &str = "FGCD was moved. Quit it and open it again.";
 const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is FGCD in your Applications folder? You can also \
     download it from github.com/leow427/Free-Game-Claimer-Desktop/releases.";
 const UNREADABLE: &str = "FGCD can't read its file storage.json, so it claims nothing. Quit FGCD and open it again.";
-const LINK: &str = "Amazon doesn't know your Epic account yet, so Prime Gaming's Epic games can't be claimed. Click the gift box in \
-    the menu bar and choose \"Link your Epic account at Amazon\".";
-const BACKGROUND: &str = "FGCD keeps running in the menu bar. Click the gift box there to open it again.";
+/// Left by a second start for the running FGCD.
+const OPEN_REQUEST: &str = "open.request";
+/// Between two looks for it: soon enough for a double-click to feel answered.
+const REQUEST_TICK: Duration = Duration::from_millis(500);
 /// Tells the start after an update, which is quiet as at login and waits for the old version to end.
 pub const UPDATED_FLAG: &str = "--updated";
 
@@ -56,6 +58,21 @@ struct Settings {
     looked_for_update: Option<u64>,
 }
 
+/// The user opened FGCD again while it runs: the running one is to show its window. macOS tells that one itself
+/// (`RunEvent::Reopen`).
+pub fn ask_to_open(data_dir: &Path) {
+    if cfg!(not(target_os = "macos"))
+        && let Err(error) = write_private(&data_dir.join(OPEN_REQUEST), "")
+    {
+        eprintln!("fgcd: cannot ask the running FGCD to open its window: {error}");
+    }
+}
+
+/// Whether there was a request; it counts once.
+fn take_open_request(data_dir: &Path) -> bool {
+    std::fs::remove_file(data_dir.join(OPEN_REQUEST)).is_ok()
+}
+
 /// `is_quiet`: started at login or after an update, so no window opens.
 pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: bool) {
     log.trim();
@@ -65,6 +82,19 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
     let (clicks, clicked) = mpsc::channel();
     if !is_quiet {
         let _ = clicks.send("open".to_string());
+    }
+    // One from before this start is answered by it.
+    take_open_request(&data_dir);
+    if cfg!(not(target_os = "macos")) {
+        let (data_dir, clicks) = (data_dir.clone(), clicks.clone());
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(REQUEST_TICK);
+                if take_open_request(&data_dir) && clicks.send("open".into()).is_err() {
+                    return;
+                }
+            }
+        });
     }
     // Set by the tray's thread. The new version starts only at the very end, since this one cannot end while its menu is
     // open, and Quit there still means quit.
@@ -109,7 +139,6 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
         .expect("the app starts");
     app.run(move |_, event| match event {
         RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
-        // shortcut: only macOS says so when a running app is opened again; elsewhere the second one just exits.
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => {
             let _ = reopened.send("open".into());
@@ -251,7 +280,7 @@ impl Tray {
                     self.show_unasked(NOT_INSTALLED);
                 }
             } else if let Some(body) = failure_notice(child.what, code).filter(|_| is_clicked) {
-                notify::show(TITLE, body);
+                notify::show(TITLE, &body);
             }
             self.child = None;
             // Now they know what FGCD is.
@@ -308,7 +337,7 @@ impl Tray {
             let is_user_present = notify::is_user_present();
             self.tell(|told| flow::notice(&pending, told, is_user_present, now));
             let needs_link = link::page(&storage).is_some();
-            self.tell(|told| flow::is_link_notice_due(needs_link, told, is_user_present).then(|| LINK.into()));
+            self.tell(|told| flow::is_link_notice_due(needs_link, told, is_user_present).then(link_notice));
             let signed_out = menu::signed_out(&storage);
             self.tell(|told| flow::signed_out_notice(&signed_out, told, is_user_present));
         }
@@ -510,7 +539,7 @@ impl Tray {
             #[cfg(target_os = "macos")]
             notify::ask_permission();
             self.tell(|told| {
-                flow::is_background_notice_due(status.success(), told, notify::is_user_present()).then(|| BACKGROUND.into())
+                flow::is_background_notice_due(status.success(), told, notify::is_user_present()).then(background_notice)
             });
             return;
         }
@@ -586,15 +615,26 @@ fn is_app_gone(error: &std::io::Error) -> bool {
     cfg!(target_os = "macos") && error.kind() == std::io::ErrorKind::NotFound
 }
 
+fn link_notice() -> String {
+    format!(
+        "Amazon doesn't know your Epic account yet, so Prime Gaming's Epic games can't be claimed. Click {GIFT_BOX} and choose \
+        \"Link your Epic account at Amazon\"."
+    )
+}
+
+fn background_notice() -> String {
+    format!("FGCD keeps running. Click {GIFT_BOX} to open it again.")
+}
+
 /// What to tell the user about a process they started.
-fn failure_notice(what: &str, code: Option<i32>) -> Option<&'static str> {
+fn failure_notice(what: &str, code: Option<i32>) -> Option<String> {
     Some(match code {
         Some(0) => return None,
-        Some(EXIT_BUSY) => "A claim run or a store window is already open.",
+        Some(EXIT_BUSY) => "A claim run or a store window is already open.".into(),
         // It leaves its reason in storage when it can.
-        Some(1) if what == CLAIMING => "The claim run did not finish. See \"Last run\" in the menu of the gift box in the menu bar.",
-        _ if what == CLAIMING => "The claim run stopped unexpectedly.",
-        _ => "The store window closed because of an error.",
+        Some(1) if what == CLAIMING => format!("The claim run did not finish. Click {GIFT_BOX} and see \"Last run\"."),
+        _ if what == CLAIMING => "The claim run stopped unexpectedly.".into(),
+        _ => "The store window closed because of an error.".into(),
     })
 }
 
@@ -616,6 +656,19 @@ pub fn open_in_browser(page: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_start_opens_the_window_once() {
+        let data_dir = std::env::temp_dir().join(format!("fgcd-open-test-{}", std::process::id()));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        assert!(!take_open_request(&data_dir));
+        std::fs::write(data_dir.join(OPEN_REQUEST), "").unwrap();
+        assert!(take_open_request(&data_dir));
+        assert!(!take_open_request(&data_dir), "only once");
+        ask_to_open(&data_dir);
+        assert_eq!(take_open_request(&data_dir), cfg!(not(target_os = "macos")));
+        std::fs::remove_dir_all(&data_dir).unwrap();
+    }
 
     #[test]
     fn an_app_that_was_moved_is_not_found() {
