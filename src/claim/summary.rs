@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 use tauri::Url;
 
-use super::game::CLAIMED;
+use super::game::{CLAIMED, SIGNED_OUT};
 use crate::upstream::{Store, UPSTREAM};
 
 /// Not tried yet, to keep Epic's checkouts apart (`Pending::quiet_try`).
@@ -57,7 +57,7 @@ pub fn summary(results: &[GameResult], failure: Option<&str>, stores: &Stores) -
     done.into_iter().chain(unreached).chain(failure.map(String::from)).collect::<Vec<_>>().join("; ")
 }
 
-/// "claimed: A, B; signed out: C", in the order the results first came up.
+/// "claimed: A, B; saved for a later check: C", in the order the results first came up.
 fn summarize(results: &[GameResult], unclaimed: usize) -> String {
     let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
     for (title, result) in results {
@@ -73,7 +73,9 @@ fn summarize(results: &[GameResult], unclaimed: usize) -> String {
             _ => format!("found {unclaimed} free games, claimed none"),
         };
     }
-    groups.iter().map(|(result, titles)| format!("{result}: {}", titles.join(", "))).collect::<Vec<_>>().join("; ")
+    // "signed out: A" would read as if the game were.
+    let label = |result| if result == SIGNED_OUT { "not signed in, so not claimed" } else { result };
+    groups.iter().map(|(result, titles)| format!("{}: {}", label(*result), titles.join(", "))).collect::<Vec<_>>().join("; ")
 }
 
 /// The run as the tray shows it, or none to leave it the one `before`: a scheduled run mostly claims nothing,
@@ -106,7 +108,7 @@ mod tests {
     fn the_summary_groups_games_by_result() {
         assert_eq!(summarize(&[], 0), "nothing to claim");
         let results = [("A".into(), "claimed"), ("B".into(), "signed out"), ("C".into(), "claimed")];
-        assert_eq!(summarize(&results, 2), "claimed: A, C; signed out: B");
+        assert_eq!(summarize(&results, 2), "claimed: A, C; not signed in, so not claimed: B");
     }
 
     #[test]
