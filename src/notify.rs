@@ -33,6 +33,19 @@ fn clicked() {
     }
 }
 
+/// What FGCD says unasked. Ubuntu cuts both to one line, so the title says what it is about and `body` starts with what to do.
+#[derive(Debug, PartialEq)]
+pub struct Notice {
+    pub title: String,
+    pub body: String,
+}
+
+impl Notice {
+    pub fn new(title: impl Into<String>, body: impl Into<String>) -> Notice {
+        Notice { title: title.into(), body: body.into() }
+    }
+}
+
 /// Never fails a run: a notification that cannot be shown is printed instead.
 pub fn show(title: &str, body: &str) {
     try_show(title, body);
@@ -104,8 +117,12 @@ fn send(title: &str, body: &str) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn send(title: &str, body: &str) -> Result<(), String> {
+    const APP: &str = "Free Game Claimer Desktop";
+    let mut notification = notify_rust::Notification::new();
+    // An installed FGCD's entry among the applications has its name and icon.
+    notification.appname(APP).hint(notify_rust::Hint::DesktopEntry(APP.into()));
     // "default" is a click on the notification itself.
-    let shown = notify_rust::Notification::new().summary(title).body(body).action("default", "Open").show();
+    let shown = notification.summary(title).body(body).action("default", "Open").show();
     let handle = shown.map_err(|error| error.to_string())?;
     // Until the notification is gone.
     std::thread::spawn(move || {

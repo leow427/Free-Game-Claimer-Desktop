@@ -19,7 +19,7 @@ use tauri::{AppHandle, RunEvent};
 use crate::attempts::{Event, Log, now_ms};
 use crate::claim::link;
 use crate::flow::{self, Pending, Told};
-use crate::notify::{GIFT_BOX, MENU_CLICK};
+use crate::notify::{GIFT_BOX, MENU_CLICK, Notice};
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, Storage, is_damaged, set_aside, write_private};
 use crate::window::{State, Word};
@@ -38,6 +38,7 @@ const CLAIMING: &str = "Claiming";
 const SIGN_IN: &str = "Sign-in window open";
 const STORE: &str = "Store window open";
 const UPDATING: &str = "Updating FGCD";
+const OFFLINE: &str = "This computer is offline. Try again when it has internet.";
 pub const MOVED: &str = "FGCD was moved. Quit it and open it again.";
 const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is FGCD in your Applications folder? You can also \
     download it from github.com/leow427/Free-Game-Claimer-Desktop/releases.";
@@ -293,7 +294,7 @@ impl Tray {
                 self.save_settings();
                 self.is_updated = code == Some(update::EXIT_UPDATED);
                 if code == Some(update::EXIT_NOT_INSTALLED) {
-                    self.show_unasked(NOT_INSTALLED);
+                    self.show_unasked(&Notice::new(TITLE, NOT_INSTALLED));
                 }
             } else if let Some(body) = failure_notice(child.what, code).filter(|_| is_clicked) {
                 notify::show(TITLE, &body);
@@ -415,18 +416,18 @@ impl Tray {
     }
 
     /// For what the user did not just ask for. Gives whether it was shown; after one that was not, none is tried for a while.
-    fn show_unasked(&mut self, body: &str) -> bool {
+    fn show_unasked(&mut self, notice: &Notice) -> bool {
         if !self.are_notices_allowed || self.did_notice_fail {
             return false;
         }
-        let is_shown = notify::try_show(TITLE, body);
+        let is_shown = notify::try_show(&notice.title, &notice.body);
         self.did_notice_fail = !is_shown;
         is_shown
     }
 
-    fn tell(&mut self, notice: impl FnOnce(&mut Told) -> Option<String>) {
+    fn tell(&mut self, notice: impl FnOnce(&mut Told) -> Option<Notice>) {
         let mut told = self.settings.told.clone();
-        if flow::tell(&mut told, notice, |body| self.show_unasked(body)) {
+        if flow::tell(&mut told, notice, |notice| self.show_unasked(notice)) {
             self.settings.told = told;
             self.save_settings();
         }
@@ -434,7 +435,7 @@ impl Tray {
 
     fn draw(&mut self, view: View) {
         if self.shown.as_ref() != Some(&view) {
-            // Beside the mark. Only macOS shows a text in the menu bar.
+            // Beside the mark. Windows has no place for a text.
             let _ = self.tray.set_title(view.needs_user.then_some("!"));
             match menu::build_menu(&self.app, &view) {
                 Ok(menu) => {
@@ -594,6 +595,10 @@ impl Tray {
         if self.child.is_some() {
             return;
         }
+        // Each store would have to run out of time first.
+        if is_clicked && what == CLAIMING && !schedule::is_online() {
+            return self.answer(OFFLINE);
+        }
         let spawned = std::env::current_exe().and_then(|exe| {
             // A claim run gets to finish its checkout when FGCD quits.
             own_group(Command::new(exe).args(args)).spawn()
@@ -611,7 +616,7 @@ impl Tray {
                     if is_clicked {
                         self.is_moved_told |= notify::try_show(TITLE, MOVED);
                     } else if !self.is_moved_told {
-                        self.is_moved_told = self.show_unasked(MOVED);
+                        self.is_moved_told = self.show_unasked(&Notice::new(TITLE, MOVED));
                     }
                 } else if is_clicked {
                     notify::show(TITLE, &format!("FGCD could not start it: {error}."));
@@ -653,22 +658,24 @@ fn is_app_gone(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::NotFound
 }
 
-fn unreadable_notice(is_damaged: bool) -> String {
-    if is_damaged {
-        return format!("FGCD's settings file is damaged, so it claims nothing. {MENU_CLICK} {GIFT_BOX} and choose \"Start over with empty settings\".");
-    }
-    "FGCD can't read its file storage.json, so it claims nothing. If a newer FGCD was installed before, install that one again.".into()
+fn unreadable_notice(is_damaged: bool) -> Notice {
+    let body = if is_damaged {
+        format!("{MENU_CLICK} {GIFT_BOX} and choose \"Start over with empty settings\". Its settings file is damaged.")
+    } else {
+        "It can't read its file storage.json. If a newer FGCD was installed before, install that one again.".into()
+    };
+    Notice::new("FGCD claims nothing now", body)
 }
 
-fn link_notice() -> String {
-    format!(
-        "Amazon doesn't know your Epic account yet, so Prime Gaming's Epic games can't be claimed. {MENU_CLICK} {GIFT_BOX} and choose \
-        \"Link your Epic account at Amazon\"."
-    )
+fn link_notice() -> Notice {
+    const CHOICE: &str = "Link your Epic account at Amazon";
+    let body = format!("{MENU_CLICK} {GIFT_BOX} and choose \"{CHOICE}\". Until then Prime Gaming's Epic games can't be claimed.");
+    Notice::new(CHOICE, body)
 }
 
-fn background_notice() -> String {
-    format!("FGCD keeps running. Click {GIFT_BOX} to open it again.")
+fn background_notice() -> Notice {
+    // Some Linux desktops show no icon.
+    Notice::new("FGCD keeps running", format!("Click {GIFT_BOX}, or start FGCD again, to open it."))
 }
 
 /// What to tell the user about a process they started.
@@ -690,12 +697,26 @@ pub fn open_in_browser(page: &str) {
     #[cfg(target_os = "windows")]
     let command = Command::new("rundll32").args(["url.dll,FileProtocolHandler", page]).status();
     #[cfg(target_os = "linux")]
-    // Not waited for: where it starts the browser itself, it ends with the browser. That one must not write to the
-    // tray's pipe, which the main window has as its output.
-    let command = Command::new("xdg-open").arg(page).stdin(Stdio::null()).stdout(Stdio::null()).spawn();
+    let command = xdg_open(page, None);
     if let Err(error) = command {
         eprintln!("fgcd: cannot open the browser: {error}");
     }
+}
+
+/// `token`: lets the browser come to the front, for a click in a window of this process.
+#[cfg(target_os = "linux")]
+pub fn xdg_open(page: &str, token: Option<&str>) -> std::io::Result<()> {
+    let mut command = Command::new("xdg-open");
+    // The browser must not write to the tray's pipe, which the main window has as its output.
+    command.arg(page).stdin(Stdio::null()).stdout(Stdio::null());
+    if let Some(token) = token {
+        // On Wayland and on X11.
+        command.env("XDG_ACTIVATION_TOKEN", token).env("DESKTOP_STARTUP_ID", token);
+    }
+    let mut process = command.spawn()?;
+    // Where it starts the browser itself, it ends with the browser.
+    std::thread::spawn(move || process.wait());
+    Ok(())
 }
 
 #[cfg(test)]

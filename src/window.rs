@@ -354,6 +354,9 @@ impl MainWindow {
             "open" => match destination(text("url")?, &self.storage).ok_or("not a web address")? {
                 Destination::SignIn(store) => tell_tray(&format!("signin-{store}")),
                 Destination::Browser(url) => {
+                    #[cfg(target_os = "linux")]
+                    tray::xdg_open(&url, activation_token(&self.window).as_deref()).map_err(|error| error.to_string())?;
+                    #[cfg(not(target_os = "linux"))]
                     tray::open_in_browser(&url);
                     Ok(Value::Null)
                 }
@@ -385,6 +388,21 @@ impl MainWindow {
         }
         tell_tray(click)
     }
+}
+
+/// Has a program that a click in this window starts come to the front. Without it GNOME leaves an open browser where it is.
+#[cfg(target_os = "linux")]
+fn activation_token(window: &WebviewWindow) -> Option<String> {
+    use gtk::gdk::prelude::*;
+    use gtk::gio::{AppInfo, prelude::*};
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let ask = move || {
+        let context = gtk::gdk::Display::default().and_then(|display| display.app_launch_context());
+        let token = context.and_then(|context| context.startup_notify_id(AppInfo::default_for_uri_scheme("https").as_ref(), &[]));
+        let _ = sender.send(token.map(String::from));
+    };
+    window.run_on_main_thread(ask).ok()?;
+    receiver.recv_timeout(Duration::from_secs(1)).ok()?
 }
 
 fn busy_text(is_claiming: bool) -> &'static str {
