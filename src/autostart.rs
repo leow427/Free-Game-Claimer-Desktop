@@ -4,7 +4,7 @@
 use std::io;
 use std::path::Path;
 
-use crate::update::{installed_app, own_exe};
+use crate::update::{is_installed, own_exe};
 
 /// Tells a start at login, which stays quiet, from the user's own, which opens the main window.
 pub const LOGIN_FLAG: &str = "--login";
@@ -18,8 +18,8 @@ pub fn is_on(id: &str) -> bool {
 /// Whether this FGCD may turn itself on: the user's own, not a development build or a test copy, which nobody wants to meet
 /// again after a restart.
 pub fn is_by_default() -> bool {
-    let is_installed = if cfg!(target_os = "macos") { installed_app().is_some() } else { !cfg!(debug_assertions) };
-    is_installed && std::env::var_os("FGCD_DATA_DIR").is_none()
+    let is_users_own = if cfg!(target_os = "macos") { is_installed() } else { !cfg!(debug_assertions) };
+    is_users_own && std::env::var_os("FGCD_DATA_DIR").is_none()
 }
 
 pub fn set(on: bool, id: &str) -> io::Result<()> {
