@@ -14,8 +14,8 @@ annoying. The build was `main` at 87d274c. What was fixed is on the branch `fix/
   Do Not Disturb on, so notifications were seen in the notification centre only.
 - Every finding was checked in the code before it was fixed.
 - **The fixes and the installers were then tried once more** on the PC and in the virtual machine, which found the points 22 to 30. Their fixes
-  were tried a third time on Ubuntu, with a package built there. On Windows points 22 and 23, the longer half of 2 and the notifications' new
-  order were not tried again yet.
+  were tried a third time, with programs built on Ubuntu for both systems. That round found the points 31 and 32, whose fixes have tests but
+  were not tried by hand.
 
 ## Fixed
 
@@ -77,6 +77,8 @@ Worst first. M is macOS, W Windows, L Linux: where it was found.
 29. **Times did not follow GNOME's 24-hour clock** (L).
 30. **A first start without a network did not say so** (L). The menu now says "The next check waits for the internet". The window says it only
     after a first check.
+31. **Switching "Claim automatically" off and on during a check started a second one** (W) right after it.
+32. **"Could not reach" named stores that the user had switched off** (W).
 
 ## Not fixed
 
@@ -87,6 +89,7 @@ Worst first. M is macOS, W Windows, L Linux: where it was found.
 - **A screen with less than about 720 pixels of free height cuts off the window's bottom on Ubuntu,** where a program cannot place its window.
 - **On Windows a click on a notification in the notification centre does nothing.** Windows tells a running program only of a click on the pop-up,
   which nobody saw, since the PC had Do Not Disturb on. For the centre FGCD would have to register itself with Windows as the one to start (`ToastActivatorCLSID`).
+- **After "Claim now" from the icon's menu on Windows, the window and a notification may both say how it ended,** since the menu keeps the focus.
 - **Start at login is off, and only in the menu.** Whether it should be on is an open question for the owner in [todo.md](todo.md). Until then the
   welcome steps ask for it.
 - **The extension's part:** a waiting captcha does not name its game in the window (the menu and the notification do), only a store with

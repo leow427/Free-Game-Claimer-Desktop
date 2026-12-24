@@ -6,6 +6,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::Url;
 
+use crate::storage::Storage;
+
 #[derive(Debug, Deserialize)]
 pub struct Upstream {
     pub version: String,
@@ -46,6 +48,14 @@ pub const DRY_RUN_STOP: &str = "captured, not ordered";
 pub static UPSTREAM: LazyLock<Upstream> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../dist/upstream.json")).expect("npm run bundle wrote valid values")
 });
+
+impl Store {
+    /// utils/platformToggles.ts, resolvePlatformToggles: unset, Epic and Steam are on and the others off.
+    pub fn is_switched_on(&self, storage: &Storage) -> bool {
+        let toggle = storage.get(&format!("local:{}", self.toggles[0]));
+        if ["epic", "steam"].contains(&self.id.as_str()) { *toggle != false } else { *toggle == true }
+    }
+}
 
 impl Script {
     pub fn runs_on(&self, host: &str) -> bool {
