@@ -80,7 +80,10 @@ async function pageIn({ dir, pid }, id) {
     if (!window) throw new Error("the window is gone");
     const port = debugPort(dir);
     if (!port) return null;
-    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    // Nobody there: the file is still the one of a window closed just before.
+    const answer = await fetch(`http://127.0.0.1:${port}/json/list`).catch(() => null);
+    if (!answer) return null;
+    const targets = await answer.json();
     const pages = targets.filter(({ type }) => type === "page");
     const named = pages.filter(({ url }) => URL.canParse(url) && window.title.includes(new URL(url).host || "\n"));
     const placed = await Promise.all((named.length > 0 ? named : pages).map(async ({ webSocketDebuggerUrl: address }) => {

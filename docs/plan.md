@@ -477,8 +477,8 @@ The owner asked for a window that looks like the extension, as light and fast as
   sign-in window closes, unless its page said "signed in".
 - **A card's Claim is answered with an error once no claim run is going,** so that upstream's button is free again.
 - **Links:** Log in opens FGCD's sign-in window, also when clicked during a run: the tray opens each one asked for when
-  the run has ended. Donate, Contact, problem reports and the GitHub link go to FGCD's
-  developer and repository, not upstream's (the owner's decision). Other https links open in the default browser.
+  the run has ended. Donate, Contact and the GitHub link go to FGCD's developer and repository, not upstream's (the
+  owner's decision). Upstream's buttons for a problem open FGCD's own form, see "Bug reports". Other https links open in the default browser.
 - **Left out:** upstream's sign-in recheck when the popup opens (`recheckLogins`), which would need a webview for
   each store; and upstream's translations, since the rest of FGCD is English only.
 
@@ -494,6 +494,25 @@ run started by the real tray with the window open.
 - A signed-in claim started from the window, the tray's "Open FGCD" clicked by hand, and links opening in the browser.
 - The window in a bundled app (Dock icon, reopening from the Dock), and on Windows and Linux.
 - Donate leads to GitHub Sponsors, which is not set up for the account yet. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
+
+## Bug reports (Dec 24 2026)
+
+The owner's decision: friends who test FGCD report from the app, anonymously and without a GitHub account. Before, a report was
+a public issue on GitHub.
+
+- **One form** in the main window (`page/window-report.tsx`), opened from the header, the footer, a store's warning and the tray's
+  "Report a bug…". It stands in for upstream's `utils/problemReport.ts`; the bundle fails if one of upstream's ways to it is lost.
+- **Rust makes the text** (`src/report.rs`), the form shows that text and sends it. Diagnostics are upstream's and on by default.
+  FGCD's log, its newest 32 KB, is off by default.
+- **The page sends it to Formspree,** the one outside address its policy lets it connect to. Formspree's free plan takes a small
+  number of reports a month. Past that, sending fails, and the form offers an issue on GitHub, without the email address and the log.
+- **While `storage.json` cannot be read** there is no main window, so the tray's menu has no "Report a bug…" either.
+- **Below 390 px** the header hides the claimed count while a run shows its status: with the new button both no longer fit on a line.
+
+Tried in headless WebKit and Chromium with made-up answers, from 343 to 700 px. The fake store plays the whole way on all three
+systems, from the tray's menu to a made-up inbox. Formspree itself took one report of the largest size (37,000 characters) on
+Dec 24 2026, sent with the app's address and headers but not by the app.
+Windows opens an issue's address of 8000 characters whole (Edge, on GitHub's machine).
 
 ## The first signed-in Steam claim (Dec 22 2026)
 

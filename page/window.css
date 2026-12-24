@@ -46,6 +46,156 @@
   background: var(--bg);
 }
 
+/* Beside the title and Donate, a window of 360 px has room for the icon alone, and on Windows its scrollbar takes some. */
+.app-title h1 {
+  white-space: nowrap;
+}
+
+.report-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--brand-line);
+  border-radius: var(--radius-sm);
+  background: none;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.report-button svg {
+  flex: none;
+  color: var(--brand);
+}
+
+.report-button:hover {
+  background: var(--surface-hover);
+}
+
+@media (max-width: 559px) {
+  .app-header {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+
+  .app-logo {
+    width: 28px;
+    height: 28px;
+  }
+
+  .app-title h1 {
+    font-size: 13px;
+  }
+
+  .sponsor-button {
+    padding-inline: 6px;
+  }
+
+  .report-button {
+    padding: 6px;
+  }
+
+  .report-button span {
+    display: none;
+  }
+}
+
+/* Both on two lines would fill the header to its edges. The Claimed tab still leads to the games. */
+@media (max-width: 389px) {
+  .header-claimed:has(+ .app-claiming) {
+    display: none;
+  }
+}
+
+.app-footer {
+  align-items: center;
+}
+
+.app-footer .link-button,
+.app-footer .link-button:hover {
+  padding: 4px 10px;
+  border: 1px solid var(--brand-line);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.app-footer .link-button:hover {
+  background: var(--surface-hover);
+}
+
+.report-dialog {
+  max-width: 480px;
+}
+
+.report-dialog fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.report-dialog fieldset > label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.report-dialog textarea {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.report-dialog input[type="email"] {
+  font-weight: 400;
+}
+
+.report-dialog details {
+  margin-top: 12px;
+}
+
+.report-dialog summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.report-dialog pre {
+  max-height: 240px;
+  margin: 6px 0 0;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.report-status {
+  margin: 12px 0 8px;
+  font-weight: 600;
+}
+
+/* There while empty too: a screen reader tells only what changes in it. */
+.report-status:empty {
+  margin-bottom: 0;
+}
+
 /* The welcome text is a list of steps. */
 .welcome-card p {
   white-space: pre-line;

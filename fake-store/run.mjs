@@ -13,6 +13,7 @@ import { App, stopAll } from "./app.mjs";
 import { makeCertificate } from "./certificate.mjs";
 import { epic } from "./epic.mjs";
 import { gog } from "./gog.mjs";
+import { inbox } from "./inbox.mjs";
 import { indieGala } from "./indiegala.mjs";
 import { prime } from "./prime.mjs";
 import { startServer } from "./server.mjs";
@@ -71,10 +72,10 @@ function checkAlways(store, server, app) {
 /** What the fake stores have and what became of it. Each store's file says what it reads of this. */
 const newStore = () => ({
     games: [], freebies: [], steamGames: [], giveaway: null, offers: [],
-    signedIn: new Set(STORE_IDS), captchaAt: new Set(), library: new Set(), orders: [], clicks: [],
+    signedIn: new Set(STORE_IDS), captchaAt: new Set(), library: new Set(), orders: [], clicks: [], reports: [],
 });
 
-const sitesOf = (store) => ({ ...epic(store), ...steam(store), ...gog(store), ...indieGala(store), ...prime(store), ...captchaSites });
+const sitesOf = (store) => ({ ...epic(store), ...steam(store), ...gog(store), ...indieGala(store), ...prime(store), ...inbox(store), ...captchaSites });
 
 /** On a machine of its own the real stores are blocked (fake-store.yml), so that a way in that fails leads nowhere. */
 async function refuseRealStores() {

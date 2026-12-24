@@ -191,6 +191,19 @@ fn trim_file(path: &Path) -> std::io::Result<()> {
     file.set_len(newest.len() as u64)
 }
 
+/// The newest whole lines of the log at `path`, `max` bytes at most.
+pub fn newest_lines(path: &Path, max: u64) -> std::io::Result<String> {
+    let mut file = File::open(path)?;
+    // Only against `trim_file`, as in `append`.
+    let _ = file.lock_shared();
+    let length = file.metadata()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(max)))?;
+    let mut newest = Vec::new();
+    file.read_to_end(&mut newest)?;
+    let newest = if length > max { whole_lines(&newest) } else { &newest };
+    Ok(String::from_utf8_lossy(newest).trim_end().into())
+}
+
 /// Without the first line, which the cut may have torn.
 fn whole_lines(tail: &[u8]) -> &[u8] {
     let end = tail.iter().position(|byte| *byte == b'\n').map_or(tail.len(), |at| at + 1);
@@ -273,6 +286,25 @@ mod tests {
         assert_eq!(whole_lines(b"rn\"}\n{\"a\":1}\n{\"b\":2}\n"), b"{\"a\":1}\n{\"b\":2}\n");
         assert_eq!(whole_lines(b"\n{\"a\":1}\n"), b"{\"a\":1}\n");
         assert_eq!(whole_lines(b"torn"), b"");
+    }
+
+    #[test]
+    fn the_newest_lines_of_the_log_are_whole() {
+        let directory = std::env::temp_dir().join(format!("fgcd-newest-test-{}", std::process::id()));
+        let path = directory.join("attempts.jsonl");
+        assert!(newest_lines(&path, 100).is_err(), "no log yet");
+        fs::create_dir_all(&directory).unwrap();
+        let lines: Vec<String> = (0..50).map(|n| format!("{{\"title\":\"é\",\"n\":{n}}}")).collect();
+        fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+        assert_eq!(newest_lines(&path, 1_000_000).unwrap(), lines.join("\n"), "all of a short one");
+        for max in 0..200 {
+            let newest = newest_lines(&path, max).unwrap();
+            assert!(newest.len() as u64 <= max);
+            let kept = newest.lines().count();
+            assert_eq!(newest, lines[lines.len() - kept..].join("\n"));
+        }
+        assert!(newest_lines(&path, 200).unwrap().lines().count() > 5);
+        fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]
