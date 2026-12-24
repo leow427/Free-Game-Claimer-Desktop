@@ -8,3 +8,8 @@
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${BUNDLEID}"
   ${EndIf}
 !macroend
+
+; What an update left of the version before (src/update/windows.rs), if FGCD was not started since.
+!macro NSIS_HOOK_PREUNINSTALL
+  Delete "$INSTDIR\fgcd-old.exe"
+!macroend

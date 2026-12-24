@@ -40,8 +40,12 @@ const STORE: &str = "Store window open";
 const UPDATING: &str = "Updating FGCD";
 const OFFLINE: &str = "This computer is offline. Try again when it has internet.";
 pub const MOVED: &str = "FGCD was moved. Quit it and open it again.";
+#[cfg(target_os = "macos")]
 const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is FGCD in your Applications folder? You can also \
     download it from github.com/leow427/Free-Game-Claimer-Desktop/releases.";
+#[cfg(not(target_os = "macos"))]
+const NOT_INSTALLED: &str = "A new version is out but could not be installed. You can download it from \
+    github.com/leow427/Free-Game-Claimer-Desktop/releases.";
 /// Left by a second start for the running FGCD.
 const OPEN_REQUEST: &str = "open.request";
 /// Left for the open sign-in window, to come to the front.
@@ -90,6 +94,8 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
     log.trim();
     log.record(&Event::AppStarted { version: env!("CARGO_PKG_VERSION").into() });
     sessions::check(&context.config().identifier, data_dir);
+    #[cfg(not(target_os = "macos"))]
+    update::clean_up(data_dir);
     let data_dir = data_dir.to_path_buf();
     let (clicks, clicked) = mpsc::channel();
     if is_window_wanted(is_quiet, &data_dir) {
@@ -433,7 +439,7 @@ impl Tray {
             self.is_updated = false;
             self.is_restarting.store(true, Ordering::Relaxed);
             self.app.exit(0);
-        } else if update::installed_app().is_some()
+        } else if update::is_installed()
             && update::is_check_due(self.settings.looked_for_update, now)
             && schedule::may_start(false, self.woke_at.map(|at| at.elapsed()), schedule::is_online(), Duration::ZERO)
         {
