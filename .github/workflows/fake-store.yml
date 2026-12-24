@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
+        os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -40,6 +40,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - name: Install WebKitGTK, the tray library and a desktop to run on
+        if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev
+          xvfb openbox imagemagick
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -50,7 +55,7 @@ jobs:
           restore-keys: fake-store-${{ runner.os }}-
       - run: npm ci
       # Not put into the command: what someone types there would run as a part of it.
-      - run: node fake-store/run.mjs "$ROUNDS" ${CASE:+"$CASE"}
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1920x1080x24" fake-store/desktop.sh' || '' }} node fake-store/run.mjs "$ROUNDS" ${CASE:+"$CASE"}
         shell: bash
         env:
           ROUNDS: ${{ inputs.rounds || '1' }}

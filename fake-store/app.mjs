@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { startUser } from "./user.mjs";
-import { wayIn } from "./way-in.mjs";
+import { wayIn } from "./way-in/index.mjs";
 
 const LIMIT_MS = 15 * 60_000;
 const EXE = process.platform === "win32" ? ".exe" : "";
@@ -101,7 +101,7 @@ export class App {
     }
 
     environment() {
-        const ways = wayIn.environment({ work: this.work, dir: this.dir, port: this.server.port, userPort: this.user.port });
+        const ways = wayIn.environment({ work: this.work, dir: this.dir, name: this.name, port: this.server.port, userPort: this.user.port });
         return { ...process.env, FGCD_DATA_DIR: this.dir, ...ways };
     }
 

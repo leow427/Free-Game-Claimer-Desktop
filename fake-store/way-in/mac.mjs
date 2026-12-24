@@ -1,5 +1,4 @@
-// How a test copy of FGCD reaches the fake store and trusts it, and how the test user (user.mjs) gets into it. All of it
-// comes from outside and holds for the test's own processes only. Nothing on the computer is changed.
+// The way in on macOS: a library loaded into the test copy. macOS lets no such library into a signed release.
 
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
@@ -9,7 +8,7 @@ import { join } from "node:path";
 const here = import.meta.dirname;
 const run = (program, ...args) => execFileSync(program, args, { stdio: "inherit" });
 
-const mac = {
+export const mac = {
     /** Made once, before the first case. */
     prepare(work) {
         const frameworks = ["AppKit", "Network", "Security", "WebKit"].flatMap((name) => ["-framework", name]);
@@ -32,23 +31,3 @@ const mac = {
         for (const path of [...folders, `${folders[2]}.binarycookies`]) rmSync(path, { recursive: true, force: true, maxRetries: 3 });
     },
 };
-
-const windows = {
-    prepare() {},
-    environment: ({ port, dir }) => ({
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--proxy-server=http://127.0.0.1:${port} --ignore-certificate-errors`,
-        // FGCD's test copies share one, and WebView2 opens none twice with different arguments.
-        WEBVIEW2_USER_DATA_FOLDER: join(dir, "webview"),
-    }),
-    isLoaded: () => true,
-    picture(path) {
-        run("powershell", "-NoProfile", "-Command", `Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$area = [System.Windows.Forms.SystemInformation]::VirtualScreen
-$image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
-[System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-$image.Save('${path}')`);
-    },
-    forget() {},
-};
-
-export const wayIn = { darwin: mac, win32: windows }[process.platform];

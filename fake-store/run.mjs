@@ -17,7 +17,7 @@ import { prime } from "./prime.mjs";
 import { startServer } from "./server.mjs";
 import { ACCOUNT, captchaSites } from "./sign-in.mjs";
 import { steam } from "./steam.mjs";
-import { wayIn } from "./way-in.mjs";
+import { wayIn } from "./way-in/index.mjs";
 
 const AT_ONCE = Math.min(8, availableParallelism());
 const STORE_IDS = ["epic", "steam", "gog", "indiegala", "prime"];

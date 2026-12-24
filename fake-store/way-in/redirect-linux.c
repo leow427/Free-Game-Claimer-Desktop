@@ -1,0 +1,55 @@
+// The way in on Linux, loaded into a test copy with LD_PRELOAD: its webviews reach the fake store on this computer instead
+// of the internet and trust its certificate. The pages keep the stores' real addresses.
+
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <webkit2/webkit2.h>
+
+#define REAL(name) ((__typeof__(&name))dlsym(RTLD_NEXT, #name))
+
+static void send_to_fake_store(WebKitWebContext *context) {
+    WebKitWebsiteDataManager *manager = webkit_web_context_get_website_data_manager(context);
+    if (g_object_get_data(G_OBJECT(manager), "fake-store")) return;
+    g_object_set_data(G_OBJECT(manager), "fake-store", manager);
+    char *address = g_strdup_printf("http://127.0.0.1:%s", getenv("FAKE_STORE_PORT"));
+    WebKitNetworkProxySettings *proxy = webkit_network_proxy_settings_new(address, NULL);
+    webkit_website_data_manager_set_network_proxy_settings(manager, WEBKIT_NETWORK_PROXY_MODE_CUSTOM, proxy);
+    webkit_website_data_manager_set_tls_errors_policy(manager, WEBKIT_TLS_ERRORS_POLICY_IGNORE);
+    webkit_network_proxy_settings_free(proxy);
+    g_free(address);
+}
+
+// Each webview's context passes one of these before its first page.
+
+void webkit_web_context_register_uri_scheme(WebKitWebContext *context, const char *scheme, WebKitURISchemeRequestCallback callback,
+                                            gpointer data, GDestroyNotify destroy) {
+    send_to_fake_store(context);
+    REAL(webkit_web_context_register_uri_scheme)(context, scheme, callback, data, destroy);
+}
+
+void webkit_web_view_load_uri(WebKitWebView *view, const char *address) {
+    send_to_fake_store(webkit_web_view_get_context(view));
+    REAL(webkit_web_view_load_uri)(view, address);
+}
+
+void webkit_web_view_load_request(WebKitWebView *view, WebKitURIRequest *request) {
+    send_to_fake_store(webkit_web_view_get_context(view));
+    REAL(webkit_web_view_load_request)(view, request);
+}
+
+__attribute__((constructor(101))) static void check(void) {
+    // WebKit's helper processes and programs the app starts get the library too.
+    if (!strstr(program_invocation_short_name, "fgcd")) return;
+    // The owner's sessions belong to the program named fgcd.
+    if (getenv("FAKE_STORE_PORT") && getenv("FGCD_DATA_DIR") && strcmp(program_invocation_short_name, "fgcd")) {
+        fputs("redirect: loaded\n", stderr);
+        return;
+    }
+    fputs("redirect: needs FAKE_STORE_PORT, FGCD_DATA_DIR and a program not named fgcd\n", stderr);
+    _exit(1);
+}
