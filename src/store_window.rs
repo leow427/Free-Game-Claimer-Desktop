@@ -139,7 +139,20 @@ pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> 
         })
         .build();
     match popup {
-        Ok(window) => NewWindowResponse::Create { window },
+        Ok(window) => {
+            // A page that closes itself takes only the webview with it there.
+            #[cfg(target_os = "linux")]
+            {
+                use gtk::prelude::WidgetExt;
+                let popup = window.clone();
+                let _ = window.with_webview(move |webview| {
+                    webview.inner().connect_destroy(move |_| {
+                        let _ = popup.destroy();
+                    });
+                });
+            }
+            NewWindowResponse::Create { window }
+        }
         Err(error) => {
             eprintln!("fgcd: the popup did not open: {error}");
             NewWindowResponse::Deny
