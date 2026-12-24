@@ -29,9 +29,6 @@ it only when a captcha or a store needs them; and when updates reach them. What 
   ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
   once. Questions 1 and 2 below are what is not known yet.
-- [ ] **Say "not signed in" for GOG and Prime Gaming too.** Signed out there, a run ends with "found 1 free game, claimed none", while
-  Epic and Steam get "not signed in, so not claimed: …". The fake store's cases "GOG signed out" and "Prime signed out"
-  hold the sentence as it is now.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.
 - [ ] **A captcha in a hidden window:** see whether it goes away there too. If not, the captcha plan in plan.md has to change.
 - [ ] **See the pacing rules work live:** Epic checkouts 3 hours apart, a 24-hour giveaway tried again the same day, Epic's

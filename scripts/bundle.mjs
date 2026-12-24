@@ -46,14 +46,32 @@ const standIns = (modules) => ({
     },
 });
 
-// The one text of upstream's popup that is not in its catalog.
-const windowTitle = {
-    name: "fgcd-window-title",
+const reportForm = path.join(root, "page", "window-report.tsx");
+
+// Upstream's header gets the one text of its popup that is not in its catalog, and a button for a bug report beside Donate.
+const windowHeader = {
+    name: "fgcd-window-header",
     setup(build) {
-        build.onLoad({ filter: /[\\/]PopupHeader\.tsx$/ }, async ({ path: file }) => ({
-            contents: replaceOnce(await readFile(file, "utf8"), "<h1>Free Game Claimer</h1>", "<h1>Free Game Claimer Desktop</h1>", file),
-            loader: "tsx",
-        }));
+        build.onLoad({ filter: /[\\/]PopupHeader\.tsx$/ }, async ({ path: file }) => {
+            const titled = replaceOnce(await readFile(file, "utf8"), "<h1>Free Game Claimer</h1>", "<h1>Free Game Claimer Desktop</h1>", file);
+            const contents = replaceOnce(titled, "{showSponsor && (", "<ReportButton/>{showSponsor && (", file);
+            return { contents: `import { ReportButton } from ${JSON.stringify(reportForm)};\n${contents}`, loader: "tsx" };
+        });
+    },
+};
+
+// Upstream's ways to report a problem open FGCD's form, which takes the diagnostics from the file it stands in for.
+const problemReport = {
+    name: "fgcd-problem-report",
+    setup(build) {
+        build.onResolve({ filter: /[\\/]problemReport(\.ts)?$/ }, ({ importer }) => (importer === reportForm ? undefined : { path: reportForm }));
+        build.onEnd(({ metafile }) => {
+            const opensForm = ({ imports }) => imports.some(({ path: file }) => path.resolve(file) === reportForm);
+            for (const name of ["Footer.tsx", "HealthStatus.tsx"]) {
+                const isIn = Object.entries(metafile.inputs).some(([file, input]) => path.basename(file) === name && opensForm(input));
+                if (!isIn) throw new Error(`upstream's ${name} no longer reports a problem through problemReport.ts, so its way to the bug report form is lost`);
+            }
+        });
     },
 };
 
@@ -233,7 +251,7 @@ await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);
 await bundle("window.ts", "window.js", WINDOW_STAND_INS, "production", {
-    plugins: [...popup.plugins, windowTitle, startAtLogin],
+    plugins: [...popup.plugins, windowHeader, startAtLogin, problemReport],
     alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
     jsx: "automatic",
     jsxImportSource: "preact",

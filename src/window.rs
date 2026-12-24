@@ -5,6 +5,7 @@
 //! standard input is a `Word`, and the end of standard input closes the window.
 
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
@@ -15,20 +16,22 @@ use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
 use tauri::{Manager, RunEvent, Theme, UriSchemeResponder, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::attempts::now_ms;
+use crate::attempts::{self, now_ms};
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
 use crate::storage::{BADGE_KEY, INSTALLED_KEY, LAST_RUN_KEY, Storage, write_private};
 use crate::store_window::{self, SCHEME};
 use crate::upstream::{UPSTREAM, https_host, store_host};
-use crate::{autostart, notify, tray};
+use crate::{autostart, notify, report, tray};
 
 /// From the tray.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub enum Word {
     /// Come to the front.
     Show,
+    /// The same, with the form for a bug report open.
+    Report,
     State(State),
     /// What became of a click in the window, for the user.
     Say(String),
@@ -50,8 +53,9 @@ const WINDOW: &str = "main";
 const TITLE: &str = "Free Game Claimer Desktop";
 const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Free Game Claimer Desktop</title>\
     <link rel=\"stylesheet\" href=\"/window.css\"><div id=\"root\"></div><script src=\"/window.js\"></script></html>";
-/// Its own files, the games' images from the stores and nothing else; `blob:` is the Claimed tab's CSV.
-const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src 'self' blob:";
+/// Its own files, the games' images from the stores and the inbox for bug reports (page/window-report.tsx), nothing else;
+/// `blob:` is the Claimed tab's CSV.
+const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src 'self' blob: https://formspree.io/f/mjyyanzn";
 /// The page's cache of game images, apart from the stores' sessions, which only one process may have open.
 const PROFILE: [u8; 16] = *b"fgcd main window";
 const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
@@ -62,7 +66,7 @@ pub const IS_CLAIMING_KEY: &str = "local:isClaiming";
 /// For the switch of page/window-start-at-login.tsx. Not in storage either: the system has it.
 const STARTS_AT_LOGIN_KEY: &str = "fgcd:startsAtLogin";
 
-const REPOSITORY: &str = "https://github.com/leow427/Free-Game-Claimer-Desktop";
+pub const REPOSITORY: &str = "https://github.com/leow427/Free-Game-Claimer-Desktop";
 // shortcut: shows the profile until GitHub Sponsors is on for the account, change it if donations go elsewhere.
 const DONATE_URL: &str = "https://github.com/sponsors/leow427";
 
@@ -71,9 +75,11 @@ enum WindowEvent {
     Loaded,
     Tray(State),
     Say(String),
+    Report,
 }
 
-pub fn run(context: tauri::Context, storage: Storage) -> ! {
+/// `log_path`: the attempt log, for a bug report.
+pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
     let (events, received) = mpsc::channel();
     let (calls, loads) = (events.clone(), events.clone());
     let builder = tauri::Builder::default().register_asynchronous_uri_scheme_protocol(SCHEME, move |_, request, responder| {
@@ -137,7 +143,18 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             let window = builder.build()?;
             listen_to_tray(window.clone(), events);
             let first_keys = page_values(&storage).into_iter().map(|(key, _)| key).collect();
-            let main = MainWindow { window, storage, first_keys, state, next_check: String::new(), is_loaded: false, unsaid: None, claims: Vec::new() };
+            let main = MainWindow {
+                window,
+                storage,
+                log_path,
+                first_keys,
+                state,
+                next_check: String::new(),
+                is_loaded: false,
+                unsaid: None,
+                is_report_asked: false,
+                claims: Vec::new(),
+            };
             std::thread::spawn(move || main.run(&received));
             Ok(())
         })
@@ -158,13 +175,16 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             let event = match serde_json::from_str(&line) {
-                Ok(Word::Show) => {
+                Ok(word @ (Word::Show | Word::Report)) => {
                     store_window::show(&window);
                     // Nothing answers for a window that was just closed. Whether it is visible does not matter.
                     if window.is_visible().is_ok() {
                         let _ = tell_tray("shown");
                     }
-                    continue;
+                    if word == Word::Show {
+                        continue;
+                    }
+                    WindowEvent::Report
                 }
                 Ok(Word::Finished) => {
                     if !window.is_focused().unwrap_or(false) {
@@ -226,6 +246,7 @@ fn next_check(storage: &Storage, is_claiming: bool, is_online: bool, now: u64) -
 struct MainWindow {
     window: WebviewWindow,
     storage: Storage,
+    log_path: PathBuf,
     /// Of the values the page starts with, also when it is loaded again.
     first_keys: Vec<String>,
     state: State,
@@ -234,6 +255,8 @@ struct MainWindow {
     is_loaded: bool,
     /// An answer from before the page could show it.
     unsaid: Option<String>,
+    /// The form was asked for before the page could show it.
+    is_report_asked: bool,
     /// Clicks on a card's Claim, answered when no claim run is going (any more).
     claims: Vec<UriSchemeResponder>,
 }
@@ -258,6 +281,9 @@ impl MainWindow {
                     if let Some(text) = self.unsaid.take() {
                         self.say(&text);
                     }
+                    if std::mem::take(&mut self.is_report_asked) {
+                        self.open_report();
+                    }
                 }
                 Ok(WindowEvent::Tray(state)) => {
                     self.state = state;
@@ -268,6 +294,7 @@ impl MainWindow {
                     }
                 }
                 Ok(WindowEvent::Say(text)) => self.say(&text),
+                Ok(WindowEvent::Report) => self.open_report(),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -288,6 +315,14 @@ impl MainWindow {
             let _ = self.window.eval(format!("__fgcd.notice({})", json!(text)));
         } else {
             self.unsaid = Some(text.into());
+        }
+    }
+
+    fn open_report(&mut self) {
+        if self.is_loaded {
+            let _ = self.window.eval("__fgcd.report()");
+        } else {
+            self.is_report_asked = true;
         }
     }
 
@@ -332,8 +367,8 @@ impl MainWindow {
         }
     }
 
-    /// The calls of page/window-browser.ts, page/window-storage.ts and page/window.ts, and those upstream's alarm
-    /// rules make through the background's stand-ins.
+    /// The calls of page/window-browser.ts, page/window-storage.ts, page/window-report.tsx and page/window.ts, and those
+    /// upstream's alarm rules make through the background's stand-ins.
     fn answer(&mut self, call: &Value) -> Result<Value, String> {
         let text = |name: &str| call[name].as_str().ok_or(format!("no {name}"));
         match text("op")? {
@@ -389,6 +424,11 @@ impl MainWindow {
                     Ok(Value::Null)
                 }
             },
+            "report" => {
+                let draft: report::Draft = serde_json::from_value(call["draft"].clone()).map_err(|error| error.to_string())?;
+                let log = draft.includes_log.then(|| attempts::newest_lines(&self.log_path, report::MAX_LOG_BYTES).unwrap_or_default());
+                Ok(json!(report::make(&draft, log.as_deref())))
+            }
             "saveCsv" => {
                 let saved = save_csv(text("text")?);
                 self.say(&match &saved {
@@ -486,23 +526,12 @@ fn destination(address: &str, storage: &Storage) -> Option<Destination> {
     let browser = |address: &str| Some(Destination::Browser(address.into()));
     match (host, url.path()) {
         ("svitspindler.com", "/donate") => browser(DONATE_URL),
-        ("svitspindler.com", "/contact") => browser(&format!("{REPOSITORY}/issues/new")),
+        ("svitspindler.com", "/contact") | ("github.com", "/spin311/epic-free-games-claim/issues/new") => browser(&format!("{REPOSITORY}/issues/new")),
         // The welcome card's "How it works".
         ("svitspindler.com", "/free-game-claimer") if url.fragment() == Some("setup") => browser(&format!("{REPOSITORY}#use")),
         ("github.com", "/spin311/epic-free-games-claim") => browser(REPOSITORY),
-        ("github.com", "/spin311/epic-free-games-claim/issues/new") => browser(report_url(&url).as_str()),
         _ => browser(url.as_str()),
     }
-}
-
-/// Upstream's problem report without its form, which FGCD's repository does not have.
-fn report_url(upstreams: &Url) -> Url {
-    let field = |name: &str| upstreams.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
-    let mut url = Url::parse(&format!("{REPOSITORY}/issues/new")).expect("FGCD's address is valid");
-    let diagnostics = field("diagnostics").unwrap_or_default();
-    let body = format!("What happened:\n\n\n```\nFGCD: {}\n{diagnostics}\n```", env!("CARGO_PKG_VERSION"));
-    url.query_pairs_mut().append_pair("title", &field("title").unwrap_or_default()).append_pair("body", &body);
-    url
 }
 
 /// Gives the file's name.
@@ -546,14 +575,18 @@ mod tests {
         assert_eq!(opened("https://svitspindler.com/donate?src=epic-free-games-claim-popup"), DONATE_URL);
         assert_eq!(opened("https://github.com/spin311/epic-free-games-claim"), REPOSITORY);
         assert!(opened("https://svitspindler.com/contact").starts_with(REPOSITORY));
-        let report = opened(
-            "https://github.com/spin311/epic-free-games-claim/issues/new?template=problem-report.yml&title=%5BSteam%5D+A&diagnostics=Epic%3A+on",
-        );
-        let report = Url::parse(&report).unwrap();
-        assert!(report.as_str().starts_with(REPOSITORY));
-        let fields: std::collections::HashMap<_, _> = report.query_pairs().into_owned().collect();
-        assert_eq!(fields["title"], "[Steam] A");
-        assert!(fields["body"].contains("Epic: on") && fields["body"].contains("FGCD: "));
+        assert!(opened("https://github.com/spin311/epic-free-games-claim/issues/new").starts_with(REPOSITORY));
+        // The form's way out when a report cannot be sent (src/report.rs).
+        let issue = format!("{REPOSITORY}/issues/new?title=&body=What+happened%0AA%26B");
+        assert_eq!(opened(&issue), issue);
+    }
+
+    #[test]
+    fn the_page_connects_to_the_inbox_for_bug_reports_and_nowhere_else_outside() {
+        let connections = POLICY.split("; ").find_map(|rule| rule.strip_prefix("connect-src ")).unwrap();
+        let outside: Vec<&str> = connections.split(' ').filter(|source| !["'self'", "blob:"].contains(source)).collect();
+        assert_eq!(outside, ["https://formspree.io/f/mjyyanzn"]);
+        assert!(include_str!("../dist/window.js").contains(outside[0]), "it is the address the form sends to");
     }
 
     #[test]
@@ -612,7 +645,7 @@ mod tests {
 
     #[test]
     fn the_trays_words_arrive_as_one_line_each() {
-        for word in [Word::Show, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: true }), Word::Say("a\nb".into()), Word::Finished] {
+        for word in [Word::Show, Word::Report, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: true }), Word::Say("a\nb".into()), Word::Finished] {
             let line = serde_json::to_string(&word).unwrap();
             assert!(!line.contains('\n'));
             assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);

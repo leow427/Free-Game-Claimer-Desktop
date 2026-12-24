@@ -356,6 +356,16 @@ it was signed for, and when FGCD may not write to the folder it is in. Without a
 breaks off, FGCD tries again an hour later. A download that stood still was given up after 10 minutes. How it works and how a release is made: [releasing.md](releasing.md). Not tried: an update from GitHub, and one
 of a notarized app.
 
+## The website (Dec 24 2026)
+
+`site/` is one page for people who only want to install FGCD: plain HTML, CSS and a small script, with no build step. Any
+static host can serve the folder as it is. Its look is the app icon's. Its fonts are in the folder, so a visitor's browser asks
+nobody but the host and GitHub.
+
+The download links come from GitHub's list of releases, pre-releases too, by the endings `.dmg`, `-setup.exe` and `_amd64.deb`.
+A release needs no change to the page as long as `scripts/release-files.sh` keeps them. Without
+such a file, or an answer from GitHub, a link leads to the releases page. Tried with made-up answers, not with a real release.
+
 ## The reviews before the first release (Dec 23 2026)
 
 Three reviews of all the code (safety, performance, a first-time user) and one click-through of the real window by somebody who
@@ -470,8 +480,8 @@ The owner asked for a window that looks like the extension, as light and fast as
   sign-in window closes, unless its page said "signed in".
 - **A card's Claim is answered with an error once no claim run is going,** so that upstream's button is free again.
 - **Links:** Log in opens FGCD's sign-in window, also when clicked during a run: the tray opens each one asked for when
-  the run has ended. Donate, Contact, problem reports and the GitHub link go to FGCD's
-  developer and repository, not upstream's (the owner's decision). Other https links open in the default browser.
+  the run has ended. Donate, Contact and the GitHub link go to FGCD's developer and repository, not upstream's (the
+  owner's decision). Upstream's buttons for a problem open FGCD's own form, see "Bug reports". Other https links open in the default browser.
 - **Left out:** upstream's sign-in recheck when the popup opens (`recheckLogins`), which would need a webview for
   each store; and upstream's translations, since the rest of FGCD is English only.
 
@@ -502,6 +512,25 @@ FGCD 0.1.0 from its installers, on a Windows 11 PC and in the virtual machine wi
 - **A normal run after it (`fgcd claim`) ended well on both.** The sign-in still held, Steam listed no free game, and the stores where
   nobody is signed in were reported as signed out.
 - Not tried on either: a full game, a scheduled run that claims, any other store.
+
+## Bug reports (Dec 24 2026)
+
+The owner's decision: friends who test FGCD report from the app, anonymously and without a GitHub account. Before, a report was
+a public issue on GitHub.
+
+- **One form** in the main window (`page/window-report.tsx`), opened from the header, the footer, a store's warning and the tray's
+  "Report a bug…". It stands in for upstream's `utils/problemReport.ts`; the bundle fails if one of upstream's ways to it is lost.
+- **Rust makes the text** (`src/report.rs`), the form shows that text and sends it. Diagnostics are upstream's and on by default.
+  FGCD's log, its newest 32 KB, is off by default.
+- **The page sends it to Formspree,** the one outside address its policy lets it connect to. Formspree's free plan takes a small
+  number of reports a month. Past that, sending fails, and the form offers an issue on GitHub, without the email address and the log.
+- **While `storage.json` cannot be read** there is no main window, so the tray's menu has no "Report a bug…" either.
+- **Below 390 px** the header hides the claimed count while a run shows its status: with the new button both no longer fit on a line.
+
+Tried in headless WebKit and Chromium with made-up answers, from 343 to 700 px. The fake store plays the whole way on all three
+systems, from the tray's menu to a made-up inbox. Formspree itself took one report of the largest size (37,000 characters) on
+Dec 24 2026, sent with the app's address and headers but not by the app.
+Windows opens an issue's address of 8000 characters whole (Edge, on GitHub's machine).
 
 ## The first signed-in Steam claim (Dec 22 2026)
 

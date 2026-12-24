@@ -41,6 +41,8 @@ const texts = (giftBox: string, startsAtLogin: boolean): Record<string, string> 
     pendingTitle: "Codes to redeem yourself",
     primeClaimOffersFor:
         "Needs Amazon Prime. For Epic's games, Amazon has to know your Epic account; FGCD asks you to link it once. Claim offers for:",
+    // The button in the footer.
+    reportProblemFooter: "Report a bug",
     scheduleHourTooltip: "The day's check waits for this hour; if FGCD isn't running then, it runs when FGCD next starts that day.",
     signedOutNotice: "$STORE$: you're not signed in, so FGCD can't claim its free games.",
     sponsorCardButton: "Donate",

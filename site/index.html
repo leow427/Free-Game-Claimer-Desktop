@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free Game Claimer Desktop</title>
+<meta name="description" content="An app that grabs the free games from Epic, Steam and a few other stores for you.">
+<meta property="og:title" content="Free Game Claimer Desktop">
+<meta property="og:description" content="It grabs the free games from Epic, Steam and a few other stores for you.">
+<meta name="theme-color" content="#ffc94d">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="download.js" defer></script>
+</head>
+<body>
+
+<header class="hero">
+  <div class="pitch">
+    <p class="name"><img src="icon.svg" alt="" width="52" height="52">Free Game Claimer Desktop</p>
+    <p class="tag">Hi friends :)</p>
+    <h1>Free games without the work!</h1>
+    <p class="lead">You know how Epic and Steam give away free games and you always forget to grab them? I made an app that does it for you. It checks every few hours and adds them to your account.</p>
+    <p class="lead">This page is just for you guys right now, I’ll make a proper one later!</p>
+    <a class="button" id="download" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases">Download it</a>
+    <p class="note" id="note">It’s free! Works on Mac, Windows and Ubuntu.</p>
+  </div>
+
+  <div class="gift">
+    <svg class="lid" viewBox="0 0 440 190" aria-hidden="true">
+      <path d="M220 122C208 42 142 -8 82 10C30 26 32 98 82 112C130 124 176 122 220 122C264 122 310 124 358 112C408 98 410 26 358 10C298 -8 232 42 220 122Z" transform="translate(0 14)" fill="none" stroke="#e5484d" stroke-width="30" stroke-linejoin="round"/>
+      <rect x="4" y="128" width="432" height="60" rx="20" fill="#fff8e8"/>
+      <rect x="194" y="128" width="52" height="60" fill="#e5484d"/>
+    </svg>
+    <img class="window" src="window.png" width="720" height="1200" alt="FGCD's window with a list of this week's free games from Epic and Prime Gaming">
+    <svg class="box" viewBox="0 0 440 300" aria-hidden="true">
+      <path d="M0 0H440V236a64 64 0 0 1-64 64H64a64 64 0 0 1-64-64Z" fill="#fff8e8"/>
+      <path d="M186 44a16 16 0 0 1 16-16h36a16 16 0 0 1 16 16v72h72a16 16 0 0 1 16 16v36a16 16 0 0 1-16 16h-72v72a16 16 0 0 1-16 16h-36a16 16 0 0 1-16-16v-72h-72a16 16 0 0 1-16-16v-36a16 16 0 0 1 16-16h72Z" fill="#1f2023"/>
+      <path d="M220 48l17 24h-34ZM220 252l17-24h-34ZM118 150l24-17v34ZM322 150l-24-17v34Z" fill="#70727a" stroke="#70727a" stroke-width="5" stroke-linejoin="round"/>
+    </svg>
+  </div>
+</header>
+
+<section class="ribbon" aria-label="Stores">
+  <ul>
+    <li>Epic Games</li><li>Steam</li><li>Prime Gaming</li><li>IndieGala</li><li>GOG</li>
+  </ul>
+</section>
+
+<main>
+  <section class="setup">
+    <h2>How to set it up</h2>
+    <ol>
+      <li><h3>Open FGCD</h3><p>Look for the little gift box. It’s in the menu bar on a Mac, or next to the clock on Windows and Ubuntu.</p></li>
+      <li><h3>Pick your stores</h3><p>Epic and Steam are already on. If you use any of the other ones, just check those too.</p></li>
+      <li><h3>Sign in to each one</h3><p>Make sure you check “Remember me”, or you’ll have to sign in again pretty soon.</p></li>
+      <li><h3>That’s it!</h3><p>You can close the window, it keeps running. The games just show up in your library.</p></li>
+    </ol>
+  </section>
+
+  <section class="facts">
+    <h2>Stuff you might be wondering</h2>
+    <div class="pad">
+      <div><h3>Can it spend my money?</h3><p>No, it only claims stuff that’s free. If it sees a price at checkout, it stops.</p></div>
+      <div><h3>Does it see my password?</h3><p>Nope! You sign in on the store’s own page, and you don’t need to make an account with me.</p></div>
+      <div><h3>What about captchas?</h3><p>You still have to do those yourself, sorry. It’ll let you know when there’s one (mostly Epic).</p></div>
+      <div><h3>Can I get in trouble for it?</h3><p>I can’t promise you won’t. It uses your real accounts, and some stores might not like an app claiming games, so it’s at your own risk.</p></div>
+    </div>
+  </section>
+
+  <section class="origin">
+    <h2>Where it comes from</h2>
+    <p>This isn’t a fork, and I didn’t come up with the claiming part. It’s a desktop version of <a href="https://github.com/spin311/epic-free-games-claim">Free Game Claimer</a>, a browser extension by spin311 that a lot of people already trust (it has over 2,000 stars on GitHub).</p>
+    <p>Their code does the claiming and I didn’t change any of it. I built the app around it, so you don’t need an extension or a browser open.</p>
+  </section>
+
+  <section class="install" id="install">
+    <h2>Install it</h2>
+    <div class="systems">
+      <div>
+        <h3>Mac</h3>
+        <p>You need macOS 14 or newer. Open the file and drag the app into Applications.</p>
+        <a data-file="mac" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases">Download for Mac</a>
+      </div>
+      <div>
+        <h3>Windows 11</h3>
+        <p>This one’s still pretty early. Windows will give you a warning because I don’t have a certificate yet. Click More info, then Run anyway.</p>
+        <a data-file="windows" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases">Download for Windows</a>
+      </div>
+      <div>
+        <h3>Ubuntu 24.04</h3>
+        <p>This one’s pretty early too. Open the .deb file with App Center, or install it with apt.</p>
+        <a data-file="linux" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases">Download for Ubuntu</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/leow427/Free-Game-Claimer-Desktop">See the code</a> <a href="https://github.com/leow427/Free-Game-Claimer-Desktop/issues">Something broke? Tell me here</a></p>
+  <p>I’m not connected to any of these stores.</p>
+</footer>
+
+</body>
+</html>

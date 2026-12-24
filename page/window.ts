@@ -1,6 +1,7 @@
 // The main window: upstream's popup, unchanged, with what a browser gives a popup supplied by FGCD.
 import { call } from "./host";
 import { notice } from "./window-notice";
+import { openProblemReport } from "./window-report";
 import { storageChanged } from "./window-storage";
 // Upstream's full-screen layout, which it has for Firefox on Android: as wide as the window, with no 600 px limit.
 import "./window-layout";
@@ -12,7 +13,7 @@ import "./window.css";
 // A line under upstream's "Checked at …", which window.css adds.
 const nextCheck = (text: string) => document.documentElement.style.setProperty("--fgcd-next-check", JSON.stringify(text));
 
-Object.assign(globalThis, { __fgcd: { storageChanged, notice, nextCheck } });
+Object.assign(globalThis, { __fgcd: { storageChanged, notice, nextCheck, report: () => openProblemReport() } });
 
 // Every link leaves the window: Rust opens a store's sign-in page in FGCD's own window and the rest in the browser.
 document.addEventListener("click", async (event) => {

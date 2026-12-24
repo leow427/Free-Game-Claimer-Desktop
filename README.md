@@ -78,14 +78,21 @@ store, which lets you look around in a store with FGCD's sign-in. If you quit wh
 
 FGCD tells you about games that wait for you at most once a day, and only while you are at the computer.
 
+### When something is wrong
+
+Choose **Report a bug** at the top of the window, or in the gift box's menu. You need no account.
+
 ## Good to know
 
 - **It uses your own accounts, at your own risk.** Some stores may not like claims made by a program. FGCD goes slowly and
   doesn't disguise itself, but read a store's rules if you aren't sure.
 - **It never buys anything.** It only places orders that cost nothing. If a checkout shows a price, it stops.
 - **It never sees your passwords.** You type them into the store's own page.
-- **Nothing is sent to anyone else.** FGCD talks to the stores you use and to GitHub, where it looks for a new version once a day.
-  There are no statistics and no account with FGCD.
+- **FGCD sends nothing to anyone else by itself.** It talks to the stores you use and to GitHub, where it looks for a new version
+  once a day. There are no statistics and no account with FGCD.
+- **A bug report goes only when you send one.** It reaches FGCD's developer through [Formspree](https://formspree.io), a form
+  service that, like any website, sees your IP address. The form shows the whole text first, and it's anonymous unless you add
+  your email.
 
 ### What FGCD keeps on your computer
 

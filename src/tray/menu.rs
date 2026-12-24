@@ -9,6 +9,8 @@ use crate::storage::{BADGE_KEY, LAST_RUN_KEY, Storage};
 use crate::tray::{MOVED, is_claim_run};
 use crate::upstream::{Store, UPSTREAM, store_host};
 
+/// Its item's id, for `Tray::click`.
+pub const REPORT: &str = "report";
 const MAX_STATUS_CHARS: usize = 90;
 
 /// What the tray itself knows.
@@ -211,6 +213,7 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
         .item(&CheckMenuItemBuilder::with_id("automatic", "Claim automatically").checked(view.automatic).build(app)?)
         .item(&CheckMenuItemBuilder::with_id("login", "Start at login").checked(view.start_at_login).build(app)?)
         .separator()
+        .text(REPORT, "Report a bug…")
         .text("quit", quit_label(view.is_claiming))
         .build()
 }
