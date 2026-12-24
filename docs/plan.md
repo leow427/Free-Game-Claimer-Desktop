@@ -686,3 +686,67 @@ found. Nobody has signed in or claimed a game there. What is known to differ:
 - `fgcd log` probably prints nothing in a Windows release build.
 - The installers are an NSIS setup for this user on Windows and a .deb on Linux ([releasing.md](releasing.md)). Only an installed
   FGCD has its own name on Windows' notifications: the name comes from its entry in the Start menu.
+
+## A fake store (built Dec 24 2026)
+
+FGCD's reliability could only be measured with real giveaways, a few a week. `npm run fake-store` now runs the whole app against
+made-up games as often as wanted, on macOS, Windows and Linux. [claiming.md](claiming.md#runs-against-a-fake-store) has how to run it
+and what it cannot show.
+
+**Decided by the owner:**
+
+- No switch for a test store in the app, since that would weaken a check for everyone. The fake store answers at the stores' real
+  addresses, and its pages follow the real ones as closely as possible, without saved copies of them in the public repository.
+- It runs on GitHub for every pull request, on all three systems and for all five stores.
+- What has to hold: a free game of each store is claimed and the store's own orders agree; nothing that costs money is ordered and
+  nothing twice; with a captcha the user is told, its window is in front, and solving it finishes the claim; a sign-in copes with a
+  wrong password and a captcha, closes by itself, and the claim then works.
+- No windows on the owner's computer without asking first.
+
+**How it gets in.** The ordinary build is tested, from outside: a library loaded into a renamed copy on macOS and Linux, and WebView2's
+own environment variables on Windows, give its webviews a proxy on the same computer and accept the fake store's certificate.
+A first try with a cargo feature in the app worked as well and was dropped for the reason above. On a person's computer the hosts file
+and a certificate in the keychain are not used, though they are simpler: they hold for the whole computer, so the owner's browser and
+the installed FGCD, which is signed in, would have met the fake store too.
+
+**Measured on GitHub's machines,** each case with a copy of its own and with upstream's real waits:
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| The ordinary cases, three rounds in a row | 144 of 144 | 147 of 147 | 147 of 147 |
+| The captcha cases with the two that take over ten minutes, once | 6 of 6 | 6 of 6 | 6 of 6 |
+| One IndieGala game, before the last fix below | | | 1,186 of 1,200 |
+| The same with it | | | 500 of 500 |
+
+macOS plays 48 cases and not 49: a second start goes through macOS there, which knows no test copy. In the 500 runs WebView2 left out a
+page's start 13 times, and each was made up for.
+
+**What it found in FGCD,** all fixed:
+
+- **A check could hang for two hours.** A setting that changed just as a check started, as when a user opens the window and soon
+  presses "Claim now", was sent to a page whose script did not run yet. It was lost but counted, so the check waited for the page
+  until its time limit, and the window said "Checking…". Seen in 4 of 80 tries on Linux; `src/claim/background.rs` now decides when a
+  page can be told, with tests.
+- **Starting FGCD again could open no window.** When its window was just closing, the tray told that window to come to the front, and
+  it went away with the message. Seen in 1 of 40 tries on Windows. The window now says that it is there, and one that ends without
+  saying so is opened anew.
+- **A game or a whole store could be given up although its page had loaded,** on Windows. WebView2 now and then says only that a page
+  has loaded and not that it came, and FGCD then took the tab for one without a page and refused each message to it: "not tried, its
+  page did not load or answer", or a list never asked for. Seen in 14 of 1,200 runs with one IndieGala game, and very likely what lost
+  Epic's list once before. A page that has loaded now counts as there; `src/claim/page.rs` decides it, with tests.
+
+**What it showed besides:**
+
+- After a kill the next run takes up where it was: a game not ordered yet is claimed, one ordered in the last second is found to be
+  owned. None was ordered twice.
+- A page that never finishes loading is claimed all the same, after 45 s; one that never answers costs a minute and the other games go on.
+- When the stores are gone, each one still to be looked up costs a run about a minute, since upstream asks four times. The run ends by
+  itself and names what it could not reach.
+- A scheduled run claims one Epic game and holds the second, and a run some hours later claims that one.
+- `fgcd claim` ends by itself on Windows. That it did not was seen twice over SSH, in a session without a desktop, and never on
+  GitHub's desktop.
+
+**Seen in the pictures** of a captcha, a sign-in and the main window on each system, looked at by an AI that did not know FGCD: with a
+captcha it is clear what to do and what follows, and nothing covers it. The main window says "Checking…" for up to a second after "Check
+finished". On the bare Linux desktop of GitHub's machines (Openbox) a sign-in window opens behind the main window; on Ubuntu's it came
+to the front.
