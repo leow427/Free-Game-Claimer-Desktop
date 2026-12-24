@@ -54,7 +54,6 @@ public static class Hands {
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProc(IntPtr window, uint message, IntPtr first, IntPtr second);
     [DllImport("user32")] static extern int GetMessage(out Message message, IntPtr window, uint from, uint to);
     [DllImport("user32")] static extern IntPtr DispatchMessage(ref Message message);
-    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string name, string title);
     [DllImport("user32")] static extern bool EnumWindows(OnWindow found, IntPtr data);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
@@ -171,8 +170,9 @@ public static class Hands {
 
     /// Opens the menu as a right-click on the icon does, reads it and closes it again.
     static List<Dictionary<string, object>> Menu(int pid, IntPtr icon) {
-        PostMessage(icon, WM_USER_TRAYICON, IntPtr.Zero, (IntPtr)WM_RBUTTONUP);
         for (int tries = 0; tries < 60; tries++) {
+            // Lost if the taskbar asked for the icon's place was one of a case that ended just then.
+            if (tries % 20 == 0) PostMessage(icon, WM_USER_TRAYICON, IntPtr.Zero, (IntPtr)WM_RBUTTONUP);
             Thread.Sleep(50);
             IntPtr popup = WindowsOf(pid).FirstOrDefault(window => IsWindowVisible(window) && ClassOf(window) == "#32768");
             if (popup == IntPtr.Zero) continue;
@@ -220,8 +220,9 @@ public static class Hands {
 
     public static void Run(string named) {
         prefix = named;
-        // On a desktop with a taskbar of its own the menu cases fail: Windows hides a new program's icon behind the ^ arrow.
-        if (FindWindow("Shell_TrayWnd", null) == IntPtr.Zero) new Thread(BeTaskbar) { IsBackground = true }.Start();
+        // One for each case: another's goes when that case ends. On a desktop with a taskbar of its own the menu cases fail, since
+        // Windows hides a new program's icon behind the ^ arrow.
+        if (Process.GetProcessesByName("explorer").Length == 0) new Thread(BeTaskbar) { IsBackground = true }.Start();
         JavaScriptSerializer json = new JavaScriptSerializer();
         System.IO.StreamReader questions = new System.IO.StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         System.IO.StreamWriter answers = new System.IO.StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));

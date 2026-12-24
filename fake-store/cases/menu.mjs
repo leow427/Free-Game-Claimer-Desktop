@@ -146,12 +146,16 @@ export const cases = [
             store.games = [epicGame("Lantern Keeper")];
             // Never checked before, so it does that first, by itself.
             const { main } = await open(app, {});
-            await app.user.close(main);
-            await app.user.gone(MAIN);
-            // EXIT_BUSY in src/main.rs: the one that runs opens its window.
-            equal(await app.start([]).ended, 3);
-            await app.user.window(MAIN);
-            equal((await app.user.windows()).filter(({ title }) => title === MAIN).length, 1);
+            let window = main;
+            // More than once: the closed window's process ends a moment later, and only a start in between was lost.
+            for (let times = 0; times < 3; times++) {
+                await app.user.close(window);
+                await app.user.gone(MAIN);
+                // EXIT_BUSY in src/main.rs: the one that runs opens its window.
+                equal(await app.start([]).ended, 3);
+                window = await app.user.window(MAIN);
+                equal((await app.user.windows()).filter(({ title }) => title === MAIN).length, 1);
+            }
             await until("the order", () => store.orders.length > 0, RUN_MS);
         },
     },
