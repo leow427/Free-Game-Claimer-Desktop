@@ -228,7 +228,7 @@ pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: 
     }
     let due: Vec<&str> = signed_out.iter().copied().filter(|store| told.signed_out.insert(store.to_string())).collect();
     (!due.is_empty()).then(|| {
-        let body = format!("{} FGCD can't claim there until you do.", in_menu("Choose Sign in"));
+        let body = format!("{} FGCD can't claim there until you do.", in_menu("Choose \"Sign in\""));
         Notice::new(format!("Sign in to {}", due.join(", ")), body)
     })
 }
@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(notice(&["Epic Games"], false), None, "nobody there");
         let first = notice(&["Epic Games"], true).unwrap();
         assert_eq!(first.title, "Sign in to Epic Games");
-        assert!(first.body.starts_with("Choose Sign in in FGCD's menu: "), "the rest may be cut");
+        assert!(first.body.starts_with("Choose \"Sign in\" in FGCD's menu: "), "the rest may be cut");
         assert_eq!(notice(&["Epic Games"], true), None, "just told");
         let news = notice(&["Epic Games", "Steam"], true).unwrap().title;
         assert!(news.contains("Steam") && !news.contains("Epic Games"), "{news}");

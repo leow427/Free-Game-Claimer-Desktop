@@ -492,7 +492,7 @@ impl Tray {
             // The main window's buttons and switches.
             "retry-epic" => self.start(&["claim", "--epic"], CLAIMING, true),
             // Upstream then decides whether a check is due.
-            "check" => self.is_check_asked = true,
+            "check" => self.is_check_asked = !self.child.as_ref().is_some_and(|child| is_check(&child.args)),
             // Opens on the offer's page while the link is needed.
             "link-epic" => self.start(&["open", "prime"], STORE, true),
             "automatic" => {
@@ -709,6 +709,11 @@ fn own_group(command: &mut Command) -> &mut Command {
 }
 
 /// Also the first look-up of the games.
+/// Whether a run started with this looks at every store.
+fn is_check(args: &[String]) -> bool {
+    matches!(args, [claim] if claim == "claim") || matches!(args, [claim, why] if claim == "claim" && why == "--scheduled")
+}
+
 fn is_claim_run(what: &str) -> bool {
     ![SIGN_IN, STORE, UPDATING].contains(&what)
 }
@@ -782,6 +787,15 @@ pub fn xdg_open(page: &str, token: Option<&str>) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_check_is_not_asked_for_while_one_runs() {
+        let run = |args: &[&str]| is_check(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
+        assert!(run(&["claim"]) && run(&["claim", "--scheduled"]));
+        assert!(!run(&["claim", "--epic"]), "Epic alone");
+        assert!(!run(&["claim", "https://store.epicgames.com/p/a"]), "one game");
+        assert!(!run(&["signin", "gog"]));
+    }
 
     #[test]
     fn a_second_start_opens_the_window_once() {

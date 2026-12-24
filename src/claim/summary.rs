@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use tauri::Url;
 
 use super::game::{CLAIMED, SIGNED_OUT};
+use crate::storage::Storage;
 use crate::upstream::{Store, UPSTREAM};
 
 /// Not tried yet, to keep Epic's checkouts apart (`Pending::quiet_try`).
@@ -29,8 +30,9 @@ pub fn with_prize(results: &[GameResult], prize: Option<&str>) -> Vec<GameResult
     results.iter().cloned().chain(prize.map(|prize| (prize.into(), WON))).collect()
 }
 
-/// The stores that answered none of a run's requests. `asked`: by host, whether it ever answered.
-pub fn unreached(asked: &HashMap<String, bool>) -> Vec<&'static str> {
+/// The stores that answered none of a run's requests. `asked`: by host, whether it ever answered. Upstream looks up Epic's
+/// and Steam's games also when the user has switched them off, who then does not care.
+pub fn unreached(asked: &HashMap<String, bool>, storage: &Storage) -> Vec<&'static str> {
     // "epicgames", which all of Epic's hosts have in them; Amazon's differ by country.
     let name_of = |host: &str| host.rsplit('.').nth(1).unwrap_or_default().to_string();
     let answers = |store: &Store| -> Vec<bool> {
@@ -38,7 +40,7 @@ pub fn unreached(asked: &HashMap<String, bool>) -> Vec<&'static str> {
         asked.iter().filter(|(host, _)| host.split('.').any(|part| part == name)).map(|(_, answered)| *answered).collect()
     };
     let is_silent = |store: &&Store| matches!(&answers(store)[..], answers if !answers.is_empty() && !answers.contains(&true));
-    UPSTREAM.stores.iter().filter(is_silent).map(|store| store.platform.as_str()).collect()
+    UPSTREAM.stores.iter().filter(|store| store.is_switched_on(storage)).filter(is_silent).map(|store| store.platform.as_str()).collect()
 }
 
 /// How a run left the stores.
@@ -121,12 +123,17 @@ mod tests {
 
     #[test]
     fn a_store_that_never_answered_is_named() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage.set("local:primeGamingCheck", json!(true)).unwrap();
         let asked = |hosts: &[(&str, bool)]| hosts.iter().map(|(host, answered)| (host.to_string(), *answered)).collect();
         let (epic, search) = ("store-site-backend-static-ipv4.ak.epicgames.com", "store.epicgames.com");
-        assert_eq!(unreached(&asked(&[(epic, false), ("store.steampowered.com", false)])), ["Epic Games", "Steam"]);
-        assert_eq!(unreached(&asked(&[(epic, true), (search, false)])), [""; 0], "it answered once");
-        assert_eq!(unreached(&asked(&[("luna.amazon.co.uk", false)])), ["Prime Gaming"]);
-        assert_eq!(unreached(&asked(&[])), [""; 0]);
+        assert_eq!(unreached(&asked(&[(epic, false), ("store.steampowered.com", false)]), &storage), ["Epic Games", "Steam"]);
+        assert_eq!(unreached(&asked(&[(epic, true), (search, false)]), &storage), [""; 0], "it answered once");
+        assert_eq!(unreached(&asked(&[("luna.amazon.co.uk", false)]), &storage), ["Prime Gaming"]);
+        assert_eq!(unreached(&asked(&[]), &storage), [""; 0]);
+        storage.set("local:steamCheck", json!(false)).unwrap();
+        assert_eq!(unreached(&asked(&[(epic, false), ("store.steampowered.com", false)]), &storage), ["Epic Games"], "Steam is off");
     }
 
     #[test]

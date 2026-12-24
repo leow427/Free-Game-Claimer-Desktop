@@ -54,15 +54,9 @@ pub fn unreadable_view(is_claiming: bool, is_damaged: bool) -> View {
     View { status, is_unreadable: true, is_damaged, needs_user: true, is_claiming, ..View::default() }
 }
 
-/// utils/platformToggles.ts, resolvePlatformToggles: unset, Epic and Steam are on and the others off.
-fn is_switched_on(store: &Store, storage: &Storage) -> bool {
-    let toggle = storage.get(&format!("local:{}", store.toggles[0]));
-    if ["epic", "steam"].contains(&store.id.as_str()) { *toggle != false } else { *toggle == true }
-}
-
 /// The stores that are on and signed out, as upstream last recorded it.
 pub fn signed_out(storage: &Storage) -> Vec<&'static str> {
-    let is_signed_out = |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == false && is_switched_on(store, storage);
+    let is_signed_out = |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == false && store.is_switched_on(storage);
     UPSTREAM.stores.iter().filter(is_signed_out).map(|store| store.platform.as_str()).collect()
 }
 
