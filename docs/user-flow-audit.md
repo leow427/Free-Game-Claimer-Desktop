@@ -92,7 +92,7 @@ Worst first. M is macOS, W Windows, L Linux: where it was found.
 - **On Windows a click on a notification in the notification centre does nothing.** Windows tells a running program only of a click on the pop-up,
   which nobody saw, since the PC had Do Not Disturb on. For the centre FGCD would have to register itself with Windows as the one to start (`ToastActivatorCLSID`).
 - **After "Claim now" from the icon's menu on Windows, the window and a notification may both say how it ended,** since the menu keeps the focus.
-- **Start at login is off, and only in the menu.** Whether it should be on is an open question for the owner in [todo.md](todo.md). Until then the
+- **Start at login is off, and only in the menu.** (Changed later on Dec 24 2026: on for new users, and in the window too.) Until then the
   welcome steps ask for it.
 - **The extension's part:** a waiting captcha does not name its game in the window (the menu and the notification do), only a store with
   something to claim is known to be signed out, and "Only list free games" and "Claim automatically" can both be on. A GOG giveaway
