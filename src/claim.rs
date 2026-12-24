@@ -323,7 +323,11 @@ impl Host {
         // It is the page's own text and may be a code, so the log only says that there was one.
         let logged = summary::with_prize(&self.results, prize.as_ref().map(|_| "a prize"));
         let results = summary::with_prize(&self.results, prize.as_deref());
-        let stores = Stores { unclaimed: listed::unclaimed(&self.storage, now_ms()), unreached: summary::unreached(&self.asked_hosts, &self.storage) };
+        let stores = Stores {
+            unclaimed: listed::unclaimed(&self.storage, now_ms()),
+            unreached: summary::unreached(&self.asked_hosts, &self.storage),
+            signed_out: crate::tray::signed_out(&self.storage),
+        };
         let summary = summary::summary(&results, self.failure.as_deref(), &stores);
         let is_scheduled = self.trigger == Trigger::Scheduled;
         let before = self.storage.get(LAST_RUN_KEY);

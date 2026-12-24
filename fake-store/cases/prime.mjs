@@ -65,7 +65,7 @@ export const cases = [
         async play({ store, app }) {
             store.offers = [offer("Amber Relay", "aga")];
             store.signedIn.delete("prime");
-            equal((await app.run({ storage: FOR_AMAZON })).summary, "found 1 free game, claimed none");
+            equal((await app.run({ storage: FOR_AMAZON })).summary, "found 1 free game, claimed none; sign in to Prime Gaming");
             // From this the menu asks for the sign-in.
             equal(app.stored()["local:primeGamingLoggedIn"], false);
             deepEqual(store.orders, []);

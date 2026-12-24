@@ -24,6 +24,7 @@ use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, LAST_RUN_KEY, Storage, is_damaged, set_aside, write_private};
 use crate::window::{IS_CLAIMING_KEY, State, Word, finished_text};
 use crate::{EXIT_BUSY, autostart, notify, sessions, update};
+pub use menu::signed_out;
 use menu::{Own, View};
 
 /// Short, so a run missed asleep starts soon after waking; the wall clock is compared each time.
