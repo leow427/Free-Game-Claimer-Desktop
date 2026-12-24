@@ -57,7 +57,7 @@ const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 /// The popup's own background, so that nothing flashes before the page is there.
 const BACKGROUND: Color = Color(0x1f, 0x20, 0x23, 0xff);
 /// The tray's word for it, not storage's: a run that was killed leaves that set.
-const IS_CLAIMING_KEY: &str = "local:isClaiming";
+pub const IS_CLAIMING_KEY: &str = "local:isClaiming";
 
 const REPOSITORY: &str = "https://github.com/leow427/Free-Game-Claimer-Desktop";
 // shortcut: shows the profile until GitHub Sponsors is on for the account, change it if donations go elsewhere.

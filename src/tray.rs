@@ -22,7 +22,7 @@ use crate::flow::{self, Pending, Told};
 use crate::notify::{GIFT_BOX, Notice, in_menu};
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, LAST_RUN_KEY, Storage, is_damaged, set_aside, write_private};
-use crate::window::{State, Word, finished_text};
+use crate::window::{IS_CLAIMING_KEY, State, Word, finished_text};
 use crate::{EXIT_BUSY, autostart, notify, sessions, update};
 use menu::{Own, View};
 
@@ -79,6 +79,12 @@ pub fn take_request(data_dir: &Path, name: &str) -> bool {
     std::fs::remove_file(data_dir.join(name)).is_ok()
 }
 
+/// Whether this start opens the window: a quiet one only if the user opened FGCD while an update was replacing the old one.
+fn is_window_wanted(is_quiet: bool, data_dir: &Path) -> bool {
+    let is_asked = take_request(data_dir, OPEN_REQUEST);
+    is_asked || !is_quiet
+}
+
 /// `is_quiet`: started at login or after an update, so no window opens.
 pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: bool) {
     log.trim();
@@ -86,11 +92,9 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
     sessions::check(&context.config().identifier, data_dir);
     let data_dir = data_dir.to_path_buf();
     let (clicks, clicked) = mpsc::channel();
-    if !is_quiet {
+    if is_window_wanted(is_quiet, &data_dir) {
         let _ = clicks.send("open".to_string());
     }
-    // One from before this start is answered by it.
-    take_request(&data_dir, OPEN_REQUEST);
     #[cfg(not(target_os = "macos"))]
     {
         notify::open_on_click(clicks.clone());
@@ -318,6 +322,8 @@ impl Tray {
             }
             self.child = None;
             if is_done {
+                // It may just have been closed, and would then tell nobody.
+                self.update_window();
                 match &mut self.window {
                     Some(window) => window.tell(&Word::Finished),
                     None => self.tell_last_run(),
@@ -492,7 +498,11 @@ impl Tray {
             // The main window's buttons and switches.
             "retry-epic" => self.start(&["claim", "--epic"], CLAIMING, true),
             // Upstream then decides whether a check is due.
-            "check" => self.is_check_asked = !self.child.as_ref().is_some_and(|child| is_check(&child.args)),
+            "check" => {
+                let storage = Storage::open(self.data_dir.join("storage.json"));
+                let is_looking = storage.is_ok_and(|storage| *storage.get(IS_CLAIMING_KEY) == true);
+                self.is_check_asked = !self.child.as_ref().is_some_and(|child| is_check(&child.args, is_looking));
+            }
             // Opens on the offer's page while the link is needed.
             "link-epic" => self.start(&["open", "prime"], STORE, true),
             "automatic" => {
@@ -709,9 +719,11 @@ fn own_group(command: &mut Command) -> &mut Command {
 }
 
 /// Also the first look-up of the games.
-/// Whether a run started with this looks at every store.
-fn is_check(args: &[String]) -> bool {
-    matches!(args, [claim] if claim == "claim") || matches!(args, [claim, why] if claim == "claim" && why == "--scheduled")
+/// Whether a run started with this looks at every store. `is_looking`: upstream is at it. Before that it may still find
+/// claiming switched off, and look at nothing.
+fn is_check(args: &[String], is_looking: bool) -> bool {
+    let is_whole = matches!(args, [claim] if claim == "claim") || matches!(args, [claim, why] if claim == "claim" && why == "--scheduled");
+    is_whole && is_looking
 }
 
 fn is_claim_run(what: &str) -> bool {
@@ -789,8 +801,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_quiet_start_opens_the_window_only_when_asked() {
+        let data_dir = std::env::temp_dir().join(format!("fgcd-quiet-test-{}", std::process::id()));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        assert!(!is_window_wanted(true, &data_dir), "at login");
+        assert!(is_window_wanted(false, &data_dir));
+        std::fs::write(data_dir.join(OPEN_REQUEST), "").unwrap();
+        assert!(is_window_wanted(true, &data_dir), "opened during an update");
+        assert!(!is_window_wanted(true, &data_dir), "only once");
+        std::fs::write(data_dir.join(OPEN_REQUEST), "").unwrap();
+        assert!(is_window_wanted(false, &data_dir));
+        assert!(!data_dir.join(OPEN_REQUEST).exists(), "or the next quiet start would open one");
+        std::fs::remove_dir_all(&data_dir).unwrap();
+    }
+
+    #[test]
     fn a_check_is_not_asked_for_while_one_runs() {
-        let run = |args: &[&str]| is_check(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
+        let run = |args: &[&str]| is_check(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>(), true);
+        assert!(!is_check(&["claim".into()], false), "it may have found claiming switched off, and then looks at nothing");
         assert!(run(&["claim"]) && run(&["claim", "--scheduled"]));
         assert!(!run(&["claim", "--epic"]), "Epic alone");
         assert!(!run(&["claim", "https://store.epicgames.com/p/a"]), "one game");
