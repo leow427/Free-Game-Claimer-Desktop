@@ -8,6 +8,10 @@ on:
     # ci/**: to try a branch without a pull request.
     branches: [main, "ci/**"]
     paths-ignore: ["docs/**", "**.md", LICENSE]
+  # Every night with the extension's newest version (upstream.yml checks the rest of FGCD against it), and with the captcha
+  # nobody solves, which takes long.
+  schedule:
+    - cron: "47 3 * * *" # UTC
   workflow_dispatch:
     inputs:
       rounds:
@@ -53,13 +57,33 @@ jobs:
             target/fake-store
           key: fake-store-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: fake-store-${{ runner.os }}-
+      - if: github.event_name == 'schedule'
+        run: git -C upstream fetch --depth 1 origin main && git -C upstream checkout --detach FETCH_HEAD
       - run: npm ci
+      # Whatever may go wrong, a test copy that misses the fake store finds none at all. run.mjs refuses to start without this.
+      - name: Block the real stores on this machine
+        run: |
+          node fake-store/run.mjs --hosts > hosts.txt
+          case "$RUNNER_OS" in
+            Windows) cat hosts.txt >> /c/Windows/System32/drivers/etc/hosts ;;
+            *) sudo tee -a /etc/hosts < hosts.txt > /dev/null ;;
+          esac
+          rm hosts.txt
+        shell: bash
       # Not put into the command: what someone types there would run as a part of it.
-      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1920x1080x24" fake-store/desktop.sh' || '' }} node fake-store/run.mjs "$ROUNDS" ${CASE:+"$CASE"}
+      - name: Play the cases
+        run: |
+          words=("$ROUNDS" ${CASE:+"$CASE"} ${LONG:+--long})
+          case "$RUNNER_OS" in
+            Windows) powershell -ExecutionPolicy Bypass -File fake-store/as-user.ps1 fake-store/run.mjs "${words[@]}" ;;
+            Linux) xvfb-run -a -s "-screen 0 1920x1080x24" fake-store/desktop.sh node fake-store/run.mjs "${words[@]}" ;;
+            macOS) node fake-store/run.mjs "${words[@]}" ;;
+          esac
         shell: bash
         env:
           ROUNDS: ${{ inputs.rounds || '1' }}
           CASE: ${{ inputs.case }}
+          LONG: ${{ github.event_name == 'schedule' && '1' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

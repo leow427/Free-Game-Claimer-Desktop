@@ -1,0 +1,32 @@
+# For GitHub's Windows machines, where everything has an administrator's rights: WebView2 then ignores the variables that lead
+# to the fake store. This runs a script of Node's with an ordinary user's rights, as people run FGCD, and passes on what it
+# prints and its exit code. Anything with those rights has a window of its own, hence the files.
+
+$folder = "$env:RUNNER_TEMP\as-user"
+New-Item -ItemType Directory -Force $folder | Out-Null
+Copy-Item (Get-Command node).Source "$folder\node.exe"
+# Without the first the process keeps an administrator's level; without the second it may not write here.
+icacls "$folder\node.exe" /setintegritylevel Medium /Q | Out-Null
+icacls . /grant "${env:USERNAME}:(OI)(CI)F" /T /C /Q | Out-Null
+$words = ($args | ForEach-Object { "`"$_`"" }) -join " "
+Set-Content "$folder\run.cmd" @"
+@cd /d "$PWD"
+@"$folder\node.exe" $words > "$folder\output.txt" 2>&1
+@echo %errorlevel%> "$folder\code.txt"
+"@
+runas /trustlevel:0x20000 "cmd /c `"$folder\run.cmd`""
+
+$shown = 0
+$start = Get-Date
+do {
+    Start-Sleep 2
+    $isOver = Test-Path "$folder\code.txt"
+    if (Test-Path "$folder\output.txt") {
+        $lines = @(Get-Content "$folder\output.txt" -Encoding utf8)
+        $lines | Select-Object -Skip $shown
+        $shown = $lines.Count
+    } elseif ((Get-Date) - $start -gt [TimeSpan]::FromMinutes(1)) {
+        throw "it did not start"
+    }
+} until ($isOver)
+exit [int](Get-Content "$folder\code.txt")

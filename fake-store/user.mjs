@@ -110,15 +110,15 @@ class User {
         return until(`typing into "${label}"`, () => this.#inPage(window, "type", label, text), ms);
     }
 
-    /** All of it in words, for the log of a case that failed. */
-    async describe() {
+    /** The windows and their pages in words, for a tour or the log of a case that failed. */
+    async describe({ isWhole = false } = {}) {
         const windows = await Promise.all((await this.windows()).map(async (window) => {
             const text = await this.read(window).catch(({ message }) => message);
             const marks = [window.isOnTop && "on top", window.isFocused && "in use"].filter(Boolean).join(", ");
-            return `[${window.title}] ${marks}\n    ${text.slice(0, 600)}`;
+            return `[${window.title}] ${marks}\n    ${isWhole ? text : text.slice(0, 600)}`;
         }));
         const notices = this.notices.map(({ title, body }) => `${title}: ${body}`);
-        return `Windows\n${windows.join("\n")}\n\nNotifications\n${notices.join("\n")}`;
+        return `Windows\n${windows.join("\n")}${isWhole ? "" : `\n\nNotifications\n${notices.join("\n")}`}`;
     }
 
     close = ({ process, id }) => process.ask({ do: "close", window: id });

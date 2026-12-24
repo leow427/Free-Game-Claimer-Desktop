@@ -4,6 +4,7 @@
 // docs/claiming.md says what it shows on the screen and what it cannot tell.
 
 import { execFileSync } from "node:child_process";
+import { lookup } from "node:dns/promises";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -17,6 +18,7 @@ import { prime } from "./prime.mjs";
 import { startServer } from "./server.mjs";
 import { ACCOUNT, captchaSites } from "./sign-in.mjs";
 import { steam } from "./steam.mjs";
+import { tour } from "./tour.mjs";
 import { wayIn } from "./way-in/index.mjs";
 
 const AT_ONCE = Math.min(8, availableParallelism());
@@ -24,7 +26,7 @@ const STORE_IDS = ["epic", "steam", "gog", "indiegala", "prime"];
 
 const { values: options, positionals } = parseArgs({
     allowPositionals: true,
-    options: { long: { type: "boolean" }, app: { type: "string" }, "on-this-screen": { type: "boolean" } },
+    options: { long: { type: "boolean" }, app: { type: "string" }, tour: { type: "string" }, hosts: { type: "boolean" }, "on-this-screen": { type: "boolean" } },
 });
 const rounds = Number(positionals.find((word) => /^\d+$/.test(word)) ?? 1);
 const wanted = positionals.find((word) => !/^\d+$/.test(word));
@@ -34,7 +36,9 @@ const work = join(root, "target", `fake-store-${process.pid}`);
 const certificate = makeCertificate();
 const files = readdirSync(join(import.meta.dirname, "cases")).filter((name) => name.endsWith(".mjs"));
 const cases = (await Promise.all(files.map((name) => import(`./cases/${name}`)))).flatMap((file) => file.cases);
-const chosen = cases.filter(({ name, isLong }) => (wanted ? name.startsWith(wanted) : options.long || !isLong));
+const chosen = options.tour
+    ? [tour(options.tour)]
+    : cases.filter(({ name, isLong }) => (wanted ? name.startsWith(wanted) : options.long || !isLong));
 
 function buildApp() {
     execFileSync(process.execPath, [join(root, "scripts", "bundle.mjs")], { cwd: root, stdio: "inherit" });
@@ -67,10 +71,19 @@ const newStore = () => ({
     signedIn: new Set(STORE_IDS), captchaAt: new Set(), library: new Set(), orders: [], clicks: [],
 });
 
+const sitesOf = (store) => ({ ...epic(store), ...steam(store), ...gog(store), ...indieGala(store), ...prime(store), ...captchaSites });
+
+/** On a machine of its own the real stores are blocked (fake-store.yml), so that a way in that fails leads nowhere. */
+async function refuseRealStores() {
+    for (const host of Object.keys(sitesOf(newStore()))) {
+        const addresses = await lookup(host, { all: true });
+        if (addresses.some(({ address }) => !["127.0.0.1", "::1"].includes(address))) throw new Error(`the real ${host} is within reach`);
+    }
+}
+
 async function play(program, { name, play }, number) {
     const store = newStore();
-    const sites = { ...epic(store), ...steam(store), ...gog(store), ...indieGala(store), ...prime(store), ...captchaSites };
-    const server = await startServer(certificate, sites);
+    const server = await startServer(certificate, sitesOf(store));
     const app = await App.make({ program, work, number, server });
     const since = Date.now();
     const report = join(root, "target", "fake-store-failed", `${name.replaceAll(/[^\w]+/g, "-")}-${number}`);
@@ -110,7 +123,14 @@ process.on("exit", () => {
 });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(130));
 
-if (!process.env.CI && !options["on-this-screen"]) {
+if (options.hosts) {
+    // Lines for the hosts file of a machine that is only there for this.
+    for (const host of Object.keys(sitesOf(newStore()))) console.log(`127.0.0.1 ${host}\n::1 ${host}`);
+    process.exit();
+}
+if (process.env.CI) {
+    await refuseRealStores();
+} else if (!options["on-this-screen"]) {
     throw new Error("this opens many windows on this screen and brings them to the front. If that is fine, add --on-this-screen");
 }
 if (chosen.length === 0) throw new Error(`no case starts with "${wanted}"`);
