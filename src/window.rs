@@ -393,8 +393,7 @@ impl MainWindow {
 /// Has a program that a click in this window starts come to the front. Without it GNOME leaves an open browser where it is.
 #[cfg(target_os = "linux")]
 fn activation_token(window: &WebviewWindow) -> Option<String> {
-    use gtk::gdk::prelude::*;
-    use gtk::gio::{AppInfo, prelude::*};
+    use gtk::gio::{AppInfo, prelude::AppLaunchContextExt};
     let (sender, receiver) = std::sync::mpsc::channel();
     let ask = move || {
         let context = gtk::gdk::Display::default().and_then(|display| display.app_launch_context());
