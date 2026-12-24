@@ -20,7 +20,8 @@ function productScript(game) {
     const label = (text) => { button.firstElementChild.textContent = text; };
     const dialog = (html) => {
         const box = document.createElement("div");
-        box.innerHTML = `<div role="dialog" aria-modal="true" data-state="open" class="_content_1mw2p_12">${html}</div>`;
+        box.innerHTML = `<div role="dialog" aria-modal="true" data-state="open" class="_content_1mw2p_12"
+            style="position:fixed;inset:40px;overflow:auto;background:#fff;border:1px solid">${html}</div>`;
         document.body.append(box);
         return box;
     };

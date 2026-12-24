@@ -4,7 +4,7 @@
 //   a notification            { notice: { title, body } }      instead of showing it, so a test leaves none behind
 //   a page for the browser    { opened: "https://..." }        instead of opening it
 //   a question of this end    { id, do: "windows" }            -> [{ id, title, isVisible, isFocused, isOnTop }]
-//                             { id, do: "script", window, script }  -> what the page's script gives
+//                             { id, do: "script", window, script }  -> what the page's script gives, or null before there is a page
 //                             { id, do: "close", window }      as a click on its close button
 //                             { id, do: "menu" }               -> [{ label, isEnabled, isChecked, items }]
 //                             { id, do: "choose", path }       a click on an item, by the labels that lead to it
@@ -92,8 +92,8 @@ class User {
     #inPage = ({ process, id }, hand, ...args) =>
         process.ask({ do: "script", window: id, script: `(${hands.page})(${JSON.stringify([hand, ...args])})` });
 
-    /** The text a person can read in the window's page. */
-    read = (window) => this.#inPage(window, "read");
+    /** The text a person can read in the window's page, if there is one yet. */
+    read = async (window) => await this.#inPage(window, "read") ?? "";
 
     /** Once the page shows it. */
     reads(window, text, ms) {

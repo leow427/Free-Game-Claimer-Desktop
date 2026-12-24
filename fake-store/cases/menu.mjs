@@ -46,6 +46,7 @@ export const cases = [
             await app.user.reads(main, "Check finished: claimed: Lantern Keeper.", RUN_MS);
             await app.user.click(main, "Claimed");
             await app.user.reads(main, "Lantern Keeper");
+            app.show("the main window");
             deepEqual(store.orders, ["lantern-keeper"]);
         },
     },
@@ -59,6 +60,8 @@ export const cases = [
             await menuSays(app.user, "Signed out, choose Sign in: Epic Games");
             await app.user.choose("Sign in", "Epic Games (signed out)");
             const window = await app.user.window("Sign in to Epic Games");
+            await app.user.reads(window, "Password");
+            app.show("a sign-in");
             await app.user.type(window, "Email Address", ACCOUNT.email);
             await app.user.type(window, "Password", ACCOUNT.password);
             await app.user.click(window, "Continue");
@@ -83,6 +86,7 @@ export const cases = [
             await app.user.choose("Claim Lantern Keeper");
             await app.user.notice("Its window is in front.", 60_000);
             const window = await until("the captcha's window in front", async () => (await app.user.windows()).find(({ isOnTop }) => isOnTop));
+            app.show("a captcha from the menu");
             await app.user.click(window, "I am human");
             await app.user.notice("Check finished: claimed: Lantern Keeper.", RUN_MS);
             ok(!(await app.user.menu()).some(({ label }) => label.includes("Needs you")), "the menu still asks for the user");

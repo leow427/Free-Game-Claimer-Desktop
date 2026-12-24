@@ -82,6 +82,20 @@ static GtkWidget *find_in(GtkWidget *widget, GType type) {
     return search.found;
 }
 
+/// From the window manager: GDK keeps no record of it for a window that is on the screen.
+static gboolean is_on_top(GdkWindow *window) {
+    GdkAtom *states = NULL;
+    int size = 0;
+    gboolean is_it = FALSE;
+    gdk_property_get(window, gdk_atom_intern("_NET_WM_STATE", FALSE), gdk_atom_intern("ATOM", FALSE), 0, 4096, FALSE, NULL, NULL,
+                     &size, (guchar **)&states);
+    for (int at = 0; states && at < size / (int)sizeof *states; at++) {
+        if (states[at] == gdk_atom_intern("_NET_WM_STATE_ABOVE", FALSE)) is_it = TRUE;
+    }
+    g_free(states);
+    return is_it;
+}
+
 static JSCValue *windows(void) {
     GPtrArray *all = g_ptr_array_new_with_free_func(g_object_unref);
     GList *open = gtk_window_list_toplevels();
@@ -95,7 +109,7 @@ static JSCValue *windows(void) {
         set_text(one, "title", gtk_window_get_title(GTK_WINDOW(window)));
         set_flag(one, "isVisible", gtk_widget_get_mapped(window) && !(state & (GDK_WINDOW_STATE_ICONIFIED | GDK_WINDOW_STATE_WITHDRAWN)));
         set_flag(one, "isFocused", gtk_window_is_active(GTK_WINDOW(window)));
-        set_flag(one, "isOnTop", (state & GDK_WINDOW_STATE_ABOVE) != 0);
+        set_flag(one, "isOnTop", shown && is_on_top(shown));
         g_ptr_array_add(all, one);
     }
     g_list_free(open);
@@ -219,6 +233,9 @@ static void hear(const char *line) {
     else if (!strcmp(what, "close")) {
         answer(question, jsc_value_new_boolean(json, TRUE), NULL);
         gtk_window_close(GTK_WINDOW(window));
+    } else if (!webkit_web_view_get_main_resource(WEBKIT_WEB_VIEW(find_in(window, WEBKIT_TYPE_WEB_VIEW)))) {
+        // A script in a window without a page yet gets no answer and keeps the first one from loading.
+        answer(question, NULL, NULL);
     } else {
         char *script = text_of(question, "script");
         char *asked = g_strdup_printf("JSON.stringify([%s])", script);

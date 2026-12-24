@@ -90,3 +90,10 @@ jobs:
           name: failed-${{ runner.os }}
           path: target/fake-store-failed
           if-no-files-found: ignore
+      # How a captcha, a sign-in and the main window look to the user.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures-${{ runner.os }}
+          path: target/fake-store-pictures
+          if-no-files-found: ignore

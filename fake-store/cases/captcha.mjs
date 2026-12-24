@@ -5,11 +5,13 @@ import { HOUR, epicGame } from "../made-up.mjs";
 import { until } from "../user.mjs";
 
 /** What a person has to go by while a captcha waits. */
-async function isShown(user, title) {
+async function isShown(app, title) {
+    const { user } = app;
     const notice = await user.notice("FGCD needs you", 60_000);
     equal(notice.body, `${title}: the store shows a captcha. Its window is in front.`);
     const window = await until("the captcha's window in front", async () => (await user.windows()).find(({ isOnTop }) => isOnTop));
     await user.reads(window, "solve the captcha and the claim will finish by itself");
+    app.show("a captcha");
     return window;
 }
 
@@ -19,7 +21,7 @@ export const cases = [
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper", { captchaMs: 24 * HOUR })];
             const run = app.start(["claim"]);
-            const window = await isShown(app.user, "Lantern Keeper");
+            const window = await isShown(app, "Lantern Keeper");
             await app.user.click(window, "I am human");
             const { summary, events } = await run.result();
             equal(summary, "claimed: Lantern Keeper");
@@ -32,7 +34,7 @@ export const cases = [
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper", { captchaMs: 24 * HOUR }), epicGame("Moss and Iron")];
             const run = app.start(["claim"]);
-            await app.user.close(await isShown(app.user, "Lantern Keeper"));
+            await app.user.close(await isShown(app, "Lantern Keeper"));
             const { summary, claimed } = await run.result();
             ok(summary.includes("a captcha needs you: Lantern Keeper"), summary);
             deepEqual([claimed, store.orders], [["Moss and Iron"], ["moss-and-iron"]]);
