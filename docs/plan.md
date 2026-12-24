@@ -512,6 +512,7 @@ a public issue on GitHub.
 Tried in headless WebKit and Chromium with made-up answers, from 343 to 700 px. The fake store plays the whole way on all three
 systems, from the tray's menu to a made-up inbox. Formspree itself took one report of the largest size (37,000 characters) on
 Dec 24 2026, sent with the app's address and headers but not by the app.
+Windows opens an issue's address of 8000 characters whole (Edge, on GitHub's machine).
 
 ## The first signed-in Steam claim (Dec 22 2026)
 
