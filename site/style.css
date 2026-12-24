@@ -1,5 +1,5 @@
 /* The page is the app's icon, taken apart: yellow paper, a red ribbon, a cream box and a D-pad. */
-@font-face { font-family: "Bagel Fat One"; src: url(fonts/bagel-fat-one.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Fredoka; src: url(fonts/fredoka.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
 @font-face { font-family: Rubik; src: url(fonts/rubik.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
 
 :root {
@@ -13,8 +13,8 @@
 * { box-sizing: border-box; margin: 0; }
 html { scroll-behavior: smooth; }
 body { background: var(--paper); color: var(--pad); font: 400 1.125rem/1.55 Rubik, system-ui, sans-serif; overflow-x: clip; }
-h1, h2 { font-family: "Bagel Fat One", Rubik, sans-serif; font-weight: 400; text-wrap: balance; }
-h1 { font-size: clamp(3.2rem, 7.2vw, 6.4rem); line-height: .95; letter-spacing: -.01em; }
+h1, h2 { font-family: Fredoka, Rubik, sans-serif; font-weight: 700; text-wrap: balance; }
+h1 { font-size: clamp(3.2rem, 7.2vw, 6.4rem); line-height: .95; letter-spacing: -.025em; }
 h2 { font-size: clamp(2.3rem, 4.6vw, 3.8rem); line-height: 1; }
 h3 { font-size: 1.35rem; line-height: 1.25; font-weight: 700; }
 p { text-wrap: pretty; }
@@ -25,7 +25,7 @@ a { color: inherit; text-underline-offset: .2em; }
 .pitch { padding-block: 24px 64px; }
 .name { display: flex; align-items: center; gap: 10px; margin-bottom: 36px; font-weight: 600; }
 /* A gift tag: the paper shows through its hole. */
-.tag { width: fit-content; margin: 0 0 26px 4px; padding: 10px 26px 11px 50px; border-radius: 26px 12px 12px 26px; background: radial-gradient(circle at 26px 50%, var(--paper) 7px, var(--box) 7.5px); font: 400 1.7rem/1.2 "Bagel Fat One", Rubik, sans-serif; rotate: -3deg; }
+.tag { width: fit-content; margin: 0 0 26px 4px; padding: 10px 26px 11px 50px; border-radius: 26px 12px 12px 26px; background: radial-gradient(circle at 26px 50%, var(--paper) 7px, var(--box) 7.5px); font: 700 1.7rem/1.2 Fredoka, Rubik, sans-serif; rotate: -3deg; }
 .lead + .lead { margin-top: -18px; }
 .lead { max-width: 31em; margin: 44px 0 32px; font-size: 1.25rem; }
 .button { display: inline-block; padding: 20px 34px; border-radius: 20px; background: var(--pad); color: var(--box); font-size: 1.3rem; font-weight: 700; text-decoration: none; box-shadow: 0 6px 0 #a8650a; transition: transform .1s, box-shadow .1s; }
@@ -43,12 +43,12 @@ a { color: inherit; text-underline-offset: .2em; }
 @keyframes pop { from { transform: translate(-20%, 250%) rotate(-17deg) scale(1.38); } }
 
 .ribbon { position: relative; background: var(--ribbon); color: #fff; }
-.ribbon ul { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 36px; padding: 26px var(--side); list-style: none; font: 400 clamp(1.5rem, 2.5vw, 2.05rem)/1.2 "Bagel Fat One", Rubik, sans-serif; }
+.ribbon ul { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 36px; padding: 26px var(--side); list-style: none; font: 700 clamp(1.5rem, 2.5vw, 2.05rem)/1.2 Fredoka, Rubik, sans-serif; }
 
 .setup { background: var(--box); padding: 104px var(--side) 112px; }
 .setup ol { display: grid; grid-template-columns: repeat(4, 1fr); gap: 36px; margin-top: 56px; padding: 0; list-style: none; counter-reset: step; }
 .setup li { counter-increment: step; }
-.setup li::before { content: counter(step); display: block; margin-bottom: 14px; color: var(--ribbon); font: 400 4.4rem/1 "Bagel Fat One", Rubik, sans-serif; }
+.setup li::before { content: counter(step); display: block; margin-bottom: 14px; color: var(--ribbon); font: 700 4.4rem/1 Fredoka, Rubik, sans-serif; }
 .setup h3 { margin-bottom: 8px; }
 
 .facts { padding: 104px var(--side) 120px; }
