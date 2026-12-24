@@ -97,8 +97,8 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in FGCD's window and the form the other time. If
   it cannot be passed there, Epic does not work on Linux.
 - [ ] **Look at the macOS side of the audit's fixes:** notifications and the menu were not seen there.
-- [ ] **Sign in with Google, to the end** (**owner**, by hand), at least on Epic. Its page opens on all three systems. Once it is sure to
-  work, the sign-in windows' titles can stop asking for email and password.
+- [ ] **Sign in with Google, to the end** (**owner**, by hand), on macOS and Linux. Done for Epic on Windows on Dec 24 2026. Its page opens
+  on all three systems. Once it is sure to work, the sign-in windows' titles can stop asking for email and password.
 - [ ] Languages other than English.
 - [ ] The smaller limits marked `shortcut:` in the code.
 
