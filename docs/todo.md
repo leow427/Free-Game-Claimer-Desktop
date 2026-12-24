@@ -69,7 +69,6 @@ Claim now and scheduled runs include it from then on.
   but nothing of a release is built before the **owner** says so.
 - [ ] **Two checks for `scripts/release-files.sh`,** if the **owner** agrees: that it builds what is on GitHub's `main`, and that the
   version was not released before.
-- [ ] **Start at login on by default?** (**owner**) It is off now, so FGCD claims nothing after a restart until it is opened.
 - [ ] **Make the files of a release once** with `scripts/release-files.sh`, which also notarizes them, and open the app from the .dmg
   on an Intel Mac too, if there is one.
 - [ ] **Try linking with an Epic account that is not linked at Amazon** (**owner** wants it easy). FGCD now says that it is needed

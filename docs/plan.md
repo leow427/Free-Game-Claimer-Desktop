@@ -385,6 +385,10 @@ FGCD needs next to nothing. What they led to:
 - **IndieGala is left alone while it is off.** Upstream asked it in every run.
 - **A store window ends itself** five minutes after its hour, even when its page hangs.
 - **Start at login refuses an app opened from a disk image,** which would be gone at the next start.
+- **Start at login is on for a new user** (the owner, Dec 24 2026), with a switch in the window too. Off, FGCD claimed nothing after a
+  restart, and the only word about it was the last line of the first steps. FGCD turns it on once, at its first start from a place
+  where it can stay, and `is_login_settled` in `tray.json` then keeps it as the user leaves it. Whoever had FGCD before that keeps
+  what they had. Development builds and copies with `FGCD_DATA_DIR` never turn it on by themselves.
 - **If the menu bar part fails inside, FGCD ends** instead of leaving an icon that does nothing.
 
 **Tried in a test copy** with empty data (Dec 23 2026): the first start, "Claim now" signed out, which now says "you're not signed
@@ -681,8 +685,8 @@ found. Nobody has signed in or claimed a game there. What is known to differ:
   `open.request` for the first.
 - Links from the window reach the browser on Linux with a token that lets it come to the front. GNOME shows nothing otherwise.
 - FGCD knows whether there is a network on macOS and Linux, not on Windows.
-- A desktop without tray icons (GNOME without the AppIndicator extension) has no menu, so no Quit and no Start at login. The window
-  comes back by starting FGCD again.
+- A desktop without tray icons (GNOME without the AppIndicator extension) has no menu, so no Quit. The window, with the switch for
+  Start at login, comes back by starting FGCD again.
 - `fgcd log` probably prints nothing in a Windows release build.
 - The installers are an NSIS setup for this user on Windows and a .deb on Linux ([releasing.md](releasing.md)). Only an installed
   FGCD has its own name on Windows' notifications: the name comes from its entry in the Start menu.

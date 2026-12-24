@@ -7,7 +7,8 @@ import { withWindowTexts } from "./window-texts";
 import { storage } from "./window-storage";
 
 // From Rust, like the page's first values.
-declare const __fgcdWayBack: string;
+declare const __fgcdGiftBox: string;
+declare const __fgcdStartsAtLogin: boolean;
 declare const __fgcdClock: string | null;
 
 const hourCycle = __fgcdClock ?? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle;
@@ -52,7 +53,7 @@ export const browser = {
     action: { setBadgeText: ({ text }: { text: string }) => call("badge", { text }) },
     alarms: { get: async (name: string) => (await call("alarmGet", { name })) ?? undefined },
     // English, with the 12 or 24 hours of the user's system.
-    i18n: { ...createI18n(withWindowTexts(catalog, __fgcdWayBack)), getUILanguage: () => `en-u-hc-${hourCycle}` },
+    i18n: { ...createI18n(withWindowTexts(catalog, __fgcdGiftBox, __fgcdStartsAtLogin)), getUILanguage: () => `en-u-hc-${hourCycle}` },
     // Upstream asks only for its own stores' sites and for notifications, which FGCD all has.
     permissions: { contains: async () => true, request: async () => true, onAdded: never, onRemoved: never },
     runtime: {
