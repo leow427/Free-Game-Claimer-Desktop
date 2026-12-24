@@ -122,10 +122,12 @@ pub fn open(
 ///
 /// A window of FGCD's own. On macOS wry never closes the one it would make: `close_finished_popups` does. On Windows that one
 /// stays open after FGCD's process has ended. On Linux it is 200 pixels high, with the whole address as its title.
-pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
+/// `opener` is the label of the window that asked for it.
+pub fn open_popup(app: &AppHandle, opener: &str, label: &str, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
     // The webview loads the popup's address by itself once it has the window.
     let blank = WebviewUrl::External(Url::parse("about:blank").expect("a valid address"));
-    let popup = builder(app, label, blank)
+    let has_position = features.position().is_some();
+    let builder = builder(app, label, blank)
         // "Sign in with Google" stays an empty page. A page that loads puts its own title here.
         .title("Stays empty? Close this and use your email and password")
         .focused(true)
@@ -136,9 +138,8 @@ pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> 
             if !title.is_empty() {
                 let _ = window.set_title(&title);
             }
-        })
-        .build();
-    match popup {
+        });
+    match keep_above(builder, app.get_webview_window(opener), has_position).build() {
         Ok(window) => {
             // A page that closes itself takes only the webview with it there.
             #[cfg(target_os = "linux")]
@@ -160,10 +161,36 @@ pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> 
     }
 }
 
+/// Keeps a popup above the window that asked for it. It opens without that if it has to: `parent` does the same, but takes
+/// the builder with it when it fails. Not on macOS, where the popup would move along with its opener.
+#[cfg_attr(not(target_os = "windows"), expect(unused_variables))]
+fn keep_above<'a>(
+    popup: WebviewWindowBuilder<'a, Wry, AppHandle>,
+    opener: Option<WebviewWindow>,
+    has_position: bool,
+) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    #[cfg(target_os = "windows")]
+    if let Some(owner) = opener.and_then(|opener| opener.hwnd().ok()) {
+        // Windows gives an owned window no taskbar button, so a minimised one would be hard to find again.
+        let popup = popup.owner_raw(owner).minimizable(false);
+        // Windows puts an owned window in the screen's corner by default.
+        return if has_position { popup } else { popup.center() };
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(opener) = opener.and_then(|opener| opener.gtk_window().ok()) {
+        return popup.transient_for_raw(&opener);
+    }
+    popup
+}
+
+fn popups(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> {
+    app.webview_windows().into_iter().filter(|(label, _)| label.starts_with(POPUP_PREFIX)).map(|(_, popup)| popup)
+}
+
 /// Closes each popup that its page, or the page that opened it, asked to be closed. WebKit then says so in
 /// `window.closed` and leaves the window to the program. A page that lies about it only closes its own popup.
 pub fn close_finished_popups(app: &AppHandle) {
-    for (_, popup) in app.webview_windows().into_iter().filter(|(label, _)| label.starts_with(POPUP_PREFIX)) {
+    for popup in popups(app) {
         #[cfg(target_os = "windows")]
         if is_empty(&popup) {
             let _ = popup.destroy();
@@ -213,6 +240,17 @@ pub fn show(window: &WebviewWindow) {
     let _ = window.set_visible_on_all_workspaces(false);
 }
 
+/// For a window that may have popups, which `show` alone would cover.
+pub fn show_with_popups(window: &WebviewWindow) {
+    show(window);
+    for popup in popups(window.app_handle()) {
+        // Hiding the opener, as `raise` does, unties the two on Wayland. A popup shown anew is tied again.
+        #[cfg(target_os = "linux")]
+        let _ = popup.hide();
+        show(&popup);
+    }
+}
+
 pub const SCHEME: &str = "fgcd";
 
 fn is_own_page(url: &Url) -> bool {
@@ -255,5 +293,100 @@ mod tests {
             assert!(is_own_page(&Url::parse(own).unwrap()));
         }
         assert!(!is_own_page(&Url::parse("https://store.epicgames.com/").unwrap()));
+    }
+
+    /// The opener comes to the front, as after a click in it. GitHub's machine runs this: real windows do not belong on
+    /// the screen of someone who only runs the tests.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_popup_stays_above_its_opener() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use tauri::RunEvent;
+
+        if std::env::var_os("CI").is_none() {
+            return;
+        }
+        let mut context = tauri::generate_context!();
+        // Never the data store with the user's sessions.
+        context.config_mut().identifier.push_str(".popup-test");
+        let app = tauri::Builder::default().any_thread().build(context).unwrap();
+        let (handle, count) = (app.handle().clone(), AtomicU32::new(0));
+        let opener = builder(app.handle(), "opener", WebviewUrl::External("about:blank".parse().unwrap()))
+            .on_new_window(move |_, features| {
+                open_popup(&handle, "opener", &format!("{POPUP_PREFIX}{}", count.fetch_add(1, Ordering::Relaxed)), features)
+            })
+            .build()
+            .unwrap();
+        let checks = std::thread::spawn(move || {
+            let app = opener.app_handle().clone();
+            let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check_popups(&opener)));
+            app.exit(0);
+            checked
+        });
+        app.run_return(|_, event| {
+            if let RunEvent::ExitRequested { api, code: None, .. } = event {
+                api.prevent_exit();
+            }
+        });
+        if let Err(panic) = checks.join().unwrap() {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn check_popups(opener: &WebviewWindow) {
+        use std::ffi::c_void;
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetWindow(window: *mut c_void, command: u32) -> *mut c_void;
+            fn SetWindowPos(window: *mut c_void, after: *mut c_void, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
+        }
+        const GW_HWNDPREV: u32 = 3;
+        const GW_OWNER: u32 = 4;
+        const HWND_TOP: *mut c_void = std::ptr::null_mut();
+        const SWP_NOSIZE_NOMOVE_NOACTIVATE: u32 = 0x13;
+
+        let app = opener.app_handle();
+        let wait_for = |what: &str, is_so: &dyn Fn() -> bool| {
+            let started = Instant::now();
+            while !is_so() {
+                assert!(started.elapsed() < Duration::from_secs(60), "waited too long for {what}");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        let open = |label: &str| {
+            opener.eval("window.open('about:blank', '', 'width=400,height=300')").unwrap();
+            wait_for("the popup", &|| app.get_webview_window(label).is_some_and(|popup| popup.is_visible().unwrap_or(false)));
+            app.get_webview_window(label).unwrap()
+        };
+        let popup = open("popup-0");
+        let (below, above) = (opener.hwnd().unwrap().0, popup.hwnd().unwrap().0);
+        // SAFETY: these take any handle.
+        let next_above = |window| unsafe { GetWindow(window, GW_HWNDPREV) };
+        let is_above = || std::iter::successors(Some(below), |window| Some(next_above(*window)).filter(|next| !next.is_null())).any(|window| window == above);
+
+        assert_ne!(unsafe { SetWindowPos(below, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE_NOMOVE_NOACTIVATE) }, 0);
+        assert!(is_above(), "the opener covers its popup");
+        assert_eq!(unsafe { GetWindow(above, GW_OWNER) }, below);
+        assert!(!popup.is_minimizable().unwrap());
+        assert!(popup.outer_position().unwrap().y > 0, "the popup is in the screen's corner");
+
+        // The popup is not linked to its opener from its very first moment.
+        wait_for("window.opener", &|| {
+            let (answers, answered) = mpsc::channel();
+            popup.eval_with_callback("window.opener !== null", move |raw| drop(answers.send(raw))).unwrap();
+            answered.recv_timeout(Duration::from_secs(60)).unwrap() == "true"
+        });
+
+        popup.eval("window.close()").unwrap();
+        wait_for("a finished popup to close", &|| {
+            close_finished_popups(app);
+            app.get_webview_window("popup-0").is_none()
+        });
+        open("popup-1");
+        opener.destroy().unwrap();
+        wait_for("the popup to close with its opener", &|| app.get_webview_window("popup-1").is_none());
     }
 }
