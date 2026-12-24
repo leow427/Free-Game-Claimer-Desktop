@@ -171,7 +171,8 @@ fn keep_above<'a>(
 ) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
     #[cfg(target_os = "windows")]
     if let Some(owner) = opener.and_then(|opener| opener.hwnd().ok()) {
-        let popup = popup.owner_raw(owner);
+        // Windows gives an owned window no taskbar button, so a minimised one would be hard to find again.
+        let popup = popup.owner_raw(owner).minimizable(false);
         // Windows puts an owned window in the screen's corner by default.
         return if has_position { popup } else { popup.center() };
     }
@@ -354,11 +355,15 @@ mod tests {
         assert_ne!(unsafe { SetWindowPos(below, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE_NOMOVE_NOACTIVATE) }, 0);
         assert!(is_above(), "the opener covers its popup");
         assert_eq!(unsafe { GetWindow(above, GW_OWNER) }, below);
+        assert!(!popup.is_minimizable().unwrap());
         assert!(popup.outer_position().unwrap().y > 0, "the popup is in the screen's corner");
 
-        let (answers, answered) = mpsc::channel();
-        popup.eval_with_callback("window.opener !== null", move |raw| drop(answers.send(raw))).unwrap();
-        assert_eq!(answered.recv_timeout(Duration::from_secs(60)).unwrap(), "true");
+        // The popup is not linked to its opener from its very first moment.
+        wait_for("window.opener", &|| {
+            let (answers, answered) = mpsc::channel();
+            popup.eval_with_callback("window.opener !== null", move |raw| drop(answers.send(raw))).unwrap();
+            answered.recv_timeout(Duration::from_secs(60)).unwrap() == "true"
+        });
 
         popup.eval("window.close()").unwrap();
         wait_for("a finished popup to close", &|| {
