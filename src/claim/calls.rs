@@ -21,6 +21,8 @@ pub struct OpenCall {
     pub tab: u64,
     responder: UriSchemeResponder,
     deadline: Instant,
+    /// The store asked, for a request of the background's.
+    host: Option<String>,
 }
 
 impl Host {
@@ -152,16 +154,17 @@ impl Host {
         let Some(host) = call["url"].as_str().and_then(store_host) else {
             return respond(responder, Err("not a store's address".into()));
         };
+        self.asked_hosts.entry(host.clone()).or_insert(false);
         let open = self.tabs.iter().find(|(_, tab)| tab.fetches_for.as_deref() == Some(&host)).map(|(id, _)| *id);
         // A page that is small on most sites, with no scripts of the store's. IndieGala answers it with a page of its
         // own, scripts included.
         let tab = match open {
             Some(id) => Ok(id),
-            None => self.open_window(&format!("https://{host}/robots.txt"), "FGCD", false, &[], Some(host)),
+            None => self.open_window(&format!("https://{host}/robots.txt"), "FGCD", false, &[], Some(host.clone())),
         };
         match tab {
             Ok(id) => {
-                let n = self.open_call(id, responder);
+                let n = self.open_call(id, responder, Some(host));
                 let item = json!({ "kind": "fetch", "n": n, "url": call["url"], "init": call["init"] });
                 self.tabs.get_mut(&id).expect("the tab is open").mailbox.push(item);
             }
@@ -182,7 +185,7 @@ impl Host {
         if !self.tabs[&id].has_page {
             return respond(responder, Err(NOBODY_LISTENS.into()));
         }
-        let n = self.open_call(id, responder);
+        let n = self.open_call(id, responder, None);
         let item = json!({ "kind": "message", "n": n, "message": call["message"] });
         self.tabs.get_mut(&id).expect("the tab is open").mailbox.push(item);
     }
@@ -197,7 +200,7 @@ impl Host {
             if store_host(self.tabs[&id].url.as_str()).is_none() {
                 return respond(responder, Err("Cannot access contents of the page".into()));
             }
-            let n = self.open_call(id, responder);
+            let n = self.open_call(id, responder, None);
             let events = self.events.clone();
             self.handle.execute(&self.tabs[&id].window, n, source, &call["args"], move |raw| {
                 let _ = events.send(HostEvent::Executed(n, raw));
@@ -224,14 +227,17 @@ impl Host {
         }
     }
 
-    fn open_call(&mut self, tab: u64, responder: UriSchemeResponder) -> u64 {
+    fn open_call(&mut self, tab: u64, responder: UriSchemeResponder, host: Option<String>) -> u64 {
         let n = self.next_number();
-        self.open_calls.insert(n, OpenCall { tab, responder, deadline: Instant::now() + CALL_TIMEOUT });
+        self.open_calls.insert(n, OpenCall { tab, responder, deadline: Instant::now() + CALL_TIMEOUT, host });
         n
     }
 
     pub fn settle_call(&mut self, n: u64, result: Result<Value, String>) {
         if let Some(call) = self.open_calls.remove(&n) {
+            if let Some(host) = call.host.filter(|_| result.is_ok()) {
+                self.asked_hosts.insert(host, true);
+            }
             respond(call.responder, result);
         }
     }

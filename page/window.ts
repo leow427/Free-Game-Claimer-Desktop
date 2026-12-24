@@ -9,7 +9,10 @@ import "@/entrypoints/popup/main.tsx";
 // After upstream's stylesheet, which it changes.
 import "./window.css";
 
-Object.assign(globalThis, { __fgcd: { storageChanged, notice } });
+// A line under upstream's "Checked at …", which window.css adds.
+const nextCheck = (text: string) => document.documentElement.style.setProperty("--fgcd-next-check", JSON.stringify(text));
+
+Object.assign(globalThis, { __fgcd: { storageChanged, notice, nextCheck } });
 
 // Every link leaves the window: Rust opens a store's sign-in page in FGCD's own window and the rest in the browser.
 document.addEventListener("click", async (event) => {

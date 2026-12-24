@@ -15,10 +15,11 @@ use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
 use tauri::{Manager, RunEvent, Theme, UriSchemeResponder, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::attempts::now_ms;
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
-use crate::storage::{BADGE_KEY, INSTALLED_KEY, Storage, write_private};
+use crate::storage::{BADGE_KEY, INSTALLED_KEY, LAST_RUN_KEY, Storage, write_private};
 use crate::store_window::{self, SCHEME};
 use crate::upstream::{UPSTREAM, https_host, store_host};
 use crate::{notify, tray};
@@ -34,10 +35,12 @@ pub enum Word {
 }
 
 /// What the tray's one claim run or sign-in window is doing.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub is_busy: bool,
     pub is_claiming: bool,
+    /// The store whose sign-in window is open, by its id.
+    pub signing_in: Option<String>,
 }
 
 const WINDOW: &str = "main";
@@ -107,9 +110,9 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
                 .initialization_script(format!(
-                    "const __fgcdStorage = {}; const __fgcdGiftBox = {};",
+                    "const __fgcdStorage = {}; const __fgcdWayBack = {};",
                     json!(first_values),
-                    json!(notify::GIFT_BOX)
+                    json!(way_back())
                 ))
                 .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost"))
                 .on_page_load(move |_, payload| {
@@ -123,7 +126,8 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             let window = builder.build()?;
             listen_to_tray(window.clone(), events);
             let first_keys = first_values.into_iter().map(|(key, _)| key).collect();
-            let main = MainWindow { window, storage, first_keys, state: State::default(), is_loaded: false, claims: Vec::new() };
+            let state = State::default();
+            let main = MainWindow { window, storage, first_keys, state, next_check: String::new(), is_loaded: false, claims: Vec::new() };
             std::thread::spawn(move || main.run(&received));
             Ok(())
         })
@@ -178,12 +182,38 @@ fn page_values(storage: &Storage) -> Map<String, Value> {
     values
 }
 
+/// Whether each store is signed in, for the page. Not that a store is signed out while its sign-in window is open: the warning
+/// would come up just as the user signs in.
+fn login_values<'a>(storage: &'a Storage, signing_in: Option<&'a str>) -> impl Iterator<Item = (String, Value)> + 'a {
+    UPSTREAM.stores.iter().map(move |store| {
+        let key = format!("local:{}", store.login_key);
+        let value = storage.get(&key).clone();
+        let is_known = value == false && signing_in == Some(&store.id);
+        (key, if is_known { Value::Null } else { value })
+    })
+}
+
+/// Under "Claim automatically", and empty while that is off or a check is running.
+fn next_check(storage: &Storage, is_claiming: bool, now: u64) -> String {
+    let is_waiting = !is_claiming && *storage.get("local:active") != false;
+    if is_waiting { schedule::next_check_line(storage, now) } else { String::new() }
+}
+
+/// How the window comes back once it is closed, for the welcome steps.
+fn way_back() -> String {
+    let start_at_login =
+        if cfg!(target_os = "windows") { "Right-click it and turn on Start at login" } else { "Turn on Start at login there" };
+    format!("click {}. {start_at_login}", notify::GIFT_BOX)
+}
+
 struct MainWindow {
     window: WebviewWindow,
     storage: Storage,
     /// Of the values the page starts with, also when it is loaded again.
     first_keys: Vec<String>,
     state: State,
+    /// What the page shows of the schedule.
+    next_check: String,
     is_loaded: bool,
     /// Clicks on a card's Claim, answered when no claim run is going (any more).
     claims: Vec<UriSchemeResponder>,
@@ -203,13 +233,14 @@ impl MainWindow {
                 }
                 Ok(WindowEvent::Loaded) => {
                     self.is_loaded = true;
+                    self.next_check.clear();
                     self.show_all();
                     self.show_state();
                 }
                 Ok(WindowEvent::Tray(state)) => {
                     self.state = state;
                     self.show_state();
-                    if !state.is_claiming {
+                    if !self.state.is_claiming {
                         // Upstream's card then frees its button; one that was claimed has none any more.
                         self.claims.drain(..).for_each(|responder| respond(responder, Err("the run is over".into())));
                     }
@@ -219,6 +250,7 @@ impl MainWindow {
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             self.show_changes();
+            self.show_next_check();
         }
     }
 
@@ -235,7 +267,17 @@ impl MainWindow {
 
     fn show_state(&self) {
         if self.is_loaded {
-            self.tell_page(&Map::from_iter([(IS_CLAIMING_KEY.into(), json!(self.state.is_claiming))]));
+            let is_claiming = (IS_CLAIMING_KEY.to_string(), json!(self.state.is_claiming));
+            let logins = login_values(&self.storage, self.state.signing_in.as_deref());
+            self.tell_page(&logins.chain([is_claiming]).collect());
+        }
+    }
+
+    fn show_next_check(&mut self) {
+        let next_check = next_check(&self.storage, self.state.is_claiming, now_ms());
+        if self.is_loaded && next_check != self.next_check {
+            let _ = self.window.eval(format!("__fgcd.nextCheck({})", json!(next_check)));
+            self.next_check = next_check;
         }
     }
 
@@ -250,9 +292,16 @@ impl MainWindow {
     fn show_changes(&mut self) {
         // Those from before the page could take them wait in `storage`.
         if self.is_loaded {
-            let changes = self.storage.refresh().unwrap_or_default().into_iter();
-            let shown = changes.filter(|change| change.key.starts_with("local:") && change.key != IS_CLAIMING_KEY);
-            self.tell_page(&shown.map(|change| (change.key, change.new)).collect());
+            let changes = self.storage.refresh().unwrap_or_default();
+            if let Some(summary) = changes.iter().find(|change| change.key == LAST_RUN_KEY).and_then(|run| run.new["summary"].as_str()) {
+                self.say(&format!("Check finished: {summary}."));
+            }
+            let shown = changes.into_iter().filter(|change| change.key.starts_with("local:") && change.key != IS_CLAIMING_KEY);
+            let mut shown: Map<String, Value> = shown.map(|change| (change.key, change.new)).collect();
+            for (key, value) in login_values(&self.storage, self.state.signing_in.as_deref()) {
+                shown.entry(key).and_modify(|shown| *shown = value);
+            }
+            self.tell_page(&shown);
         }
     }
 
@@ -455,13 +504,37 @@ mod tests {
         for words in ["your Mac", "menu bar", "taskbar", "system tray"] {
             assert!(!page.contains(words), "\"{words}\" is not true on every system");
         }
-        assert!(page.contains("__fgcdGiftBox"));
-        assert_eq!(notify::GIFT_BOX.contains("menu bar"), cfg!(target_os = "macos"));
+        assert!(page.contains("__fgcdWayBack"));
+        assert_eq!(way_back().contains("menu bar"), cfg!(target_os = "macos"));
+    }
+
+    #[test]
+    fn a_store_the_user_is_signing_in_to_is_not_called_signed_out() {
+        let mut storage = storage();
+        storage.set("local:gogLoggedIn", json!(false)).unwrap();
+        storage.set("local:epicLoggedIn", json!(false)).unwrap();
+        let shown = |storage: &Storage, signing_in| {
+            let values: Map<String, Value> = login_values(storage, signing_in).collect();
+            (values["local:gogLoggedIn"].clone(), values["local:epicLoggedIn"].clone())
+        };
+        assert_eq!(shown(&storage, None), (json!(false), json!(false)));
+        assert_eq!(shown(&storage, Some("gog")), (Value::Null, json!(false)));
+        storage.set("local:gogLoggedIn", json!(true)).unwrap();
+        assert_eq!(shown(&storage, Some("gog")).0, json!(true));
+    }
+
+    #[test]
+    fn the_window_says_when_the_next_check_is() {
+        let mut storage = storage();
+        assert_eq!(next_check(&storage, false, 0), "Next check within the hour");
+        assert_eq!(next_check(&storage, true, 0), "");
+        storage.set("local:active", json!(false)).unwrap();
+        assert_eq!(next_check(&storage, false, 0), "", "it would not come");
     }
 
     #[test]
     fn the_trays_words_arrive_as_one_line_each() {
-        for word in [Word::Show, Word::State(State { is_busy: true, is_claiming: false }), Word::Say("a\nb".into())] {
+        for word in [Word::Show, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()) }), Word::Say("a\nb".into())] {
             let line = serde_json::to_string(&word).unwrap();
             assert!(!line.contains('\n'));
             assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);

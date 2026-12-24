@@ -149,7 +149,7 @@ fn ago(now: u64, at: u64) -> String {
     let hours = now.saturating_sub(at) / (60 * 60 * 1000);
     let (count, unit) = if hours < 24 { (hours, "hour") } else { (hours / 24, "day") };
     match count {
-        0 => "just now".into(),
+        0 => "less than an hour ago".into(),
         1 => format!("1 {unit} ago"),
         _ => format!("{count} {unit}s ago"),
     }
@@ -261,8 +261,8 @@ mod tests {
 
     #[test]
     fn the_last_run_says_when() {
-        assert_eq!(ago(NOW, NOW + HOUR_MS), "just now", "the clock was set back");
-        assert_eq!(ago(NOW, NOW - HOUR_MS + 1), "just now");
+        assert_eq!(ago(NOW, NOW + HOUR_MS), "less than an hour ago", "the clock was set back");
+        assert_eq!(ago(NOW, NOW - HOUR_MS + 1), "less than an hour ago");
         assert_eq!(ago(NOW, NOW - HOUR_MS), "1 hour ago");
         assert_eq!(ago(NOW, NOW - 24 * HOUR_MS + 1), "23 hours ago");
         assert_eq!(ago(NOW, NOW - 24 * HOUR_MS), "1 day ago");

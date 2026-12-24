@@ -41,7 +41,7 @@ use calls::OpenCall;
 pub use options::parse_args;
 use options::{ClaimOptions, Trigger};
 use renewal::Renewal;
-use summary::GameResult;
+use summary::{GameResult, Stores};
 use tabs::Tab;
 
 const BACKGROUND_WINDOW: &str = "background";
@@ -182,6 +182,8 @@ struct Host {
     handle: Handle,
     tabs: HashMap<u64, Tab>,
     open_calls: HashMap<u64, OpenCall>,
+    /// The hosts asked for the background, and whether they ever answered.
+    asked_hosts: HashMap<String, bool>,
     /// Messages handed to the background: the tab and entry each answer goes to.
     open_messages: HashMap<u64, (u64, String, u64)>,
     renewal: Option<Renewal>,
@@ -214,8 +216,8 @@ impl Host {
     ) -> Host {
         let last_opened = storage.get(LAST_OPENED_KEY).clone();
         let last_prize = storage.get(WHEEL_PRIZE_KEY).clone();
-        let is_renewal_tried = !renewal::is_worth_a_try(storage.get(renewal::EPIC_LOGIN_KEY));
-        Host {
+        let was_signed_in = renewal::was_signed_in(&storage);
+        let mut host = Host {
             app,
             background,
             trigger: options.trigger,
@@ -231,9 +233,10 @@ impl Host {
             handle: Handle::new(),
             tabs: HashMap::new(),
             open_calls: HashMap::new(),
+            asked_hosts: HashMap::new(),
             open_messages: HashMap::new(),
             renewal: None,
-            is_renewal_tried,
+            is_renewal_tried: !was_signed_in,
             registered: Vec::new(),
             fired: Vec::new(),
             last_number: 0,
@@ -242,7 +245,11 @@ impl Host {
             idle_since: None,
             results: Vec::new(),
             failure: None,
+        };
+        if was_signed_in {
+            host.store(renewal::WAS_SIGNED_IN_KEY, json!(true));
         }
+        host
     }
 
     fn run(mut self, received: &Receiver<HostEvent>) -> i32 {
@@ -318,14 +325,14 @@ impl Host {
         // It is the page's own text and may be a code, so the log only says that there was one.
         let logged = summary::with_prize(&self.results, prize.as_ref().map(|_| "a prize"));
         let results = summary::with_prize(&self.results, prize.as_deref());
-        let unclaimed = listed::unclaimed(&self.storage, now_ms());
-        let summary = summary::summary(&results, self.failure.as_deref(), unclaimed);
+        let stores = Stores { unclaimed: listed::unclaimed(&self.storage, now_ms()), unreached: summary::unreached(&self.asked_hosts) };
+        let summary = summary::summary(&results, self.failure.as_deref(), &stores);
         let is_scheduled = self.trigger == Trigger::Scheduled;
         let before = self.storage.get(LAST_RUN_KEY);
-        if let Some(run) = summary::last_run(&results, self.failure.as_deref(), unclaimed, is_scheduled, before, now_ms()) {
+        if let Some(run) = summary::last_run(&results, self.failure.as_deref(), &stores, is_scheduled, before, now_ms()) {
             self.store(LAST_RUN_KEY, run);
         }
-        self.log.record(&Event::ClaimRunEnded { summary: summary::summary(&logged, self.failure.as_deref(), unclaimed) });
+        self.log.record(&Event::ClaimRunEnded { summary: summary::summary(&logged, self.failure.as_deref(), &stores) });
         let mode = if self.trigger == Trigger::DryRun { " --dry-run (nothing ordered)" } else { "" };
         // Not `println!`, which panics when nobody reads stdout any more.
         let _ = writeln!(std::io::stdout(), "fgcd claim{mode}: {summary}");

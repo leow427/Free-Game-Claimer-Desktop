@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::notify::GIFT_BOX;
+use crate::notify::{GIFT_BOX, MENU_CLICK};
 use crate::storage::write_private;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
@@ -196,7 +196,7 @@ pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u6
     if !urgent.is_empty() {
         let choice = if let [title] = urgent[..] { format!("choose \"Claim {title}\"") } else { "claim them there".into() };
         let titles = urgent.join(", ");
-        lines.push(format!("{titles}: the store wants to see that you're human. Click {GIFT_BOX} and {choice}."));
+        lines.push(format!("{titles}: the store wants to see that you're human. {MENU_CLICK} {GIFT_BOX} and {choice}."));
     }
     if !untold.is_empty() {
         let titles: Vec<&str> = untold.iter().map(|(_, (title, _))| title.as_str()).collect();
@@ -226,7 +226,7 @@ pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: 
     }
     let due: Vec<&str> = signed_out.iter().copied().filter(|store| told.signed_out.insert(store.to_string())).collect();
     (!due.is_empty()).then(|| {
-        format!("FGCD isn't signed in to {}, so it can't claim there. Click {GIFT_BOX} and choose Sign in.", due.join(", "))
+        format!("FGCD isn't signed in to {}, so it can't claim there. {MENU_CLICK} {GIFT_BOX} and choose Sign in.", due.join(", "))
     })
 }
 
@@ -238,7 +238,7 @@ pub fn code_notice(codes: &[&str], told: &mut Told, is_user_present: bool) -> Op
     }
     let due: Vec<&str> = codes.iter().copied().filter(|title| told.codes.insert(title.to_string())).collect();
     (!due.is_empty()).then(|| {
-        format!("{}: you have to redeem the code yourself. Click {GIFT_BOX} and choose \"Codes to redeem yourself\".", due.join(", "))
+        format!("{}: you have to redeem the code yourself. {MENU_CLICK} {GIFT_BOX} and choose \"Codes to redeem yourself\".", due.join(", "))
     })
 }
 
@@ -447,14 +447,14 @@ mod tests {
         let mut pending = pending_after(3, None);
         assert_eq!(
             notice(&pending, &mut Told::default(), true, NOW).unwrap(),
-            format!("Some Game: the store wants to see that you're human. Click {GIFT_BOX} and choose \"Claim Some Game\".")
+            format!("Some Game: the store wants to see that you're human. {MENU_CLICK} {GIFT_BOX} and choose \"Claim Some Game\".")
         );
         for _ in 0..3 {
             pending.needs_user("p/another", "Another", None, true, NOW);
         }
         assert_eq!(
             notice(&pending, &mut Told::default(), true, NOW).unwrap(),
-            format!("Another, Some Game: the store wants to see that you're human. Click {GIFT_BOX} and claim them there.")
+            format!("Another, Some Game: the store wants to see that you're human. {MENU_CLICK} {GIFT_BOX} and claim them there.")
         );
     }
 

@@ -19,7 +19,7 @@ use tauri::{AppHandle, RunEvent};
 use crate::attempts::{Event, Log, now_ms};
 use crate::claim::link;
 use crate::flow::{self, Pending, Told};
-use crate::notify::GIFT_BOX;
+use crate::notify::{GIFT_BOX, MENU_CLICK};
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, Storage, is_damaged, set_aside, write_private};
 use crate::window::{State, Word};
@@ -44,6 +44,7 @@ const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is
 /// Left by a second start for the running FGCD.
 const OPEN_REQUEST: &str = "open.request";
 /// Between two looks for it: soon enough for a double-click to feel answered.
+#[cfg(not(target_os = "macos"))]
 const REQUEST_TICK: Duration = Duration::from_millis(500);
 /// Tells the start after an update, which is quiet as at login and waits for the old version to end.
 pub const UPDATED_FLAG: &str = "--updated";
@@ -84,7 +85,9 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
     }
     // One from before this start is answered by it.
     take_open_request(&data_dir);
-    if cfg!(not(target_os = "macos")) {
+    #[cfg(not(target_os = "macos"))]
+    {
+        notify::open_on_click(clicks.clone());
         let (data_dir, clicks) = (data_dir.clone(), clicks.clone());
         std::thread::spawn(move || {
             loop {
@@ -105,13 +108,23 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            let builder = TrayIconBuilder::new().tooltip(TITLE).show_menu_on_left_click(true);
+            let builder = TrayIconBuilder::new().tooltip(TITLE).show_menu_on_left_click(cfg!(not(target_os = "windows")));
             // One color, which macOS picks to suit the menu bar.
             #[cfg(target_os = "macos")]
             let builder = builder.icon_templated(tauri::include_image!("icons/tray.png"));
             #[cfg(not(target_os = "macos"))]
             let builder = builder.icon(app.default_window_icon().expect("the bundle has an icon").clone());
             let menu_clicks = clicks.clone();
+            #[cfg(target_os = "windows")]
+            let builder = {
+                use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+                let clicks = clicks.clone();
+                builder.on_tray_icon_event(move |_, event| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        let _ = clicks.send("open".into());
+                    }
+                })
+            };
             let tray = builder
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "quit" => {
@@ -569,9 +582,10 @@ impl Tray {
         }
         let what = self.child.as_ref().map(|child| child.what);
         // The first look-up too, or upstream's popup would offer a claim that is then refused.
-        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(is_claim_run) };
-        if window.told != Some(state) {
-            window.tell(&Word::State(state));
+        let signing_in = self.child.as_ref().filter(|child| child.what == SIGN_IN).and_then(|child| child.args.last().cloned());
+        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(is_claim_run), signing_in };
+        if window.told.as_ref() != Some(&state) {
+            window.tell(&Word::State(state.clone()));
             window.told = Some(state);
         }
     }
@@ -634,21 +648,21 @@ fn is_claim_run(what: &str) -> bool {
     ![SIGN_IN, STORE, UPDATING].contains(&what)
 }
 
-/// Whether a process did not start because the app is no longer there: on macOS its path stays the one it was started from.
+/// Whether a process did not start because the app is no longer where it was started: moved, or on Linux replaced by an update.
 fn is_app_gone(error: &std::io::Error) -> bool {
-    cfg!(target_os = "macos") && error.kind() == std::io::ErrorKind::NotFound
+    error.kind() == std::io::ErrorKind::NotFound
 }
 
 fn unreadable_notice(is_damaged: bool) -> String {
     if is_damaged {
-        return format!("FGCD's settings file is damaged, so it claims nothing. Click {GIFT_BOX} and choose \"Start over with empty settings\".");
+        return format!("FGCD's settings file is damaged, so it claims nothing. {MENU_CLICK} {GIFT_BOX} and choose \"Start over with empty settings\".");
     }
     "FGCD can't read its file storage.json, so it claims nothing. If a newer FGCD was installed before, install that one again.".into()
 }
 
 fn link_notice() -> String {
     format!(
-        "Amazon doesn't know your Epic account yet, so Prime Gaming's Epic games can't be claimed. Click {GIFT_BOX} and choose \
+        "Amazon doesn't know your Epic account yet, so Prime Gaming's Epic games can't be claimed. {MENU_CLICK} {GIFT_BOX} and choose \
         \"Link your Epic account at Amazon\"."
     )
 }
@@ -663,7 +677,7 @@ fn failure_notice(what: &str, code: Option<i32>) -> Option<String> {
         Some(0) => return None,
         Some(EXIT_BUSY) => "A claim run or a store window is already open.".into(),
         // It leaves its reason in storage when it can.
-        Some(1) if what == CLAIMING => format!("The claim run did not finish. Click {GIFT_BOX} and see \"Last run\"."),
+        Some(1) if what == CLAIMING => format!("The claim run did not finish. {MENU_CLICK} {GIFT_BOX} and see \"Last run\"."),
         _ if what == CLAIMING => "The claim run stopped unexpectedly.".into(),
         _ => "The store window closed because of an error.".into(),
     })
@@ -704,7 +718,7 @@ mod tests {
     #[test]
     fn an_app_that_was_moved_is_not_found() {
         use std::io::ErrorKind;
-        assert_eq!(is_app_gone(&ErrorKind::NotFound.into()), cfg!(target_os = "macos"));
+        assert!(is_app_gone(&ErrorKind::NotFound.into()));
         assert!(!is_app_gone(&ErrorKind::PermissionDenied.into()));
     }
 

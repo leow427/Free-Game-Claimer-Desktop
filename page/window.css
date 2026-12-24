@@ -74,6 +74,17 @@
   font-weight: 600;
 }
 
+/* From page/window.ts. */
+.group .last-check::after {
+  display: block;
+  content: var(--fgcd-next-check, "");
+}
+
+/* "paused": the switch beside it says so, and the word pushed Claim now to a line of its own. */
+.switch-label .setting-note {
+  display: none;
+}
+
 .fgcd-notice {
   position: fixed;
   z-index: 30;

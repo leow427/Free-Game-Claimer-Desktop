@@ -120,10 +120,11 @@ pub fn open(
 
 /// A popup a page asked for, tied to that page as in a browser: Epic's and Google's sign-ins answer to `window.opener`.
 ///
-/// On macOS a window of FGCD's own, since wry never closes the one it would make: `close_finished_popups` does.
-// shortcut: the webview's own popup elsewhere, use FGCD's there too if one is seen to stay open after its page closed it.
+/// A window of FGCD's own. On macOS wry never closes the one it would make: `close_finished_popups` does. On Windows that one
+/// stays open after FGCD's process has ended.
+// shortcut: the webview's own popup on Linux, use FGCD's there too if one is seen to stay open after its page closed it.
 pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
-    if cfg!(not(target_os = "macos")) {
+    if cfg!(target_os = "linux") {
         return NewWindowResponse::Allow;
     }
     // The webview loads the popup's address by itself once it has the window.

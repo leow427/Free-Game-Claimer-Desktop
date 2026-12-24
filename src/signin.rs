@@ -18,7 +18,7 @@ use crate::claim::link;
 use crate::pages;
 use crate::storage::{BADGE_KEY, Storage};
 use crate::store_window::{self, Handle, PageEvent};
-use crate::upstream::{Store, UPSTREAM, store_host};
+use crate::upstream::{Store, UPSTREAM, https_host, store_host};
 
 const WINDOW: &str = "signin";
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -74,9 +74,10 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
                 Some(_) => Showing::Link,
                 None => Showing::Store,
             };
+            let site = https_host(&url).map(String::from);
             let options = store_window::Options {
                 label: WINDOW,
-                title: &title(store, showing),
+                title: &title(store, showing, https_host(&url)),
                 url,
                 is_visible: true,
                 is_dry_run: false,
@@ -98,7 +99,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let mut signin = Signin { store, is_sign_in, link_page, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None };
+                let mut signin = Signin { store, is_sign_in, showing, site, link_page, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
             });
@@ -132,20 +133,24 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, log
     std::process::exit(code)
 }
 
-fn title(store: &Store, showing: Showing) -> String {
+/// `site`: the host of the page in the window, which has no address bar. In front, since a long title is cut at its end.
+fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
     let name = &store.platform;
     let what = match showing {
-        // Without the tick some stores forget the user within a day.
-        Showing::SignIn => {
-            let tick = if store.id == "prime" { "Keep me signed in" } else { "Remember me" };
-            format!("Sign in to {name} with your email and password, and tick \"{tick}\"")
-        }
+        // Without the tick some stores forget the user within a day. GOG and IndieGala have none.
+        Showing::SignIn => match store.id.as_str() {
+            "steam" => "Sign in to Steam with your account name and password, and tick \"Remember me\"".into(),
+            "gog" => "Choose Sign in on GOG's page, then use your email and password".into(),
+            "indiegala" => "Sign in to IndieGala with your email and password".into(),
+            "prime" => "Choose Sign in on Amazon's page, use your email and password, and tick \"Keep me signed in\"".into(),
+            _ => format!("Sign in to {name} with your email and password, and tick \"Remember me\""),
+        },
         Showing::SignedIn => return format!("Signed in to {name}. This window closes by itself."),
-        Showing::Store => name.clone(),
+        Showing::Store => format!("{name} (Free Game Claimer Desktop)"),
         Showing::Link => "Click \"Get game\", then agree on Epic's page to link your Epic account".into(),
         Showing::Linked => return "Your Epic account is linked. You can close this window.".into(),
     };
-    format!("{what} (Free Game Claimer Desktop)")
+    site.map_or(what.clone(), |site| format!("{site} - {what}"))
 }
 
 /// Since when the store has said that the user is signed in, now that its page `recorded` whether they are.
@@ -207,6 +212,9 @@ struct Signin {
     is_sign_in: bool,
     /// The offer whose claim here shows that the Epic account is linked.
     link_page: Option<Url>,
+    showing: Showing,
+    /// The host of the page in the window.
+    site: Option<String>,
     log: Log,
     storage: Storage,
     window: WebviewWindow,
@@ -246,6 +254,7 @@ impl Signin {
                     let Some(exchange) = pages::parse_exchange(&raw, pages::MAX_STORE_BYTES) else {
                         continue;
                     };
+                    self.note_site(&exchange.url);
                     self.note_link(&exchange.url);
                     if let Some(reply) = exchange.reply {
                         acks = reply.entries.iter().map(|entry| (entry.page.clone(), entry.id)).collect();
@@ -280,8 +289,16 @@ impl Signin {
         self.show(Showing::Linked);
     }
 
-    fn show(&self, showing: Showing) {
-        let _ = self.window.set_title(&title(self.store, showing));
+    fn show(&mut self, showing: Showing) {
+        self.showing = showing;
+        let _ = self.window.set_title(&title(self.store, showing, self.site.as_deref()));
+    }
+
+    fn note_site(&mut self, url: &Url) {
+        if self.site.as_deref() != https_host(url) {
+            self.site = https_host(url).map(String::from);
+            self.show(self.showing);
+        }
     }
 
     fn note_sign_in(&mut self, recorded: &Value) {
@@ -387,16 +404,23 @@ mod tests {
 
     #[test]
     fn a_title_says_what_to_do_in_the_window() {
-        let epic = |showing| title(store("epic"), showing);
-        assert_eq!(epic(Showing::SignIn), "Sign in to Epic Games with your email and password, and tick \"Remember me\" (Free Game Claimer Desktop)");
-        assert_eq!(epic(Showing::SignedIn), "Signed in to Epic Games. This window closes by itself.");
-        assert_eq!(epic(Showing::Store), "Epic Games (Free Game Claimer Desktop)");
-        assert_eq!(
-            title(store("prime"), Showing::SignIn),
-            "Sign in to Prime Gaming with your email and password, and tick \"Keep me signed in\" (Free Game Claimer Desktop)"
-        );
-        assert!(title(store("prime"), Showing::Link).starts_with("Click \"Get game\""));
-        assert_eq!(title(store("prime"), Showing::Linked), "Your Epic account is linked. You can close this window.");
+        let of = |id: &str, showing| title(store(id), showing, None);
+        let sign_in = |id: &str| of(id, Showing::SignIn);
+        assert_eq!(sign_in("epic"), "Sign in to Epic Games with your email and password, and tick \"Remember me\"");
+        assert_eq!(sign_in("steam"), "Sign in to Steam with your account name and password, and tick \"Remember me\"");
+        assert_eq!(sign_in("gog"), "Choose Sign in on GOG's page, then use your email and password");
+        assert_eq!(sign_in("indiegala"), "Sign in to IndieGala with your email and password");
+        assert_eq!(sign_in("prime"), "Choose Sign in on Amazon's page, use your email and password, and tick \"Keep me signed in\"");
+        assert_eq!(of("epic", Showing::SignedIn), "Signed in to Epic Games. This window closes by itself.");
+        assert_eq!(of("epic", Showing::Store), "Epic Games (Free Game Claimer Desktop)");
+        assert!(of("prime", Showing::Link).starts_with("Click \"Get game\""));
+        assert_eq!(of("prime", Showing::Linked), "Your Epic account is linked. You can close this window.");
+    }
+
+    #[test]
+    fn a_title_starts_with_the_site_that_asks_for_the_password() {
+        let title = title(store("steam"), Showing::SignIn, Some("store.steampowered.com"));
+        assert!(title.starts_with("store.steampowered.com - Sign in to Steam"), "{title}");
     }
 
     #[test]

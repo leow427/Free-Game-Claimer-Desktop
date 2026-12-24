@@ -755,6 +755,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-updater",
+ "tauri-winrt-notification",
 ]
 
 [[package]]

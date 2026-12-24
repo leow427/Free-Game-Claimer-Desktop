@@ -13,6 +13,26 @@ pub const GIFT_BOX: &str = if cfg!(target_os = "macos") {
     "the gift box in the system tray"
 };
 
+/// What opens the icon's menu. On Windows a left click opens the window, as with other programs there.
+pub const MENU_CLICK: &str = if cfg!(target_os = "windows") { "Right-click" } else { "Click" };
+
+/// Where a click on a notification goes. On macOS it opens FGCD by itself.
+#[cfg(not(target_os = "macos"))]
+static CLICKS: std::sync::OnceLock<std::sync::mpsc::Sender<String>> = std::sync::OnceLock::new();
+
+/// Has a click on a notification of this process open the window: `clicks` gets "open".
+#[cfg(not(target_os = "macos"))]
+pub fn open_on_click(clicks: std::sync::mpsc::Sender<String>) {
+    let _ = CLICKS.set(clicks);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn clicked() {
+    if let Some(clicks) = CLICKS.get() {
+        let _ = clicks.send("open".into());
+    }
+}
+
 /// Never fails a run: a notification that cannot be shown is printed instead.
 pub fn show(title: &str, body: &str) {
     try_show(title, body);
@@ -72,9 +92,30 @@ pub fn ask_permission() {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
 fn send(title: &str, body: &str) -> Result<(), String> {
-    notify_rust::Notification::new().summary(title).body(body).show().map(|_| ()).map_err(|error| error.to_string())
+    use tauri_winrt_notification::Toast;
+    let toast = Toast::new(Toast::POWERSHELL_APP_ID).title(title).text2(body).on_activated(|_| {
+        clicked();
+        Ok(())
+    });
+    toast.show().map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn send(title: &str, body: &str) -> Result<(), String> {
+    // "default" is a click on the notification itself.
+    let shown = notify_rust::Notification::new().summary(title).body(body).action("default", "Open").show();
+    let handle = shown.map_err(|error| error.to_string())?;
+    // Until the notification is gone.
+    std::thread::spawn(move || {
+        handle.wait_for_action(|action| {
+            if action == "default" {
+                clicked();
+            }
+        });
+    });
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
