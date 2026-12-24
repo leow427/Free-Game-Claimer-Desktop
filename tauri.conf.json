@@ -19,6 +19,9 @@
       "dmg"
     ],
     "category": "Utility",
+    "publisher": "leow427",
+    "homepage": "https://github.com/leow427/Free-Game-Claimer-Desktop",
+    "shortDescription": "Claims free games from Epic, Steam and other stores",
     "copyright": "GPL-3.0",
     "icon": [
       "icons/32x32.png",

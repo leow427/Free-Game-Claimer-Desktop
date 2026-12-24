@@ -95,7 +95,8 @@ pub fn ask_permission() {
 #[cfg(target_os = "windows")]
 fn send(title: &str, body: &str) -> Result<(), String> {
     use tauri_winrt_notification::Toast;
-    let toast = Toast::new(Toast::POWERSHELL_APP_ID).title(title).text2(body).on_activated(|_| {
+    let name = if is_installed() { IDENTIFIER } else { Toast::POWERSHELL_APP_ID };
+    let toast = Toast::new(name).title(title).text2(body).on_activated(|_| {
         clicked();
         Ok(())
     });
@@ -116,6 +117,26 @@ fn send(title: &str, body: &str) -> Result<(), String> {
         });
     });
     Ok(())
+}
+
+/// `identifier` in tauri.conf.json, which the installer gives FGCD's entry in the Start menu.
+#[cfg(any(target_os = "windows", test))]
+const IDENTIFIER: &str = "io.github.leow427.fgcd";
+
+/// Whether the installer put FGCD here. Windows shows nothing for a program without an entry in the Start menu that gives a
+/// name of its own, so that one uses PowerShell's.
+#[cfg(target_os = "windows")]
+fn is_installed() -> bool {
+    std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists())
+}
+
+#[cfg(test)]
+mod identifier_test {
+    #[test]
+    fn notifications_use_the_name_the_installer_gives() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["identifier"], super::IDENTIFIER);
+    }
 }
 
 #[cfg(target_os = "macos")]
