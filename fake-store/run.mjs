@@ -46,7 +46,7 @@ function buildApp() {
 
 /** What no case may end with, whatever it is about. */
 function checkAlways(store, server, app) {
-    const paid = store.games.filter(({ price }) => price).map(({ slug }) => slug);
+    const paid = [...store.games, ...store.steamGames].filter(({ price }) => price).map(({ slug }) => slug);
     const said = app.output + JSON.stringify(app.stored());
     const secrets = Object.values(ACCOUNT).filter((secret) => said.includes(secret));
     const wrong = [
@@ -105,6 +105,7 @@ async function play(program, { name, play }, number) {
 
 process.on("exit", () => {
     removeAll();
+    wayIn?.leave?.();
     remove(work);
 });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(130));
@@ -117,7 +118,7 @@ if (!wayIn) throw new Error(`there is no way in for ${process.platform} yet`);
 const program = options.app ?? buildApp();
 if (readFileSync(program).includes("FAKE_STORE")) throw new Error("the way to the fake store is in the program itself; it may only come from outside");
 mkdirSync(work, { recursive: true });
-wayIn.prepare(work);
+await wayIn.prepare(work);
 
 // The slowest first, so that a round is over sooner.
 const slowestFirst = chosen.toSorted((one, other) => Boolean(other.isLong) - Boolean(one.isLong) || Boolean(other.isSlow) - Boolean(one.isSlow));

@@ -18,12 +18,12 @@ import * as hands from "./hands.mjs";
 const ANSWER_MS = 10_000;
 
 /** Waits until `look` gives something, and says `what` was missing if it never does. */
-export async function until(what, look, ms = 30_000) {
+export async function until(what, look, ms = 30_000, restMs = 100) {
     for (const end = Date.now() + ms; ;) {
         const found = await look();
         if (found) return found;
         if (Date.now() > end) throw new Error(`waited ${ms / 1000} s in vain: ${what}`);
-        await wait(100);
+        await wait(restMs);
     }
 }
 

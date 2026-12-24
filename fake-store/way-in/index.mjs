@@ -8,6 +8,7 @@
 //   isLoaded(complaints)  whether the process, going by its standard error, really took the way in
 //   picture(path)         a picture of the whole screen as a PNG
 //   forget(name)          what the system kept under the copy's name, deleted
+//   leave()               at the very end, where something of its own still runs
 
 import { linux } from "./linux.mjs";
 import { mac } from "./mac.mjs";

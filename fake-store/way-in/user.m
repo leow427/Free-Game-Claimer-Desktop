@@ -48,9 +48,15 @@ static int spawnp_noted(pid_t *pid, const char *path, const posix_spawn_file_act
     return posix_spawnp(pid, noted(path, argv), actions, attributes, argv, env);
 }
 
+/// FGCD tells what it was not asked for only while somebody uses the keyboard or the mouse, and the test user does.
+static double idle_seconds(CGEventSourceStateID state, CGEventType type) {
+    return 0;
+}
+
 __attribute__((used, section("__DATA,__interpose"))) static struct { const void *with, *what; } interposed[] = {
     {(const void *)spawn_noted, (const void *)posix_spawn},
     {(const void *)spawnp_noted, (const void *)posix_spawnp},
+    {(const void *)idle_seconds, (const void *)CGEventSourceSecondsSinceLastEventType},
 };
 
 static WKWebView *page_in(NSView *view) {
