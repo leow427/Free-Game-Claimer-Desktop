@@ -49,6 +49,9 @@ pub const SIGN_IN_REQUEST: &str = "signin.request";
 /// Between two looks for it: soon enough for a double-click to feel answered.
 #[cfg(not(target_os = "macos"))]
 const REQUEST_TICK: Duration = Duration::from_millis(500);
+/// A click that only has the "!" beside the gift box shown again.
+#[cfg(target_os = "linux")]
+const MARK_AGAIN: &str = "mark-again";
 /// Tells the start after an update, which is quiet as at login and waits for the old version to end.
 pub const UPDATED_FLAG: &str = "--updated";
 
@@ -98,6 +101,17 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
                 if take_request(&data_dir, OPEN_REQUEST) && clicks.send("open".into()).is_err() {
                     return;
                 }
+            }
+        });
+    }
+    // Ubuntu's panel misses a "!" that comes before it has taken in the icon, as after a login.
+    #[cfg(target_os = "linux")]
+    {
+        let clicks = clicks.clone();
+        std::thread::spawn(move || {
+            for seconds in [5, 25] {
+                std::thread::sleep(Duration::from_secs(seconds));
+                let _ = clicks.send(MARK_AGAIN.into());
             }
         });
     }
@@ -445,8 +459,7 @@ impl Tray {
 
     fn draw(&mut self, view: View) {
         if self.shown.as_ref() != Some(&view) {
-            // Beside the mark. Windows has no place for a text.
-            let _ = self.tray.set_title(view.needs_user.then_some("!"));
+            self.show_mark(view.needs_user);
             match menu::build_menu(&self.app, &view) {
                 Ok(menu) => {
                     let _ = self.tray.set_menu(Some(menu));
@@ -457,8 +470,21 @@ impl Tray {
         }
     }
 
+    /// Beside the gift box. Windows has no place for a text.
+    fn show_mark(&self, needs_user: bool) {
+        let _ = self.tray.set_title(needs_user.then_some("!"));
+    }
+
     fn click(&mut self, id: &str) {
         match id {
+            #[cfg(target_os = "linux")]
+            MARK_AGAIN => {
+                // The panel is told only of a change.
+                self.show_mark(false);
+                self.show_mark(self.shown.as_ref().is_some_and(|view| view.needs_user));
+                // Not the menu, which may be open.
+                return;
+            }
             "open" => self.open_window(),
             "claim" => self.start(&["claim"], CLAIMING, true),
             // The main window's answer to `Word::Finished` while something covers it.
