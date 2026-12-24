@@ -679,3 +679,5 @@ found. Nobody has signed in or claimed a game there. What is known to differ:
 - A desktop without tray icons (GNOME without the AppIndicator extension) has no menu, so no Quit and no Start at login. The window
   comes back by starting FGCD again.
 - `fgcd log` probably prints nothing in a Windows release build.
+- The installers are an NSIS setup for this user on Windows and a .deb on Linux ([releasing.md](releasing.md)). Only an installed
+  FGCD has its own name on Windows' notifications: the name comes from its entry in the Start menu.

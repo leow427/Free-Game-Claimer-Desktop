@@ -1,7 +1,7 @@
 # Releases and updates
 
-macOS only so far. A release is made on the owner's Mac, because the two keys it needs are there and nowhere else. Every
-release needs the owner's word (AGENTS.md).
+The macOS app is made on the owner's Mac, because the two keys it needs are there and nowhere else. The installers for Windows
+and Linux are built by GitHub. Every release needs the owner's word (AGENTS.md).
 
 ## How an installed FGCD updates itself
 
@@ -56,3 +56,25 @@ Both are set up since Dec 23 2026. On a new Mac, do the first step again and cop
    taken back. A draft or a pre-release is not offered to them.
 
 Installed copies read the release without signing in to GitHub, so updates work only once the repository is public.
+
+## The installers for Windows and Linux
+
+`.github/workflows/installers.yml` builds both on their own systems, for pull requests that change how they are packed and by
+hand. It publishes nothing. To get them:
+
+```bash
+gh workflow run installers.yml     # for the newest main; then wait for the run
+gh run download <run id>           # installer-Windows and installer-Linux, kept for 7 days
+```
+
+- **Windows:** a `-setup.exe` made with NSIS. It installs for this user only, without an administrator, into
+  `%LOCALAPPDATA%\Free Game Claimer Desktop`, and fetches WebView2 if it is missing, which it is not on Windows 11. Removing FGCD in
+  Windows' settings also removes Start at login (`scripts/windows-installer.nsh`), and asks whether to delete the settings and
+  sign-ins.
+- **Linux:** a `.deb` for Ubuntu 22.04 and newer and Debian 12 and newer. It is built on Ubuntu 22.04, since a program built on a newer
+  system does not start on an older one.
+- **Neither is signed.** Windows shows "Windows protected your PC" for a program it does not know, and the user has to choose More
+  info > Run anyway. A certificate for Windows costs money every year, which is the owner's decision.
+- **Neither updates itself.** `fgcd update` is for the macOS app only. A newer installer goes over the old one.
+- **Trying one without touching a real FGCD:** never let the installer start the app at its end, since only a start with
+  `FGCD_DATA_DIR` set has settings and sign-ins of its own there ([claiming.md](claiming.md)).

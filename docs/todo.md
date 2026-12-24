@@ -85,7 +85,8 @@ Claim now and scheduled runs include it from then on.
   the whole history for home paths and private email addresses found none (Dec 22 2026); look again just before, at the
   authors of GitHub's own merge commits too. The
   `feat/*` and `spike/*` branches are merged and can go.
-- [ ] **A first release.**
+- [ ] **A first release.** With the installers for Windows and Linux ([releasing.md](releasing.md)) or macOS only? (**owner**) They are
+  not signed, and FGCD does not update itself there.
 
 ## 5. Later
 
