@@ -63,8 +63,8 @@ Worst first. M is macOS, W Windows, L Linux: where it was found.
 
 ## Not fixed
 
-- **On Windows a click on a notification in the notification centre does nothing.** Windows tells a running program only of a click on the pop-up.
-  For the centre FGCD would have to register itself with Windows as the one to start (`ToastActivatorCLSID`).
+- **On Windows a click on a notification in the notification centre does nothing.** Windows tells a running program only of a click on the pop-up,
+  which nobody saw, since the PC had Do Not Disturb on. For the centre FGCD would have to register itself with Windows as the one to start (`ToastActivatorCLSID`).
 - **Start at login is off, and only in the menu.** Whether it should be on is an open question for the owner in [todo.md](todo.md). Until then the
   welcome steps ask for it.
 - **The extension's part:** a waiting captcha does not name its game in the window (the menu and the notification do), only a store with
