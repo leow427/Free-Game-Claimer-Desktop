@@ -25,7 +25,11 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 ] }
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
 
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+[target.'cfg(target_os = "windows")'.dependencies]
+tauri-winrt-notification = "0.8"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
 notify-rust = "4"
 
 # Not panic = "abort": a claim run and a sign-in window end cleanly after a panic (catch_unwind).

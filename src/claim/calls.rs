@@ -21,6 +21,8 @@ pub struct OpenCall {
     pub tab: u64,
     responder: UriSchemeResponder,
     deadline: Instant,
+    /// The store asked, for a request of the background's.
+    host: Option<String>,
 }
 
 impl Host {
@@ -133,7 +135,9 @@ impl Host {
             self.store("local:claimFrequency", json!(UPSTREAM.claim_frequency));
         }
         let installed = installed_event(self.storage.get(INSTALLED_KEY).as_str(), &UPSTREAM.version);
-        self.store(INSTALLED_KEY, json!(UPSTREAM.version));
+        for (key, value) in version_values(installed.as_ref(), &UPSTREAM.version) {
+            self.store(key, value);
+        }
 
         let is_scheduled = self.trigger == Trigger::Scheduled;
         if is_scheduled {
@@ -150,16 +154,17 @@ impl Host {
         let Some(host) = call["url"].as_str().and_then(store_host) else {
             return respond(responder, Err("not a store's address".into()));
         };
+        self.asked_hosts.entry(host.clone()).or_insert(false);
         let open = self.tabs.iter().find(|(_, tab)| tab.fetches_for.as_deref() == Some(&host)).map(|(id, _)| *id);
         // A page that is small on most sites, with no scripts of the store's. IndieGala answers it with a page of its
         // own, scripts included.
         let tab = match open {
             Some(id) => Ok(id),
-            None => self.open_window(&format!("https://{host}/robots.txt"), "FGCD", false, &[], Some(host)),
+            None => self.open_window(&format!("https://{host}/robots.txt"), "FGCD", false, &[], Some(host.clone())),
         };
         match tab {
             Ok(id) => {
-                let n = self.open_call(id, responder);
+                let n = self.open_call(id, responder, Some(host));
                 let item = json!({ "kind": "fetch", "n": n, "url": call["url"], "init": call["init"] });
                 self.tabs.get_mut(&id).expect("the tab is open").mailbox.push(item);
             }
@@ -180,7 +185,7 @@ impl Host {
         if !self.tabs[&id].has_page {
             return respond(responder, Err(NOBODY_LISTENS.into()));
         }
-        let n = self.open_call(id, responder);
+        let n = self.open_call(id, responder, None);
         let item = json!({ "kind": "message", "n": n, "message": call["message"] });
         self.tabs.get_mut(&id).expect("the tab is open").mailbox.push(item);
     }
@@ -195,7 +200,7 @@ impl Host {
             if store_host(self.tabs[&id].url.as_str()).is_none() {
                 return respond(responder, Err("Cannot access contents of the page".into()));
             }
-            let n = self.open_call(id, responder);
+            let n = self.open_call(id, responder, None);
             let events = self.events.clone();
             self.handle.execute(&self.tabs[&id].window, n, source, &call["args"], move |raw| {
                 let _ = events.send(HostEvent::Executed(n, raw));
@@ -222,14 +227,17 @@ impl Host {
         }
     }
 
-    fn open_call(&mut self, tab: u64, responder: UriSchemeResponder) -> u64 {
+    fn open_call(&mut self, tab: u64, responder: UriSchemeResponder, host: Option<String>) -> u64 {
         let n = self.next_number();
-        self.open_calls.insert(n, OpenCall { tab, responder, deadline: Instant::now() + CALL_TIMEOUT });
+        self.open_calls.insert(n, OpenCall { tab, responder, deadline: Instant::now() + CALL_TIMEOUT, host });
         n
     }
 
     pub fn settle_call(&mut self, n: u64, result: Result<Value, String>) {
         if let Some(call) = self.open_calls.remove(&n) {
+            if let Some(host) = call.host.filter(|_| result.is_ok()) {
+                self.asked_hosts.insert(host, true);
+            }
             respond(call.responder, result);
         }
     }
@@ -264,9 +272,33 @@ fn installed_event(stored: Option<&str>, version: &str) -> Option<Value> {
     }
 }
 
+/// Stored in this order. Until there is a version, the main window shows the welcome card by itself (`page_values` in
+/// src/window.rs); upstream stores that it is due only a little later, and a window opened in between would not show it.
+fn version_values(installed: Option<&Value>, version: &str) -> Vec<(&'static str, Value)> {
+    let is_new = installed.is_some_and(|event| event["reason"] == "install");
+    let welcome = is_new.then_some(("local:welcomePending", json!(true)));
+    welcome.into_iter().chain([(INSTALLED_KEY, json!(version))]).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::Storage;
+
+    #[test]
+    fn a_window_opened_at_any_moment_of_the_first_start_shows_the_welcome() {
+        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-version-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        for (key, value) in version_values(installed_event(None, "2.0").as_ref(), "2.0") {
+            storage.set(key, value).unwrap();
+            assert!(storage.get(INSTALLED_KEY).is_null() || *storage.get("local:welcomePending") == true, "after {key}");
+        }
+        assert_eq!(storage.get(INSTALLED_KEY), "2.0");
+        for stored in ["1.9", "2.0"] {
+            let values = version_values(installed_event(Some(stored), "2.0").as_ref(), "2.0");
+            assert_eq!(values, [(INSTALLED_KEY, json!("2.0"))], "nobody new, so no welcome");
+        }
+    }
 
     #[test]
     fn upstream_hears_of_an_install_and_of_each_update_once() {

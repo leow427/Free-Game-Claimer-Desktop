@@ -103,8 +103,8 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
 
 ## Open at the start
 
-1. **Can the webview claim at all?** Yes, on Epic and Steam. "Sign in with Google" does not work yet, and passkeys are not
-   tried.
+1. **Can the webview claim at all?** Yes, on Epic and Steam. "Sign in with Google" opens since Dec 23 2026 (see below); passkeys
+   are not tried.
 2. **Does the captcha plan below work?** Still open. Quiet retries could themselves raise the captcha rate.
    The attempt log decides whether the plan stays.
 
@@ -175,7 +175,8 @@ app only watched.
 - **Sign-in works with email, password and a two-step code.** No captcha showed.
 - **"Sign in with Google" did nothing.** It opens a popup, which the webview dropped. The test app
   now allows popups; tried again on Dec 22 2026, the popup opened and stayed grey. Google's policy is to refuse sign-in
-  from embedded webviews. If that is why, an account that only uses Google needs an Epic password set.
+  from embedded webviews. **On Dec 24 2026 Google's sign-in page opened properly** on Epic, on macOS, Windows and Ubuntu, since
+  FGCD opens popups in windows of its own (Dec 23). The testers stopped at its email field; the owner remembers signing in with it.
 - **The session lasts** through closing and reopening the window, and through killing the app and
   starting it again. A reboot is not tested yet.
 - **A claim went through: 1 attempt, 0 captchas, 1 claimed** (Graveyard Keeper). Epic offered the
@@ -332,7 +333,7 @@ app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 
 - **In it:** macOS only, signed and notarized, for Apple silicon and Intel; updates that arrive by themselves; notifications of
   FGCD's own; help with linking the Epic account at Amazon; a store page that crashes costs no game; texts for strangers.
-- **Later:** Windows and Linux, Prime Gaming's codes, "Sign in with Google" (the texts say to use email and password), linking
+- **Later:** Windows and Linux, Prime Gaming's codes, linking
   accounts without the user, macOS 27's "Running in Background" mark, other languages. GOG is in it as "not tested yet" unless
   it gives a game away before.
 - **Claim now with several Epic games stays as it is.** In the one real run of several all games were claimed, though most
@@ -377,7 +378,7 @@ FGCD needs next to nothing. What they led to:
 - **At its start the tray forgets sign-ins recorded by another build** (`src/sessions.rs`). The installed app had taken over "signed
   in" for every store from the development build, whose real sign-ins it cannot see. A store that is signed in shows "Sign in" until
   its page or a claim run says so again.
-- **A popup that stays empty says so in its title** and points to email and password. That is what "Sign in with Google" does.
+- **A popup that stays empty says so in its title** and points to email and password. "Sign in with Google" did that then.
 - **macOS asks about notifications later,** once the first thing the user started has ended or the window is closed.
 - **IndieGala is left alone while it is off.** Upstream asked it in every run.
 - **A store window ends itself** five minutes after its hour, even when its page hangs.
@@ -476,8 +477,7 @@ run started by the real tray with the window open.
 
 - A signed-in claim started from the window, the tray's "Open FGCD" clicked by hand, and links opening in the browser.
 - The window in a bundled app (Dock icon, reopening from the Dock), and on Windows and Linux.
-- Donate leads to GitHub Sponsors, which is not set up for the account yet, and problem reports need the repository
-  to be public. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
+- Donate leads to GitHub Sponsors, which is not set up for the account yet. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
 
 ## The first signed-in Steam claim (Dec 22 2026)
 
@@ -661,11 +661,24 @@ meaning, so the diff still has to be read; the run's log lists the commits and f
 ## Windows and Linux (Dec 22 2026)
 
 `.github/workflows/checks.yml` runs the four commands on both, for pull requests, code pushes to `main` and pushes to
-`ci/**`; macOS is built locally. Both build and pass the tests. Nobody has run the app there. What is known to differ:
+`ci/**`; macOS is built locally. Both build and pass the tests. On Dec 23 and 24 2026 FGCD was used by hand on Windows 11 and in a
+virtual machine with Ubuntu Desktop 24.04 (GNOME on Wayland), signed out: [user-flow-audit.md](user-flow-audit.md) has what was
+found. Nobody has signed in or claimed a game there. What is known to differ:
 
 - The webview's data follows the bundle identifier there, not the program's name, so a renamed test copy would open the
   owner's sessions. With `FGCD_DATA_DIR` set FGCD changes its identifier, which gives it sessions of its own.
 - The setting that keeps a hidden window from being slowed works on macOS only, so a hidden checkout may stall.
 - On Linux the main window has a webview folder of its own, since two processes on one cookie file could lose a sign-in.
-- The Windows tray cannot show the "!"; a waiting captcha shows only in the menu and the notification.
-- No installer format is chosen for either, and `fgcd log` probably prints nothing in a Windows release build.
+- The Windows tray cannot show the "!"; a waiting captcha shows only in the menu and the notification. Ubuntu shows it.
+- On Windows a click on the gift box opens the window and a right click the menu. Elsewhere every click opens the menu.
+- A click on a notification opens the window. macOS does that by itself for an app; elsewhere FGCD does (`notify::open_on_click`). Not on
+  Windows once the notification is in the notification centre: seen on a real PC, 4 of 4.
+- GNOME brings a covered window to the front only when it is hidden and shown again, since a click in the icon's menu gives FGCD no token.
+- A `.deb` installed over a running FGCD takes its file away. The tray sees that (`update::is_replaced`) and starts the new version.
+- Starting FGCD again opens the window of the one that runs. macOS does that by itself; elsewhere the second one leaves a file
+  `open.request` for the first.
+- Links from the window reach the browser on Linux with a token that lets it come to the front. GNOME shows nothing otherwise.
+- FGCD knows whether there is a network on macOS and Linux, not on Windows.
+- A desktop without tray icons (GNOME without the AppIndicator extension) has no menu, so no Quit and no Start at login. The window
+  comes back by starting FGCD again.
+- `fgcd log` probably prints nothing in a Windows release build.

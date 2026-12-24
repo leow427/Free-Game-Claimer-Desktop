@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::notify::{Notice, in_menu};
 use crate::storage::write_private;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
@@ -162,6 +163,9 @@ pub struct Told {
     /// Stores that are signed out now and the user was told so, once per sign-out.
     #[serde(default)]
     pub signed_out: BTreeSet<String>,
+    /// Games whose code waits for the user to redeem it, as long as it does.
+    #[serde(default)]
+    pub codes: BTreeSet<String>,
     /// That FGCD keeps running when its window is closed.
     #[serde(default)]
     pub background: bool,
@@ -169,9 +173,9 @@ pub struct Told {
 
 /// Shows the notice that is due, if any. What it counts as told is kept only if `show` says it was shown, so otherwise it
 /// stays due. Gives whether `told` changed.
-pub fn tell(told: &mut Told, notice: impl FnOnce(&mut Told) -> Option<String>, show: impl FnOnce(&str) -> bool) -> bool {
+pub fn tell(told: &mut Told, notice: impl FnOnce(&mut Told) -> Option<Notice>, show: impl FnOnce(&Notice) -> bool) -> bool {
     let mut next = told.clone();
-    let is_kept = notice(&mut next).is_none_or(|body| show(&body)) && next != *told;
+    let is_kept = notice(&mut next).is_none_or(|notice| show(&notice)) && next != *told;
     if is_kept {
         *told = next;
     }
@@ -180,7 +184,7 @@ pub fn tell(told: &mut Told, notice: impl FnOnce(&mut Told) -> Option<String>, s
 
 /// The one notification that may be due: at most one a day, and only while the user is at the computer, since one
 /// shown to nobody is gone.
-pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u64) -> Option<String> {
+pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u64) -> Option<Notice> {
     let is_today = told.last_notice_at <= now && now - told.last_notice_at < NOTICE_EVERY_MS;
     if !is_user_present || is_today {
         return None;
@@ -188,22 +192,24 @@ pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u6
     let urgent = pending.urgent(now);
     let untold: Vec<(&String, &(String, u64))> =
         pending.missed.iter().filter(|(key, _)| !told.missed.contains(key)).collect();
-    let mut lines = Vec::new();
+    let mut notices = Vec::new();
     if !urgent.is_empty() {
-        let choice = if let [title] = urgent[..] { format!("choose \"Claim {title}\"") } else { "claim them there".into() };
-        let titles = urgent.join(", ");
-        lines.push(format!("{titles}: the store wants to see that you're human. Click the gift box in the menu bar and {choice}."));
+        let (title, choice) = if let [title] = urgent[..] {
+            (format!("{title} needs you"), format!("Choose \"Claim {title}\""))
+        } else {
+            (format!("{} games need you", urgent.len()), format!("Claim {}", urgent.join(", ")))
+        };
+        notices.push(Notice::new(title, format!("{} The store wants to see that you're human.", in_menu(&choice))));
     }
     if !untold.is_empty() {
         let titles: Vec<&str> = untold.iter().map(|(_, (title, _))| title.as_str()).collect();
-        lines.push(format!("FGCD didn't claim these before the giveaway ended: {}.", titles.join(", ")));
+        let body = format!("FGCD didn't claim these before the giveaway ended: {}.", titles.join(", "));
+        notices.push(Notice::new("A giveaway is over", body));
     }
-    if lines.is_empty() {
-        return None;
-    }
+    let notice = notices.into_iter().reduce(|first, second| Notice::new(first.title, format!("{}\n{}", first.body, second.body)))?;
     told.last_notice_at = now;
     told.missed = pending.missed.keys().cloned().collect();
-    Some(lines.join("\n"))
+    Some(notice)
 }
 
 /// Whether to tell the user now that the Epic account is to be linked: once, until that is no longer `needed`.
@@ -214,7 +220,7 @@ pub fn is_link_notice_due(needed: bool, told: &mut Told, is_user_present: bool) 
 }
 
 /// Tells the user that nothing is claimed at the stores in `signed_out`, which are switched on.
-pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: bool) -> Option<String> {
+pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: bool) -> Option<Notice> {
     // Signed in again or switched off: the next time is news.
     told.signed_out.retain(|store| signed_out.contains(&store.as_str()));
     if !is_user_present {
@@ -222,7 +228,21 @@ pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: 
     }
     let due: Vec<&str> = signed_out.iter().copied().filter(|store| told.signed_out.insert(store.to_string())).collect();
     (!due.is_empty()).then(|| {
-        format!("FGCD isn't signed in to {}, so it can't claim there. Click the gift box in the menu bar and choose Sign in.", due.join(", "))
+        let body = format!("{} FGCD can't claim there until you do.", in_menu("Choose \"Sign in\""));
+        Notice::new(format!("Sign in to {}", due.join(", ")), body)
+    })
+}
+
+/// Tells the user of codes that only they can redeem, once each: they expire. `codes`: the games' titles.
+pub fn code_notice(codes: &[&str], told: &mut Told, is_user_present: bool) -> Option<Notice> {
+    told.codes.retain(|title| codes.contains(&title.as_str()));
+    if !is_user_present {
+        return None;
+    }
+    let due: Vec<&str> = codes.iter().copied().filter(|title| told.codes.insert(title.to_string())).collect();
+    (!due.is_empty()).then(|| {
+        let body = format!("{} FGCD can't do it for you.", in_menu("Choose \"Codes to redeem yourself\""));
+        Notice::new(format!("Redeem your code for {}", due.join(", ")), body)
     })
 }
 
@@ -255,12 +275,14 @@ mod tests {
         let mut notice = |stores: &[&str], is_user_present| signed_out_notice(stores, &mut told, is_user_present);
         assert_eq!(notice(&[], true), None);
         assert_eq!(notice(&["Epic Games"], false), None, "nobody there");
-        assert!(notice(&["Epic Games"], true).unwrap().contains("Epic Games"));
+        let first = notice(&["Epic Games"], true).unwrap();
+        assert_eq!(first.title, "Sign in to Epic Games");
+        assert!(first.body.starts_with("Choose \"Sign in\" in FGCD's menu: "), "the rest may be cut");
         assert_eq!(notice(&["Epic Games"], true), None, "just told");
-        let news = notice(&["Epic Games", "Steam"], true).unwrap();
+        let news = notice(&["Epic Games", "Steam"], true).unwrap().title;
         assert!(news.contains("Steam") && !news.contains("Epic Games"), "{news}");
         assert_eq!(notice(&["Steam"], true), None, "signed in to Epic again");
-        assert!(notice(&["Epic Games", "Steam"], true).unwrap().contains("Epic Games"), "signed out once more");
+        assert!(notice(&["Epic Games", "Steam"], true).unwrap().title.contains("Epic Games"), "signed out once more");
     }
 
     #[test]
@@ -374,7 +396,8 @@ mod tests {
         assert!(pending.expire(NOW + DAY).is_empty());
         let mut told = Told::default();
         let told_of = notice(&pending, &mut told, true, NOW + DAY).unwrap();
-        assert_eq!(told_of, "FGCD didn't claim these before the giveaway ended: Some Game.");
+        assert_eq!(told_of.title, "A giveaway is over");
+        assert_eq!(told_of.body, "FGCD didn't claim these before the giveaway ended: Some Game.");
         assert_eq!(notice(&pending, &mut told, true, NOW + 3 * DAY), None);
     }
 
@@ -391,14 +414,14 @@ mod tests {
             pending.expire(now);
             notice(&pending, told, true, now)
         };
-        assert!(looked_at(stored(), &mut told, NOW + DAY).unwrap().contains("Some Game"));
+        assert!(looked_at(stored(), &mut told, NOW + DAY).unwrap().body.contains("Some Game"));
         assert_eq!(looked_at(stored(), &mut told, NOW + 3 * DAY), None, "no run yet");
 
         let mut recorded = stored();
         recorded.expire(NOW + 3 * DAY);
         recorded.games.get_mut("p/another").unwrap().quiet_attempts = MAX_QUIET_ATTEMPTS;
         let next = looked_at(recorded, &mut told, NOW + 4 * DAY).unwrap();
-        assert!(next.contains("Another") && !next.contains("Some Game"), "{next}");
+        assert!(next.title.contains("Another") && !next.body.contains("Some Game"), "{next:?}");
         assert_eq!(told.missed, [KEY], "replaced by the current keys");
     }
 
@@ -416,18 +439,33 @@ mod tests {
     }
 
     #[test]
+    fn a_code_to_redeem_is_told_once() {
+        let mut told = Told::default();
+        assert_eq!(code_notice(&["A"], &mut told, false), None, "nobody there");
+        assert_eq!(code_notice(&["A"], &mut told, true).unwrap().title, "Redeem your code for A");
+        assert_eq!(code_notice(&["A"], &mut told, true), None);
+        assert_eq!(code_notice(&["A", "B"], &mut told, true).unwrap().title, "Redeem your code for B");
+        assert_eq!(code_notice(&[], &mut told, true), None);
+        assert!(told.codes.is_empty(), "redeemed");
+    }
+
+    #[test]
     fn the_captcha_notice_says_where_to_click() {
         let mut pending = pending_after(3, None);
+        let one = notice(&pending, &mut Told::default(), true, NOW).unwrap();
+        assert_eq!(one.title, "Some Game needs you");
         assert_eq!(
-            notice(&pending, &mut Told::default(), true, NOW).unwrap(),
-            "Some Game: the store wants to see that you're human. Click the gift box in the menu bar and choose \"Claim Some Game\"."
+            one.body,
+            format!("{} The store wants to see that you're human.", in_menu("Choose \"Claim Some Game\""))
         );
         for _ in 0..3 {
             pending.needs_user("p/another", "Another", None, true, NOW);
         }
+        let two = notice(&pending, &mut Told::default(), true, NOW).unwrap();
+        assert_eq!(two.title, "2 games need you");
         assert_eq!(
-            notice(&pending, &mut Told::default(), true, NOW).unwrap(),
-            "Another, Some Game: the store wants to see that you're human. Click the gift box in the menu bar and claim them there."
+            two.body,
+            format!("{} The store wants to see that you're human.", in_menu("Claim Another, Some Game"))
         );
     }
 
@@ -437,12 +475,12 @@ mod tests {
         let mut told = Told::default();
         assert!(!tell(&mut told, |told| notice(&pending, told, true, NOW), |_| false));
         assert_eq!(told, Told::default(), "still due");
-        assert!(tell(&mut told, |told| notice(&pending, told, true, NOW), |body| body.contains("Some Game")));
+        assert!(tell(&mut told, |told| notice(&pending, told, true, NOW), |notice| notice.title.contains("Some Game")));
         assert_eq!(told.last_notice_at, NOW);
         assert!(!tell(&mut told, |told| notice(&pending, told, true, NOW), |_| panic!("told already")));
 
         told.link = true;
-        let is_changed = tell(&mut told, |told| is_link_notice_due(false, told, true).then(String::new), |_| panic!("nothing to say"));
+        let is_changed = tell(&mut told, |told| is_link_notice_due(false, told, true).then(|| Notice::new("", "")), |_| panic!("nothing to say"));
         assert!(is_changed && !told.link, "what is forgotten needs no notification");
     }
 

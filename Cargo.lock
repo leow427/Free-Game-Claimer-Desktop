@@ -746,6 +746,7 @@ version = "0.1.0"
 dependencies = [
  "block2",
  "dirs",
+ "gtk",
  "notify-rust",
  "objc2",
  "objc2-foundation",
@@ -755,6 +756,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-updater",
+ "tauri-winrt-notification",
 ]
 
 [[package]]

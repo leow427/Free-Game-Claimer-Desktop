@@ -1,8 +1,8 @@
 # Free Game Claimer Desktop
 
 Free Game Claimer Desktop (FGCD) claims free games for you from Epic Games, Steam, GOG, IndieGala and Prime Gaming. It sits
-in the menu bar of your Mac and works in the background. It needs no browser extension and no open browser, so it's also for
-people who use Safari.
+in the menu bar of your Mac, or beside the clock on Windows and Linux, and works in the background. It needs no browser
+extension and no open browser, so it's also for people who use Safari.
 
 <img src="docs/images/free-games.png" width="300" alt="FGCD's window with this week's free games">
 
@@ -13,27 +13,32 @@ hasn't been tested with a real giveaway yet. [docs/todo.md](docs/todo.md) says w
 
 There is no download yet, the first release is being prepared. Until then you can [build it yourself](#build).
 
-FGCD needs macOS 14 or newer and runs on Apple silicon and Intel. It also builds on Windows and Linux, but nobody has run it
-there yet.
+FGCD needs macOS 14 or newer and runs on Apple silicon and Intel. It also runs on Windows 11 and Ubuntu 24.04, where it was
+tried by hand but has not claimed a game yet.
+
+On Linux the gift box needs a desktop that shows such icons, as Ubuntu's does. GNOME on Fedora or Debian needs the extension
+AppIndicator for it. Without the gift box, start FGCD again to get its window back. Quit and Start at login are only in the gift
+box's menu.
 
 ## Use
 
 1. **Open FGCD.** Its window shows your settings, this week's free games and what was claimed. FGCD itself is the gift box in
-   the menu bar.
+   the menu bar, or beside the clock. Click it for the menu. On Windows it may be behind the ^ arrow: a click opens the window
+   and a right click the menu.
 2. **Pick your stores.** Epic and Steam are already on. Tick the box of any other store you use.
 3. **Sign in to each store once.** Choose Sign in next to the store and use the window that opens. Tick "Remember me"
    ("Keep me signed in" at Amazon), or the store may forget you within hours. The window closes by itself once you are signed in.
-4. **Allow notifications.** macOS asks after your first sign-in or claim. Choose Allow, or FGCD can't tell you when a game
+4. **Allow notifications.** Only macOS asks for this, after your first sign-in or claim. Choose Allow, or FGCD can't tell you when a game
    needs you. Its menu says so if they are off.
 5. **Turn on Start at login** in the gift box's menu, so that FGCD keeps going after a restart.
 
 That's it! You can close the window. FGCD waits about 30 minutes before its first claim, so you have time to sign in. After
 that it looks for free games every 6 hours, unless you change that in the window.
 
-Your Mac has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
+Your computer has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
 
-**Sign in with your email and password.** "Sign in with Google" doesn't work in FGCD yet. Apple, Facebook, console accounts
-and passkeys are not tested either. No password yet? "Forgot password" on the store's page is a way to get one.
+**Sign in with your email and password,** at Steam with your account name. "Sign in with Google" opens as well; if it doesn't let you in, use your
+password. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is a way to get one.
 
 **The menu** also has Claim now, the result of the last run, Claim automatically, which you can turn off for a while, and Open
 store, which lets you look around in a store with FGCD's sign-in. If you quit while FGCD claims, it finishes that run first.
@@ -64,7 +69,9 @@ FGCD tells you about games that wait for you at most once a day, and only while 
 - **Nothing is sent to anyone else.** FGCD talks to the stores you use and, once there are releases, to GitHub to look for a new
   version. There are no statistics and no account with FGCD.
 
-### What FGCD keeps on your Mac
+### What FGCD keeps on your computer
+
+On a Mac:
 
 | Folder in your Library | What is in it |
 |---|---|
@@ -72,12 +79,17 @@ FGCD tells you about games that wait for you at most once a day, and only while 
 | `WebKit/io.github.leow427.fgcd`, `Caches/io.github.leow427.fgcd` and what starts with that name in `HTTPStorages` | your sign-ins to the stores, and copies of their pages |
 | `LaunchAgents/io.github.leow427.fgcd.plist` | only with Start at login |
 
+On Windows your settings are in `%APPDATA%\io.github.leow427.fgcd` and your sign-ins in `%LOCALAPPDATA%\io.github.leow427.fgcd`.
+On Linux both are in `~/.local/share/io.github.leow427.fgcd`, and Start at login is a file with that name in
+`~/.config/autostart`.
+
 ### Remove it
 
 1. Turn off Start at login in FGCD's menu, then choose Quit.
-2. Move the app to the Trash.
-3. To delete your settings and sign-ins too, open Finder, choose Go > Go to Folder, enter `~/Library` and delete the files
-   and folders above.
+2. On a Mac, move the app to the Trash. On Windows, delete the program, or remove it in Settings > Apps if you used the installer.
+   On Ubuntu, run `sudo apt remove free-game-claimer-desktop`.
+3. To delete your settings and sign-ins too, delete the files and folders above. On a Mac, open Finder, choose Go > Go to
+   Folder and enter `~/Library` to find them.
 
 The games stay in your store accounts.
 

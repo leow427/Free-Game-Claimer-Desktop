@@ -81,17 +81,19 @@ Claim now and scheduled runs include it from then on.
   stops claiming or the nightly check on GitHub fails. It has not taken an update that changes store code yet; that one also
   needs a dry run.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
-- [ ] **Make the repository public and set up GitHub Sponsors** (**owner**). Problem reports and Donate lead there. A search of
-  the whole history for home paths and private email addresses found none (Dec 22 2026); look again just before, at the
-  authors of GitHub's own merge commits too. The
-  `feat/*` and `spike/*` branches are merged and can go.
+- [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
+  `spike/*` branches are merged and can go.
 - [ ] **A first release.**
 
 ## 5. Later
 
-- [ ] **Windows and Linux:** try each on a real machine. Both build and pass the tests; plan.md lists what is known to differ.
-- [ ] **Sign in with Google** opens a small window that stays grey on Epic. The README and the first start say to use email and
-  password. Many people sign in with Google, so make it work if it can.
+- [ ] **Windows and Linux:** sign in and claim a game on each (**owner**, by hand). Signed out, both were tried on Dec 23 and 24 2026
+  ([user-flow-audit.md](user-flow-audit.md)); plan.md lists what is known to differ.
+- [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in FGCD's window and the form the other time. If
+  it cannot be passed there, Epic does not work on Linux.
+- [ ] **Look at the macOS side of the audit's fixes:** notifications and the menu were not seen there.
+- [ ] **Sign in with Google, to the end** (**owner**, by hand), at least on Epic. Its page opens on all three systems. Once it is sure to
+  work, the sign-in windows' titles can stop asking for email and password.
 - [ ] Languages other than English.
 - [ ] The smaller limits marked `shortcut:` in the code.
 
@@ -115,8 +117,7 @@ Claim now and scheduled runs include it from then on.
 7. **Does a check missed while the Mac slept run soon after it wakes?** Built so, a minute after it woke and once there is a
    network. Not seen with a real sleep.
 8. **What makes macOS 27 mark an app as "Running in Background"?**
-9. **Why does Google's sign-in window stay grey?** Google may refuse embedded webviews on purpose. Do Apple, passkeys and the
-   other sign-ins work?
+9. **Do Apple, passkeys and the other sign-ins work?** Google's page stays grey no longer (Dec 24 2026).
 
 Answered:
 

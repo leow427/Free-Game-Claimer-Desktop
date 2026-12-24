@@ -1,7 +1,8 @@
 // Upstream's texts that are not true of a desktop app, or that promise something on its author's behalf.
 type Entry = { message: string; placeholders?: Record<string, { content: string }> };
 
-const TEXTS: Record<string, string> = {
+// `wayBack`: how to open the window again, in the words of the user's system.
+const texts = (wayBack: string): Record<string, string> => ({
     accessRequestFailed: "FGCD could not use $SITE$.",
     autoClaimSwitch: "Claim automatically",
     claimNowButtonBusy: "Checking…",
@@ -23,17 +24,21 @@ const TEXTS: Record<string, string> = {
     healthEpicOrderUnchecked: "FGCD couldn't check the price in Epic's checkout, so no order was placed; it's retried tomorrow",
     healthNetworkHelp:
         "FGCD couldn't connect to $STORE$, even after retrying. This often clears up by itself. If it keeps happening, check that $STORE$ opens in your browser, and whether a VPN, DNS filter or ad blocker is blocking it.",
+    // Its detail says when, which is not always the next run.
+    healthUnfinishedHelp: "A claim on $STORE$ stopped before the game was added. FGCD tries again by itself. Press \"Try again\" to do it now.",
     healthNotFreeHelp:
         "$STORE$'s checkout showed a price for a game listed as free, so FGCD placed no order. It tries that game again later.",
     listOnlySwitch: "Only list free games, don't claim them",
-    // The menu bar's menu says "Sign in" too.
+    // The gift box's menu says "Sign in" too.
     loginLogIn: "Sign in",
     loginLoggedIn: "Signed in",
     loginSignedOutTooltip: "Not signed in as of the last claim run, so free games can't be claimed. Click to sign in.",
     loginUncheckedTooltip: "Not checked yet. Click to sign in. Already done? FGCD sees it at its next check.",
     // Shown above the list, which may well have free games in it.
-    newGamesNone: "nothing new since the last check",
+    newGamesNone: "no new games",
     notificationsRequestFailed: "FGCD could not turn notifications on.",
+    // As in the gift box's menu.
+    pendingTitle: "Codes to redeem yourself",
     primeClaimOffersFor:
         "Needs Amazon Prime. For Epic's games, Amazon has to know your Epic account; FGCD asks you to link it once. Claim offers for:",
     scheduleHourTooltip: "The day's check waits for this hour; if FGCD isn't running then, it runs when FGCD next starts that day.",
@@ -44,20 +49,19 @@ const TEXTS: Record<string, string> = {
     welcomeAutoClaimOff: "Claim automatically is off. Turn it on in Settings, or press Claim now there.",
     // Also shown during the look-up right after the install, which claims nothing.
     welcomeFirstClaimRunning: "FGCD is checking the stores…",
-    // window.css keeps the line breaks.
+    // window.css keeps the line breaks. Short, so that both stores' Sign in show under it without scrolling.
     welcomeText: [
-        "1. Epic and Steam are on. Tick any other store you use below.",
-        "2. Choose Sign in next to each one. Use your email and password (Google doesn't work here yet) and tick \"Remember me\". FGCD never sees your password.",
-        "3. FGCD then claims free games by itself.",
-        "You can close this window. FGCD stays in the menu bar as a gift box. Turn on Start at login there, or it stops when your Mac restarts.",
+        "1. Choose Sign in next to your stores below, and tick \"Remember me\" if it's there. This app, FGCD, never sees your password.",
+        "2. That's all. FGCD claims free games by itself, also with this window closed.",
+        `To open it again, ${wayBack}, or FGCD stops when your computer restarts.`,
     ].join("\n"),
     welcomeTitle: "First, sign in to your stores",
     // Upstream's has the extension's version, which is not FGCD's.
     whatsNewTitle: "What's new",
-};
+});
 
-export function withWindowTexts(catalog: Record<string, Entry>): Record<string, Entry> {
-    const changed = Object.entries(TEXTS).map(([key, message]) => {
+export function withWindowTexts(catalog: Record<string, Entry>, wayBack: string): Record<string, Entry> {
+    const changed = Object.entries(texts(wayBack)).map(([key, message]) => {
         if (!catalog[key]) throw new Error(`upstream has no text ${key} any more`);
         return [key, { ...catalog[key], message }];
     });

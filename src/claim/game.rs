@@ -12,7 +12,7 @@ use crate::upstream::{DRY_RUN_STOP, UPSTREAM, epic_product_key, scripts_on};
 const STEAM: &str = "Steam";
 const PRIME: &str = "Prime Gaming";
 pub const CLAIMED: &str = "claimed";
-const SIGNED_OUT: &str = "signed out";
+pub const SIGNED_OUT: &str = "signed out";
 pub const NOT_REACHED: &str = "not tried, its page did not load or answer";
 const CRASHED: &str = "its page crashed";
 const NOT_LINKED: &str = "needs your Epic account linked at Amazon";

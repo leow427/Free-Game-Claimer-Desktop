@@ -4,20 +4,22 @@
 use std::io;
 use std::path::Path;
 
+use crate::update::own_exe;
+
 /// Tells a start at login, which stays quiet, from the user's own, which opens the main window.
 pub const LOGIN_FLAG: &str = "--login";
 
 /// `id`: the app's bundle identifier, so a test build never touches the installed app's entry. An entry that starts
 /// something else, such as this app before it was moved, is not on.
 pub fn is_on(id: &str) -> bool {
-    std::env::current_exe().is_ok_and(|exe| platform::is_on(&exe, id))
+    own_exe().is_ok_and(|exe| platform::is_on(&exe, id))
 }
 
 pub fn set(on: bool, id: &str) -> io::Result<()> {
     if !on {
         return platform::remove(id);
     }
-    let exe = std::env::current_exe()?;
+    let exe = own_exe()?;
     if is_temporary(&exe) {
         return Err(io::Error::other("move the app to the Applications folder first"));
     }

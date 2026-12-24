@@ -7,6 +7,13 @@ use crate::attempts;
 use crate::storage::Storage;
 use crate::upstream::epic_product_key;
 
+fn games(storage: &Storage) -> impl Iterator<Item = &Value> {
+    ["local:epicGames", "local:steamGames", "local:gogGames", "local:indieGalaGames", "local:primeGamingGames"]
+        .into_iter()
+        .filter_map(|key| storage.get(key).as_array())
+        .flatten()
+}
+
 /// The listed game a claim tab was opened for, by its address without the query. None for a page several games share,
 /// as Prime Gaming's do.
 pub fn find_game<'a>(storage: &'a Storage, url: &Url) -> Option<&'a Value> {
@@ -17,11 +24,7 @@ pub fn find_game<'a>(storage: &'a Storage, url: &Url) -> Option<&'a Value> {
         }
         Url::parse(link).is_ok_and(|link| link.host() == url.host() && link.path() == url.path())
     };
-    let mut games = ["local:epicGames", "local:steamGames", "local:gogGames", "local:indieGalaGames", "local:primeGamingGames"]
-        .into_iter()
-        .filter_map(|key| storage.get(key).as_array())
-        .flatten()
-        .filter(|game| game["link"].as_str().is_some_and(same_page));
+    let mut games = games(storage).filter(|game| game["link"].as_str().is_some_and(same_page));
     let game = games.next()?;
     games.all(|other| other["title"] == game["title"]).then_some(game)
 }
@@ -35,6 +38,29 @@ pub fn is_claim_page(storage: &Storage, url: &Url) -> bool {
 
 pub fn end_of(game: &Value) -> Option<u64> {
     game["endDate"].as_str().and_then(attempts::parse_utc).filter(|at| *at > 0)
+}
+
+/// How many listed games could still be claimed. As upstream's `useCurrentGames`, less those the window marks as claimed,
+/// not available here or not free yet.
+pub fn unclaimed(storage: &Storage, now: u64) -> usize {
+    let is_noted = |game: &Value| {
+        let key = game["link"].as_str().and_then(epic_product_key);
+        key.is_some_and(|key| {
+            ["local:epicClaimed", "local:epicUnavailable"]
+                .iter()
+                .any(|noted| storage.get(noted).as_array().is_some_and(|keys| keys.iter().any(|noted| *noted == key.as_str())))
+        })
+    };
+    // GOG's list never says that the account has the game.
+    let history = storage.get("local:claimHistory").as_array();
+    let was_claimed = |game: &Value| {
+        history.is_some_and(|claims| claims.iter().any(|claim| ["title", "platform"].iter().all(|key| claim[key] == game[key])))
+    };
+    let is_open = |game: &&Value| {
+        let is_marked = ["claimed", "unavailable", "future"].iter().any(|mark| game[mark] == true);
+        !is_marked && !is_noted(game) && !was_claimed(game) && end_of(game).is_none_or(|end| end > now)
+    };
+    games(storage).filter(is_open).count()
 }
 
 /// Epic's link of a product in its list of free games.
@@ -111,6 +137,32 @@ mod tests {
         assert_eq!(without_epic_attempt(&attempts, "p/b"), left);
         assert_eq!(without_attempts(&attempts, |_| true), json!({}));
         assert_eq!(without_epic_attempt(&Value::Null, "p/b"), Value::Null);
+    }
+
+    #[test]
+    fn only_games_that_can_still_be_claimed_count_as_found() {
+        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-unclaimed-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        let now = attempts::parse_utc("2026-12-24T00:00:00.000Z").unwrap();
+        assert_eq!(unclaimed(&storage, now), 0, "no list yet");
+        let epic = |slug: &str, end: &str| json!({ "title": slug, "link": format!("https://store.epicgames.com/en-US/p/{slug}"), "endDate": end });
+        let later = "2026-12-31T16:00:00.000Z";
+        let mut soon = epic("soon", later);
+        soon["future"] = json!(true);
+        let games = json!([epic("a", later), epic("b", later), epic("c", later), epic("over", "2026-12-23T16:00:00.000Z"), soon]);
+        storage.set("local:epicGames", games).unwrap();
+        storage.set("local:epicClaimed", json!(["p/b"])).unwrap();
+        storage.set("local:epicUnavailable", json!(["p/c"])).unwrap();
+        assert_eq!(unclaimed(&storage, now), 1);
+        let steam = json!([{ "title": "S", "link": "https://store.steampowered.com/app/1" }, { "title": "T", "claimed": true }]);
+        storage.set("local:steamGames", steam).unwrap();
+        assert_eq!(unclaimed(&storage, now), 2, "one with no end, and not the one the account has");
+        let gog = json!([{ "title": "G", "platform": "GOG", "link": "https://www.gog.com/en/game/g" }]);
+        storage.set("local:gogGames", gog).unwrap();
+        storage.set("local:claimHistory", json!([{ "title": "G", "platform": "Steam" }])).unwrap();
+        assert_eq!(unclaimed(&storage, now), 3);
+        storage.set("local:claimHistory", json!([{ "title": "G", "platform": "GOG" }])).unwrap();
+        assert_eq!(unclaimed(&storage, now), 2, "claimed before, which its list does not say");
     }
 
     #[test]

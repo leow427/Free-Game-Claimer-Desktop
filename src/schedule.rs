@@ -147,10 +147,34 @@ pub fn is_online() -> bool {
     !is_known || is_reachable(flags)
 }
 
-// shortcut: always taken as online, ask the system once FGCD is tried there.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+pub fn is_online() -> bool {
+    let read = |table: &str| std::fs::read_to_string(format!("/proc/net/{table}"));
+    // Without the first table nothing is known. The second is missing where IPv6 is switched off.
+    read("route").map_or(true, |ipv4| has_way_out(&ipv4, &read("ipv6_route").unwrap_or_default()))
+}
+
+// shortcut: always taken as online, ask the system if a check without a network bothers someone there.
+#[cfg(target_os = "windows")]
 pub fn is_online() -> bool {
     true
+}
+
+/// Whether one of Linux's routes leads to any address, as on every network that has the internet behind it.
+#[cfg(any(target_os = "linux", test))]
+fn has_way_out(ipv4: &str, ipv6: &str) -> bool {
+    const UP: u32 = 0x1;
+    const REJECT: u32 = 0x200;
+    // The columns of the destination, its mask or length, and the flags.
+    let has_default = |table: &str, [destination, mask, flags]: [usize; 3]| {
+        table.lines().any(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let is_zero = |column: usize| fields.get(column).is_some_and(|field| field.bytes().all(|byte| byte == b'0'));
+            let flags = fields.get(flags).and_then(|flags| u32::from_str_radix(flags, 16).ok()).unwrap_or_default();
+            is_zero(destination) && is_zero(mask) && flags & (UP | REJECT) == UP
+        })
+    };
+    has_default(ipv4, [1, 7, 3]) || has_default(ipv6, [0, 1, 8])
 }
 
 /// `flags`: SCNetworkReachabilityFlags.
@@ -161,10 +185,13 @@ fn is_reachable(flags: u32) -> bool {
     flags & (REACHABLE | CONNECTION_REQUIRED) == REACHABLE
 }
 
-/// For the menu.
-pub fn next_check_line(storage: &Storage, now: u64) -> String {
-    next_check(&alarms(storage.get(ALARMS_KEY)), is_at_start_only(storage), chosen_hour(storage), now)
+/// For the menu and the window.
+pub fn next_check_line(storage: &Storage, is_online: bool, now: u64) -> String {
+    let line = next_check(&alarms(storage.get(ALARMS_KEY)), is_at_start_only(storage), chosen_hour(storage), now);
+    if line == SOON && !is_online { "The next check waits for the internet".into() } else { line }
 }
+
+const SOON: &str = "Next check within the hour";
 
 pub fn is_at_start_only(storage: &Storage) -> bool {
     *storage.get("local:claimFrequency") == "browser_start"
@@ -186,7 +213,7 @@ fn next_check(alarms: &[Alarm], at_start_only: bool, chosen_hour: Option<u64>, n
         }
         (None, Some(hour)) if !alarms.is_empty() => format!("Next check at {hour}:00"),
         (None, _) if at_start_only => "Next check when FGCD starts".into(),
-        _ => "Next check within the hour".into(),
+        _ => SOON.into(),
     }
 }
 
@@ -199,6 +226,21 @@ mod tests {
 
     fn alarm(name: &str, at: u64, period_in_minutes: Option<f64>) -> Alarm {
         Alarm { name: name.into(), scheduled_time: at as f64, period_in_minutes }
+    }
+
+    #[test]
+    fn linux_is_online_with_a_route_to_anywhere() {
+        const HEAD: &str = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n";
+        const DOCKER: &str = "docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n";
+        const DEFAULT: &str = "enp5s0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n";
+        let zeros = "0".repeat(32);
+        let ipv6 = |flags: &str, device: &str| format!("{zeros} 00 {zeros} 00 {zeros} ffffffff 00000001 00000000 {flags} {device}\n");
+        // Linux always has this one.
+        let none = ipv6("00200200", "lo");
+        assert!(!has_way_out(HEAD, &none));
+        assert!(!has_way_out(&format!("{HEAD}{DOCKER}"), &none), "a network of its own");
+        assert!(has_way_out(&format!("{HEAD}{DOCKER}{DEFAULT}"), &none));
+        assert!(has_way_out(HEAD, &(none + &ipv6("00450003", "enp5s0"))), "IPv6 only");
     }
 
     #[test]

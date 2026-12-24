@@ -3,6 +3,54 @@
 #[cfg(target_os = "macos")]
 pub use macos::is_bundled;
 
+/// FGCD's icon in the words of each system, for what FGCD tells the user.
+pub const GIFT_BOX: &str = if cfg!(target_os = "macos") {
+    "the gift box in the menu bar"
+} else if cfg!(target_os = "windows") {
+    // Windows 11 hides new icons there.
+    "the gift box by the clock (maybe behind the ^ arrow)"
+} else {
+    "the gift box in the system tray"
+};
+
+/// What opens the icon's menu. On Windows a left click opens the window, as with other programs there.
+const MENU_CLICK: &str = if cfg!(target_os = "windows") { "right-click" } else { "click" };
+
+/// `what` the user is to do in the menu, first: Windows and Ubuntu cut a notification after some words.
+pub fn in_menu(what: &str) -> String {
+    format!("{what} in FGCD's menu: {MENU_CLICK} {GIFT_BOX}.")
+}
+
+/// Where a click on a notification goes. On macOS it opens FGCD by itself.
+#[cfg(not(target_os = "macos"))]
+static CLICKS: std::sync::OnceLock<std::sync::mpsc::Sender<String>> = std::sync::OnceLock::new();
+
+/// Has a click on a notification of this process open the window: `clicks` gets "open".
+#[cfg(not(target_os = "macos"))]
+pub fn open_on_click(clicks: std::sync::mpsc::Sender<String>) {
+    let _ = CLICKS.set(clicks);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn clicked() {
+    if let Some(clicks) = CLICKS.get() {
+        let _ = clicks.send("open".into());
+    }
+}
+
+/// What FGCD says unasked. Ubuntu cuts both to one line, so the title says what it is about and `body` starts with what to do.
+#[derive(Debug, PartialEq)]
+pub struct Notice {
+    pub title: String,
+    pub body: String,
+}
+
+impl Notice {
+    pub fn new(title: impl Into<String>, body: impl Into<String>) -> Notice {
+        Notice { title: title.into(), body: body.into() }
+    }
+}
+
 /// Never fails a run: a notification that cannot be shown is printed instead.
 pub fn show(title: &str, body: &str) {
     try_show(title, body);
@@ -28,6 +76,17 @@ pub fn is_allowed() -> bool {
     true
 }
 
+/// Whether the user said no. Before macOS has asked them, neither this nor `is_allowed` is so.
+#[cfg(target_os = "macos")]
+pub fn is_denied() -> bool {
+    macos::is_bundled() && macos::status().is_ok_and(macos::is_no)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn is_denied() -> bool {
+    false
+}
+
 #[cfg(target_os = "macos")]
 fn send(title: &str, body: &str) -> Result<(), String> {
     if macos::is_bundled() { macos::send(title, body) } else { macos::send_as_script_editor(title, body) }
@@ -51,9 +110,34 @@ pub fn ask_permission() {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
 fn send(title: &str, body: &str) -> Result<(), String> {
-    notify_rust::Notification::new().summary(title).body(body).show().map(|_| ()).map_err(|error| error.to_string())
+    use tauri_winrt_notification::Toast;
+    let toast = Toast::new(Toast::POWERSHELL_APP_ID).title(title).text2(body).on_activated(|_| {
+        clicked();
+        Ok(())
+    });
+    toast.show().map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn send(title: &str, body: &str) -> Result<(), String> {
+    const APP: &str = "Free Game Claimer Desktop";
+    let mut notification = notify_rust::Notification::new();
+    // An installed FGCD's entry among the applications has its name and icon.
+    notification.appname(APP).hint(notify_rust::Hint::DesktopEntry(APP.into()));
+    // "default" is a click on the notification itself.
+    let shown = notification.summary(title).body(body).action("default", "Open").show();
+    let handle = shown.map_err(|error| error.to_string())?;
+    // Until the notification is gone.
+    std::thread::spawn(move || {
+        handle.wait_for_action(|action| {
+            if action == "default" {
+                clicked();
+            }
+        });
+    });
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -140,14 +224,21 @@ mod macos {
     }
 
     pub fn is_authorized() -> Result<bool, String> {
+        status().map(|status| status == UNAuthorizationStatus::Authorized)
+    }
+
+    pub fn is_no(status: UNAuthorizationStatus) -> bool {
+        ![UNAuthorizationStatus::Authorized, UNAuthorizationStatus::NotDetermined].contains(&status)
+    }
+
+    pub fn status() -> Result<UNAuthorizationStatus, String> {
         let center = center();
-        let status = answer(|sender| {
+        answer(|sender| {
             center.getNotificationSettingsWithCompletionHandler(&RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
                 // SAFETY: macOS passes settings that live as long as the call.
                 let _ = sender.send(unsafe { settings.as_ref() }.authorizationStatus());
             }));
-        })?;
-        Ok(status == UNAuthorizationStatus::Authorized)
+        })
     }
 
     /// Returns once macOS has it, since the process may end right after.
@@ -218,7 +309,15 @@ pub fn is_user_present() -> bool {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
-    use super::macos::{is_app, is_bundled};
+    use super::macos::{is_app, is_bundled, is_no};
+    use objc2_user_notifications::UNAuthorizationStatus;
+
+    #[test]
+    fn nobody_said_no_before_macos_asked() {
+        assert!(!is_no(UNAuthorizationStatus::NotDetermined));
+        assert!(!is_no(UNAuthorizationStatus::Authorized));
+        assert!(is_no(UNAuthorizationStatus::Denied));
+    }
 
     #[test]
     fn only_an_app_has_notifications_of_its_own() {

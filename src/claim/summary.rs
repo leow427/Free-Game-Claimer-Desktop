@@ -1,8 +1,16 @@
 //! What a claim run says at its end, on the command line and in the tray.
 
-use serde_json::{Value, json};
+use std::collections::HashMap;
 
-use super::game::CLAIMED;
+use serde_json::{Value, json};
+use tauri::Url;
+
+use super::game::{CLAIMED, SIGNED_OUT};
+use crate::storage::Storage;
+use crate::upstream::{Store, UPSTREAM};
+
+/// Not tried yet, to keep Epic's checkouts apart (`Pending::quiet_try`).
+pub const HELD: &str = "saved for a later check";
 
 /// A claim tab that ended: its game's title and how.
 pub type GameResult = (String, &'static str);
@@ -22,15 +30,37 @@ pub fn with_prize(results: &[GameResult], prize: Option<&str>) -> Vec<GameResult
     results.iter().cloned().chain(prize.map(|prize| (prize.into(), WON))).collect()
 }
 
-pub fn summary(results: &[GameResult], failure: Option<&str>) -> String {
-    match failure {
-        Some(failure) => format!("{}; {failure}", summarize(results)),
-        None => summarize(results),
-    }
+/// The stores that answered none of a run's requests. `asked`: by host, whether it ever answered. Upstream looks up Epic's
+/// and Steam's games also when the user has switched them off, who then does not care.
+pub fn unreached(asked: &HashMap<String, bool>, storage: &Storage) -> Vec<&'static str> {
+    // "epicgames", which all of Epic's hosts have in them; Amazon's differ by country.
+    let name_of = |host: &str| host.rsplit('.').nth(1).unwrap_or_default().to_string();
+    let answers = |store: &Store| -> Vec<bool> {
+        let name = store.login_url.parse::<Url>().ok().and_then(|url| url.host_str().map(name_of)).unwrap_or_default();
+        asked.iter().filter(|(host, _)| host.split('.').any(|part| part == name)).map(|(_, answered)| *answered).collect()
+    };
+    let is_silent = |store: &&Store| matches!(&answers(store)[..], answers if !answers.is_empty() && !answers.contains(&true));
+    UPSTREAM.stores.iter().filter(|store| store.is_switched_on(storage)).filter(is_silent).map(|store| store.platform.as_str()).collect()
 }
 
-/// "claimed: A, B; signed out: C", in the order the results first came up.
-fn summarize(results: &[GameResult]) -> String {
+/// How a run left the stores.
+#[derive(Default)]
+pub struct Stores {
+    /// How many listed games could still be claimed.
+    pub unclaimed: usize,
+    pub unreached: Vec<&'static str>,
+}
+
+pub fn summary(results: &[GameResult], failure: Option<&str>, stores: &Stores) -> String {
+    let unreached = (!stores.unreached.is_empty()).then(|| format!("could not reach {}", stores.unreached.join(", ")));
+    // "nothing to claim" would be a guess.
+    let is_blind = results.is_empty() && stores.unclaimed == 0 && unreached.is_some();
+    let done = (!is_blind).then(|| summarize(results, stores.unclaimed));
+    done.into_iter().chain(unreached).chain(failure.map(String::from)).collect::<Vec<_>>().join("; ")
+}
+
+/// "claimed: A, B; saved for a later check: C", in the order the results first came up.
+fn summarize(results: &[GameResult], unclaimed: usize) -> String {
     let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
     for (title, result) in results {
         match groups.iter_mut().find(|(known, _)| known == result) {
@@ -39,31 +69,92 @@ fn summarize(results: &[GameResult]) -> String {
         }
     }
     if groups.is_empty() {
-        return "nothing to claim".into();
+        return match unclaimed {
+            0 => "nothing to claim".into(),
+            1 => "found 1 free game, claimed none".into(),
+            _ => format!("found {unclaimed} free games, claimed none"),
+        };
     }
-    groups.iter().map(|(result, titles)| format!("{result}: {}", titles.join(", "))).collect::<Vec<_>>().join("; ")
+    // "signed out: A" would read as if the game were.
+    let label = |result| if result == SIGNED_OUT { "not signed in, so not claimed" } else { result };
+    groups.iter().map(|(result, titles)| format!("{}: {}", label(*result), titles.join(", "))).collect::<Vec<_>>().join("; ")
 }
 
-/// The run as the tray shows it, or none to leave it the one `before`: a scheduled run mostly finds nothing to claim,
+/// The run as the tray shows it, or none to leave it the one `before`: a scheduled run mostly claims nothing,
 /// which would soon hide what the last one claimed.
-pub fn last_run(results: &[GameResult], failure: Option<&str>, is_scheduled: bool, before: &Value, now: u64) -> Option<Value> {
-    let is_empty = results.is_empty() && failure.is_none();
-    if is_empty && is_scheduled && before["claimed"] == true {
+pub fn last_run(
+    results: &[GameResult],
+    failure: Option<&str>,
+    stores: &Stores,
+    is_scheduled: bool,
+    before: &Value,
+    now: u64,
+) -> Option<Value> {
+    let is_news = failure.is_some() || results.iter().any(|(_, result)| *result != HELD);
+    if !is_news && is_scheduled && before["claimed"] == true {
         return None;
     }
     let has_claimed = failure.is_none() && results.iter().any(|(_, result)| [CLAIMED, WON].contains(result));
-    Some(json!({ "at": now, "summary": summary(results, failure), "claimed": has_claimed }))
+    Some(json!({ "at": now, "summary": summary(results, failure, stores), "claimed": has_claimed }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn found(unclaimed: usize) -> Stores {
+        Stores { unclaimed, ..Stores::default() }
+    }
+
     #[test]
     fn the_summary_groups_games_by_result() {
-        assert_eq!(summarize(&[]), "nothing to claim");
+        assert_eq!(summarize(&[], 0), "nothing to claim");
         let results = [("A".into(), "claimed"), ("B".into(), "signed out"), ("C".into(), "claimed")];
-        assert_eq!(summarize(&results), "claimed: A, C; signed out: B");
+        assert_eq!(summarize(&results, 2), "claimed: A, C; not signed in, so not claimed: B");
+    }
+
+    #[test]
+    fn a_run_that_claimed_nothing_says_what_it_found() {
+        assert_eq!(summarize(&[], 1), "found 1 free game, claimed none");
+        assert_eq!(summarize(&[], 5), "found 5 free games, claimed none");
+        assert_eq!(summary(&[], Some("why"), &found(5)), "found 5 free games, claimed none; why");
+        assert_eq!(last_run(&[], None, &found(5), true, &Value::Null, 2).unwrap()["summary"], "found 5 free games, claimed none");
+    }
+
+    #[test]
+    fn a_store_that_never_answered_is_named() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage.set("local:primeGamingCheck", json!(true)).unwrap();
+        let asked = |hosts: &[(&str, bool)]| hosts.iter().map(|(host, answered)| (host.to_string(), *answered)).collect();
+        let (epic, search) = ("store-site-backend-static-ipv4.ak.epicgames.com", "store.epicgames.com");
+        assert_eq!(unreached(&asked(&[(epic, false), ("store.steampowered.com", false)]), &storage), ["Epic Games", "Steam"]);
+        assert_eq!(unreached(&asked(&[(epic, true), (search, false)]), &storage), [""; 0], "it answered once");
+        assert_eq!(unreached(&asked(&[("luna.amazon.co.uk", false)]), &storage), ["Prime Gaming"]);
+        assert_eq!(unreached(&asked(&[]), &storage), [""; 0]);
+        storage.set("local:steamCheck", json!(false)).unwrap();
+        assert_eq!(unreached(&asked(&[(epic, false), ("store.steampowered.com", false)]), &storage), ["Epic Games"], "Steam is off");
+    }
+
+    #[test]
+    fn a_run_that_reached_no_store_does_not_say_there_is_nothing() {
+        let silent = |unclaimed| Stores { unclaimed, unreached: vec!["Epic Games", "Steam"] };
+        assert_eq!(summary(&[], None, &silent(0)), "could not reach Epic Games, Steam");
+        assert_eq!(summary(&[], None, &silent(2)), "found 2 free games, claimed none; could not reach Epic Games, Steam");
+        assert_eq!(summary(&[("A".into(), CLAIMED)], Some("why"), &silent(0)), "claimed: A; could not reach Epic Games, Steam; why");
+        let claimed = json!({ "at": 1, "summary": "claimed: A", "claimed": true });
+        assert_eq!(last_run(&[], None, &silent(0), true, &claimed, 2), None, "often over by the next check");
+        assert_eq!(last_run(&[], None, &silent(0), true, &Value::Null, 2).unwrap()["claimed"], false);
+    }
+
+    #[test]
+    fn games_kept_for_later_are_named_but_do_not_hide_the_last_claim() {
+        let results = [("A".into(), CLAIMED), ("B".into(), HELD), ("C".into(), HELD)];
+        assert_eq!(summarize(&results, 2), "claimed: A; saved for a later check: B, C");
+        let claimed = json!({ "at": 1, "summary": "claimed: A", "claimed": true });
+        assert_eq!(last_run(&results[1..], None, &found(2), true, &claimed, 2), None);
+        assert!(last_run(&results[1..], None, &found(2), true, &Value::Null, 2).is_some());
+        assert!(last_run(&results[1..], None, &found(2), false, &claimed, 2).is_some(), "the user asked for it");
     }
 
     #[test]
@@ -77,24 +168,24 @@ mod tests {
         assert_eq!(won_prize(&yesterdays, &todays).as_deref(), Some("💿 10 GalaSilver"));
         assert_eq!(won_prize(&Value::Null, &prize(&"é".repeat(99), "x")).unwrap().chars().count(), MAX_PRIZE_CHARS);
         let results = with_prize(&[("A".into(), CLAIMED)], Some("10 GalaSilver"));
-        assert_eq!(summarize(&results), "claimed: A; won on IndieGala's wheel: 10 GalaSilver");
-        assert_eq!(last_run(&with_prize(&[], Some("x")), None, true, &Value::Null, 2).unwrap()["claimed"], true, "kept in the tray");
-        assert_eq!(summarize(&with_prize(&[], None)), "nothing to claim");
+        assert_eq!(summarize(&results, 0), "claimed: A; won on IndieGala's wheel: 10 GalaSilver");
+        assert_eq!(last_run(&with_prize(&[], Some("x")), None, &found(0), true, &Value::Null, 2).unwrap()["claimed"], true, "kept in the tray");
+        assert_eq!(summarize(&with_prize(&[], None), 0), "nothing to claim");
     }
 
     #[test]
     fn a_quiet_run_that_found_nothing_does_not_hide_the_last_claim() {
         let claimed = json!({ "at": 1, "summary": "claimed: A", "claimed": true });
         let nothing = json!({ "at": 2, "summary": "nothing to claim", "claimed": false });
-        assert_eq!(last_run(&[], None, true, &claimed, 2), None);
-        assert_eq!(last_run(&[], None, true, &Value::Null, 2), Some(nothing.clone()), "the first run");
-        assert_eq!(last_run(&[], None, false, &claimed, 2), Some(nothing), "the user asked for it");
+        assert_eq!(last_run(&[], None, &found(0), true, &claimed, 2), None);
+        assert_eq!(last_run(&[], None, &found(0), true, &Value::Null, 2), Some(nothing.clone()), "the first run");
+        assert_eq!(last_run(&[], None, &found(0), false, &claimed, 2), Some(nothing), "the user asked for it");
         let failed = json!({ "at": 2, "summary": "nothing to claim; why", "claimed": false });
-        assert_eq!(last_run(&[], Some("why"), true, &claimed, 2), Some(failed));
+        assert_eq!(last_run(&[], Some("why"), &found(0), true, &claimed, 2), Some(failed));
         let results = [("B".into(), CLAIMED)];
         let next = json!({ "at": 2, "summary": "claimed: B", "claimed": true });
-        assert_eq!(last_run(&results, None, true, &claimed, 2), Some(next));
+        assert_eq!(last_run(&results, None, &found(0), true, &claimed, 2), Some(next));
         let cut_short = json!({ "at": 2, "summary": "claimed: B; why", "claimed": false });
-        assert_eq!(last_run(&results, Some("why"), true, &claimed, 2), Some(cut_short), "its failure may be hidden by the next");
+        assert_eq!(last_run(&results, Some("why"), &found(0), true, &claimed, 2), Some(cut_short), "its failure may be hidden by the next");
     }
 }

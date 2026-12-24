@@ -63,7 +63,12 @@ fn main() {
             if first == Some(tray::UPDATED_FLAG) {
                 wait_for_lock(&data_dir, "tray.lock");
             }
-            let _lock = lock(&data_dir, "tray.lock", "FGCD is already running");
+            let Some(_lock) = try_lock(&data_dir, "tray.lock") else {
+                if first.is_none() {
+                    tray::ask_to_open(&data_dir);
+                }
+                busy("FGCD is already running")
+            };
             tray::run(context, &data_dir, open_log(), first.is_some());
         }
         Some("claim") => match claim::parse_args(&args[1..]) {
@@ -76,7 +81,7 @@ fn main() {
         Some(command @ ("signin" | "open")) if args.len() == 2 => match UPSTREAM.stores.iter().find(|store| store.id == args[1]) {
             Some(store) => {
                 let _lock = lock_webview(&data_dir);
-                signin::run(context, store, command == "signin", open_log(), open_storage())
+                signin::run(context, store, command == "signin", &data_dir, open_log(), open_storage())
             }
             None => usage(&format!("unknown store: {}", args[1])),
         },
@@ -112,17 +117,23 @@ fn wait_for_lock(data_dir: &Path, name: &str) {
     }
 }
 
-/// Held until the process ends, however it ends.
-fn lock(data_dir: &Path, name: &str, busy: &str) -> File {
+fn lock(data_dir: &Path, name: &str, holder: &str) -> File {
+    try_lock(data_dir, name).unwrap_or_else(|| busy(holder))
+}
+
+fn busy(holder: &str) -> ! {
+    eprintln!("fgcd: {holder}");
+    std::process::exit(EXIT_BUSY)
+}
+
+/// Held until the process ends, however it ends. None: another process has it.
+fn try_lock(data_dir: &Path, name: &str) -> Option<File> {
     let path = data_dir.join(name);
     let file = fs::create_dir_all(data_dir).and_then(|()| File::create(&path));
     let file = file.unwrap_or_else(|error| fail(&format!("cannot open {}: {error}", path.display())));
     match file.try_lock() {
-        Ok(()) => file,
-        Err(TryLockError::WouldBlock) => {
-            eprintln!("fgcd: {busy}");
-            std::process::exit(EXIT_BUSY)
-        }
+        Ok(()) => Some(file),
+        Err(TryLockError::WouldBlock) => None,
         Err(TryLockError::Error(error)) => fail(&format!("cannot lock {}: {error}", path.display())),
     }
 }

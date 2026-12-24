@@ -2,7 +2,7 @@
 //! tray app stays without a webview. This side is the browser around the popup: storage, links and its messages.
 //!
 //! The tray starts it and holds both ends: a line on standard output is a click for the tray (`Tray::click`), a line on
-//! standard input is `SHOW` or a `State`, and the end of standard input closes the window.
+//! standard input is a `Word`, and the end of standard input closes the window.
 
 use std::io::{BufRead, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -15,21 +15,34 @@ use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
 use tauri::{Manager, RunEvent, Theme, UriSchemeResponder, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::attempts::now_ms;
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
-use crate::storage::{BADGE_KEY, INSTALLED_KEY, Storage, write_private};
+use crate::storage::{BADGE_KEY, INSTALLED_KEY, LAST_RUN_KEY, Storage, write_private};
 use crate::store_window::{self, SCHEME};
 use crate::upstream::{UPSTREAM, https_host, store_host};
 use crate::{notify, tray};
 
-pub const SHOW: &str = "show";
+/// From the tray.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub enum Word {
+    /// Come to the front.
+    Show,
+    State(State),
+    /// What became of a click in the window, for the user.
+    Say(String),
+    /// A run the user started is over. The window has shown how it ended, but may be covered.
+    Finished,
+}
 
 /// What the tray's one claim run or sign-in window is doing.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub is_busy: bool,
     pub is_claiming: bool,
+    /// The store whose sign-in window is open, by its id.
+    pub signing_in: Option<String>,
 }
 
 const WINDOW: &str = "main";
@@ -44,7 +57,7 @@ const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 /// The popup's own background, so that nothing flashes before the page is there.
 const BACKGROUND: Color = Color(0x1f, 0x20, 0x23, 0xff);
 /// The tray's word for it, not storage's: a run that was killed leaves that set.
-const IS_CLAIMING_KEY: &str = "local:isClaiming";
+pub const IS_CLAIMING_KEY: &str = "local:isClaiming";
 
 const REPOSITORY: &str = "https://github.com/leow427/Free-Game-Claimer-Desktop";
 // shortcut: shows the profile until GitHub Sponsors is on for the account, change it if donations go elsewhere.
@@ -54,6 +67,7 @@ enum WindowEvent {
     Call(Value, UriSchemeResponder),
     Loaded,
     Tray(State),
+    Say(String),
 }
 
 pub fn run(context: tauri::Context, storage: Storage) -> ! {
@@ -92,12 +106,20 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             let first_values = page_values(&storage);
             let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(address))
                 .title(TITLE)
-                .inner_size(360.0, 600.0)
+                .inner_size(360.0, 680.0)
                 .min_inner_size(360.0, 320.0)
+                // A small or enlarged screen may be lower than that. Windows would then still place it too far down.
+                .prevent_overflow()
+                .center()
                 .theme(Some(Theme::Dark))
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
-                .initialization_script(format!("const __fgcdStorage = {};", json!(first_values)))
+                .initialization_script(format!(
+                    "const __fgcdStorage = {}; const __fgcdWayBack = {}; const __fgcdClock = {};",
+                    json!(first_values),
+                    json!(way_back()),
+                    json!(clock())
+                ))
                 .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost"))
                 .on_page_load(move |_, payload| {
                     if payload.event() == PageLoadEvent::Finished {
@@ -110,7 +132,8 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
             let window = builder.build()?;
             listen_to_tray(window.clone(), events);
             let first_keys = first_values.into_iter().map(|(key, _)| key).collect();
-            let main = MainWindow { window, storage, first_keys, state: State::default(), is_loaded: false, claims: Vec::new() };
+            let state = State::default();
+            let main = MainWindow { window, storage, first_keys, state, next_check: String::new(), is_loaded: false, unsaid: None, claims: Vec::new() };
             std::thread::spawn(move || main.run(&received));
             Ok(())
         })
@@ -121,27 +144,35 @@ pub fn run(context: tauri::Context, storage: Storage) -> ! {
         if let RunEvent::Ready = event
             && let Some(window) = app.get_webview_window(WINDOW)
         {
-            show(&window);
+            store_window::show(&window);
         }
     });
     std::process::exit(code)
 }
 
-fn show(window: &WebviewWindow) {
-    store_window::raise(window);
-    // Only to get there: the user may cover it.
-    let _ = window.set_always_on_top(false);
-    let _ = window.set_visible_on_all_workspaces(false);
-}
-
 fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            if line == SHOW {
-                show(&window);
-            } else if let Ok(state) = serde_json::from_str(&line) {
-                let _ = events.send(WindowEvent::Tray(state));
-            }
+            let event = match serde_json::from_str(&line) {
+                Ok(Word::Show) => {
+                    store_window::show(&window);
+                    continue;
+                }
+                Ok(Word::Finished) => {
+                    if !window.is_focused().unwrap_or(false) {
+                        let _ = tell_tray("unseen");
+                    }
+                    continue;
+                }
+                Ok(Word::State(state)) => WindowEvent::Tray(state),
+                Ok(Word::Say(text)) => {
+                    // The click may have been in the tray's menu, with this window behind another.
+                    store_window::show(&window);
+                    WindowEvent::Say(text)
+                }
+                Err(_) => continue,
+            };
+            let _ = events.send(event);
         }
         window.app_handle().exit(0);
     });
@@ -160,13 +191,41 @@ fn page_values(storage: &Storage) -> Map<String, Value> {
     values
 }
 
+/// Whether each store is signed in, for the page. Not that a store is signed out while its sign-in window is open: the warning
+/// would come up just as the user signs in.
+fn login_values<'a>(storage: &'a Storage, signing_in: Option<&'a str>) -> impl Iterator<Item = (String, Value)> + 'a {
+    UPSTREAM.stores.iter().map(move |store| {
+        let key = format!("local:{}", store.login_key);
+        let value = storage.get(&key).clone();
+        let is_known = value == false && signing_in == Some(&store.id);
+        (key, if is_known { Value::Null } else { value })
+    })
+}
+
+/// Under "Claim automatically", and empty while that is off or a check is running.
+fn next_check(storage: &Storage, is_claiming: bool, is_online: bool, now: u64) -> String {
+    let is_waiting = !is_claiming && *storage.get("local:active") != false;
+    if is_waiting { schedule::next_check_line(storage, is_online, now) } else { String::new() }
+}
+
+/// How the window comes back once it is closed, for the welcome steps.
+fn way_back() -> String {
+    let start_at_login =
+        if cfg!(target_os = "windows") { "Right-click it and turn on Start at login" } else { "Turn on Start at login there" };
+    format!("click {}. {start_at_login}", notify::GIFT_BOX)
+}
+
 struct MainWindow {
     window: WebviewWindow,
     storage: Storage,
     /// Of the values the page starts with, also when it is loaded again.
     first_keys: Vec<String>,
     state: State,
+    /// What the page shows of the schedule.
+    next_check: String,
     is_loaded: bool,
+    /// An answer from before the page could show it.
+    unsaid: Option<String>,
     /// Clicks on a card's Claim, answered when no claim run is going (any more).
     claims: Vec<UriSchemeResponder>,
 }
@@ -185,21 +244,27 @@ impl MainWindow {
                 }
                 Ok(WindowEvent::Loaded) => {
                     self.is_loaded = true;
+                    self.next_check.clear();
                     self.show_all();
                     self.show_state();
+                    if let Some(text) = self.unsaid.take() {
+                        self.say(&text);
+                    }
                 }
                 Ok(WindowEvent::Tray(state)) => {
                     self.state = state;
                     self.show_state();
-                    if !state.is_claiming {
+                    if !self.state.is_claiming {
                         // Upstream's card then frees its button; one that was claimed has none any more.
                         self.claims.drain(..).for_each(|responder| respond(responder, Err("the run is over".into())));
                     }
                 }
+                Ok(WindowEvent::Say(text)) => self.say(&text),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             self.show_changes();
+            self.show_next_check();
         }
     }
 
@@ -209,9 +274,28 @@ impl MainWindow {
         }
     }
 
+    /// The answer to a click, where the user is looking.
+    fn say(&mut self, text: &str) {
+        if self.is_loaded {
+            let _ = self.window.eval(format!("__fgcd.notice({})", json!(text)));
+        } else {
+            self.unsaid = Some(text.into());
+        }
+    }
+
     fn show_state(&self) {
         if self.is_loaded {
-            self.tell_page(&Map::from_iter([(IS_CLAIMING_KEY.into(), json!(self.state.is_claiming))]));
+            let is_claiming = (IS_CLAIMING_KEY.to_string(), json!(self.state.is_claiming));
+            let logins = login_values(&self.storage, self.state.signing_in.as_deref());
+            self.tell_page(&logins.chain([is_claiming]).collect());
+        }
+    }
+
+    fn show_next_check(&mut self) {
+        let next_check = next_check(&self.storage, self.state.is_claiming, schedule::is_online(), now_ms());
+        if self.is_loaded && next_check != self.next_check {
+            let _ = self.window.eval(format!("__fgcd.nextCheck({})", json!(next_check)));
+            self.next_check = next_check;
         }
     }
 
@@ -226,9 +310,16 @@ impl MainWindow {
     fn show_changes(&mut self) {
         // Those from before the page could take them wait in `storage`.
         if self.is_loaded {
-            let changes = self.storage.refresh().unwrap_or_default().into_iter();
-            let shown = changes.filter(|change| change.key.starts_with("local:") && change.key != IS_CLAIMING_KEY);
-            self.tell_page(&shown.map(|change| (change.key, change.new)).collect());
+            let changes = self.storage.refresh().unwrap_or_default();
+            if let Some(text) = changes.iter().find(|change| change.key == LAST_RUN_KEY).and_then(|run| finished_text(&run.new)) {
+                self.say(&text);
+            }
+            let shown = changes.into_iter().filter(|change| change.key.starts_with("local:") && change.key != IS_CLAIMING_KEY);
+            let mut shown: Map<String, Value> = shown.map(|change| (change.key, change.new)).collect();
+            for (key, value) in login_values(&self.storage, self.state.signing_in.as_deref()) {
+                shown.entry(key).and_modify(|shown| *shown = value);
+            }
+            self.tell_page(&shown);
         }
     }
 
@@ -241,7 +332,15 @@ impl MainWindow {
                 self.show_changes();
                 Ok(page_values(&self.storage).remove(extension_key(text("key")?)?).unwrap_or_default())
             }
-            "storageSet" => self.store(extension_key(text("key")?)?, call["value"].clone()),
+            "storageSet" => {
+                let key = extension_key(text("key")?)?;
+                // Upstream's own request for it is answered with yes (page/window-browser.ts).
+                #[cfg(target_os = "macos")]
+                if key == "local:notifyNewGames" && call["value"] == true {
+                    notify::ask_permission();
+                }
+                self.store(key, call["value"].clone())
+            }
             "badge" => self.store(BADGE_KEY, json!(text("text")?)),
             "alarmGet" => {
                 let name = text("name")?;
@@ -273,11 +372,21 @@ impl MainWindow {
             "open" => match destination(text("url")?, &self.storage).ok_or("not a web address")? {
                 Destination::SignIn(store) => tell_tray(&format!("signin-{store}")),
                 Destination::Browser(url) => {
+                    #[cfg(target_os = "linux")]
+                    tray::xdg_open(&url, activation_token(&self.window).as_deref()).map_err(|error| error.to_string())?;
+                    #[cfg(not(target_os = "linux"))]
                     tray::open_in_browser(&url);
                     Ok(Value::Null)
                 }
             },
-            "saveCsv" => save_csv(text("text")?),
+            "saveCsv" => {
+                let saved = save_csv(text("text")?);
+                self.say(&match &saved {
+                    Ok(name) => format!("Saved {name} in Downloads."),
+                    Err(error) => format!("The list was not saved: {error}."),
+                });
+                saved.map(Value::from)
+            }
             op => Err(format!("unknown call {op}")),
         }
     }
@@ -290,13 +399,52 @@ impl MainWindow {
         self.storage.update(key, change).map(|_| Value::Null).map_err(|error| error.to_string())
     }
 
-    fn ask_tray(&self, click: &str) -> Result<Value, String> {
+    fn ask_tray(&mut self, click: &str) -> Result<Value, String> {
         if self.state.is_busy {
-            notify::show(TITLE, "FGCD is busy with a run or a sign-in window. Try again when it is done.");
+            self.say(busy_text(self.state.is_claiming));
             return Err("busy".into());
         }
         tell_tray(click)
     }
+}
+
+/// GNOME's own choice of 12 or 24 hours, as the page names it: WebKitGTK goes by the language alone.
+#[cfg(target_os = "linux")]
+fn clock() -> Option<&'static str> {
+    use gtk::gio::{Settings, SettingsSchemaSource, prelude::SettingsExt};
+    const INTERFACE: &str = "org.gnome.desktop.interface";
+    // Without the look first, a missing schema ends the program. Other desktops have it too, and a clock of their own.
+    SettingsSchemaSource::default()?.lookup(INTERFACE, true).filter(|schema| schema.has_key("clock-format"))?;
+    std::env::var("XDG_CURRENT_DESKTOP").ok().filter(|desktop| desktop.contains("GNOME"))?;
+    Some(if Settings::new(INTERFACE).string("clock-format") == "12h" { "h12" } else { "h23" })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn clock() -> Option<&'static str> {
+    None
+}
+
+/// Has a program that a click in this window starts come to the front. Without it GNOME leaves an open browser where it is.
+#[cfg(target_os = "linux")]
+fn activation_token(window: &WebviewWindow) -> Option<String> {
+    use gtk::gio::{AppInfo, prelude::AppLaunchContextExt};
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let ask = move || {
+        let context = gtk::gdk::Display::default().and_then(|display| display.app_launch_context());
+        let token = context.and_then(|context| context.startup_notify_id(AppInfo::default_for_uri_scheme("https").as_ref(), &[]));
+        let _ = sender.send(token.map(String::from));
+    };
+    window.run_on_main_thread(ask).ok()?;
+    receiver.recv_timeout(Duration::from_secs(1)).ok()?
+}
+
+/// What the user hears of `run`, the last one.
+pub fn finished_text(run: &Value) -> Option<String> {
+    run["summary"].as_str().map(|summary| format!("Check finished: {summary}."))
+}
+
+fn busy_text(is_claiming: bool) -> &'static str {
+    if is_claiming { "FGCD is still checking the stores. Try again when it's done." } else { "FGCD is busy. Close the store's window if one is open, or try again in a few minutes." }
 }
 
 /// The tray keeps a sign-in or a check that comes while it is busy for later.
@@ -347,17 +495,13 @@ fn report_url(upstreams: &Url) -> Url {
     url
 }
 
-fn save_csv(text: &str) -> Result<Value, String> {
+/// Gives the file's name.
+fn save_csv(text: &str) -> Result<String, String> {
     let directory = dirs::download_dir().ok_or("no Downloads folder")?;
     // Its name is upstream's.
     let mut names = std::iter::once("claimed-games.csv".into()).chain((2..).map(|n| format!("claimed-games {n}.csv")));
-    let path = names.by_ref().map(|name| directory.join(name)).find(|path| !path.exists()).expect("the names never end");
-    let saved = write_private(&path, text);
-    match &saved {
-        Ok(()) => notify::show(TITLE, &format!("Saved {} in Downloads.", path.file_name().unwrap_or_default().display())),
-        Err(error) => notify::show(TITLE, &format!("The list was not saved: {error}.")),
-    }
-    saved.map(|()| Value::Null).map_err(|error| error.to_string())
+    let name: String = names.find(|name| !directory.join(name).exists()).expect("the names never end");
+    write_private(&directory.join(&name), text).map(|()| name).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -408,6 +552,63 @@ mod tests {
         for address in ["file:///etc/passwd", "javascript:alert(1)", "http://www.gog.com/", "fgcd://localhost/", "x"] {
             assert_eq!(destination(address, &storage()), None, "{address}");
         }
+    }
+
+    #[test]
+    fn the_page_takes_the_words_for_the_gift_boxs_place_from_here() {
+        let page = include_str!("../dist/window.js");
+        for words in ["your Mac", "menu bar", "taskbar", "system tray"] {
+            assert!(!page.contains(words), "\"{words}\" is not true on every system");
+        }
+        assert!(page.contains("__fgcdWayBack"));
+        assert_eq!(way_back().contains("menu bar"), cfg!(target_os = "macos"));
+    }
+
+    #[test]
+    fn a_store_the_user_is_signing_in_to_is_not_called_signed_out() {
+        let mut storage = storage();
+        storage.set("local:gogLoggedIn", json!(false)).unwrap();
+        storage.set("local:epicLoggedIn", json!(false)).unwrap();
+        let shown = |storage: &Storage, signing_in| {
+            let values: Map<String, Value> = login_values(storage, signing_in).collect();
+            (values["local:gogLoggedIn"].clone(), values["local:epicLoggedIn"].clone())
+        };
+        assert_eq!(shown(&storage, None), (json!(false), json!(false)));
+        assert_eq!(shown(&storage, Some("gog")), (Value::Null, json!(false)));
+        storage.set("local:gogLoggedIn", json!(true)).unwrap();
+        assert_eq!(shown(&storage, Some("gog")).0, json!(true));
+    }
+
+    #[test]
+    fn the_window_says_when_the_next_check_is() {
+        let mut storage = storage();
+        assert_eq!(next_check(&storage, false, true, 0), "Next check within the hour");
+        assert_eq!(next_check(&storage, false, false, 0), "The next check waits for the internet");
+        assert_eq!(next_check(&storage, true, true, 0), "");
+        storage.set("local:active", json!(false)).unwrap();
+        assert_eq!(next_check(&storage, false, true, 0), "", "it would not come");
+    }
+
+    #[test]
+    fn the_trays_words_arrive_as_one_line_each() {
+        for word in [Word::Show, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()) }), Word::Say("a\nb".into()), Word::Finished] {
+            let line = serde_json::to_string(&word).unwrap();
+            assert!(!line.contains('\n'));
+            assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);
+        }
+    }
+
+    #[test]
+    fn the_user_hears_how_a_run_ended() {
+        let run = json!({ "at": 1, "summary": "claimed Some Game" });
+        assert_eq!(finished_text(&run).unwrap(), "Check finished: claimed Some Game.");
+        assert_eq!(finished_text(&Value::Null), None);
+    }
+
+    #[test]
+    fn a_refused_click_says_what_to_wait_for() {
+        assert!(busy_text(true).contains("checking"));
+        assert!(busy_text(false).contains("if one is open"), "it may also be an update");
     }
 
     #[test]

@@ -73,3 +73,32 @@
   color: var(--brand);
   font-weight: 600;
 }
+
+/* From page/window.ts. */
+.group .last-check::after {
+  display: block;
+  /* Also while there is none, or all below moves. */
+  min-height: 1lh;
+  content: var(--fgcd-next-check, "");
+}
+
+/* "paused": the switch beside it says so, and the word pushed Claim now to a line of its own. */
+.switch-label .setting-note {
+  display: none;
+}
+
+.fgcd-notice {
+  position: fixed;
+  z-index: 30;
+  inset: auto calc(12px + var(--side)) 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+}
+
+.fgcd-notice:empty {
+  display: none;
+}

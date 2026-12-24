@@ -120,12 +120,9 @@ pub fn open(
 
 /// A popup a page asked for, tied to that page as in a browser: Epic's and Google's sign-ins answer to `window.opener`.
 ///
-/// On macOS a window of FGCD's own, since wry never closes the one it would make: `close_finished_popups` does.
-// shortcut: the webview's own popup elsewhere, use FGCD's there too if one is seen to stay open after its page closed it.
+/// A window of FGCD's own. On macOS wry never closes the one it would make: `close_finished_popups` does. On Windows that one
+/// stays open after FGCD's process has ended. On Linux it is 200 pixels high, with the whole address as its title.
 pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
-    if cfg!(not(target_os = "macos")) {
-        return NewWindowResponse::Allow;
-    }
     // The webview loads the popup's address by itself once it has the window.
     let blank = WebviewUrl::External(Url::parse("about:blank").expect("a valid address"));
     let popup = builder(app, label, blank)
@@ -142,7 +139,20 @@ pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> 
         })
         .build();
     match popup {
-        Ok(window) => NewWindowResponse::Create { window },
+        Ok(window) => {
+            // A page that closes itself takes only the webview with it there.
+            #[cfg(target_os = "linux")]
+            {
+                use gtk::prelude::WidgetExt;
+                let popup = window.clone();
+                let _ = window.with_webview(move |webview| {
+                    webview.inner().connect_destroy(move |_| {
+                        let _ = popup.destroy();
+                    });
+                });
+            }
+            NewWindowResponse::Create { window }
+        }
         Err(error) => {
             eprintln!("fgcd: the popup did not open: {error}");
             NewWindowResponse::Deny
@@ -154,6 +164,11 @@ pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> 
 /// `window.closed` and leaves the window to the program. A page that lies about it only closes its own popup.
 pub fn close_finished_popups(app: &AppHandle) {
     for (_, popup) in app.webview_windows().into_iter().filter(|(label, _)| label.starts_with(POPUP_PREFIX)) {
+        #[cfg(target_os = "windows")]
+        if is_empty(&popup) {
+            let _ = popup.destroy();
+            continue;
+        }
         let window = popup.clone();
         let _ = popup.eval_with_callback("window.closed", move |raw| {
             if raw == "true" {
@@ -163,14 +178,39 @@ pub fn close_finished_popups(app: &AppHandle) {
     }
 }
 
+/// Whether a popup's page has closed itself: wry then takes away the webview, the window's one child, and leaves the window.
+#[cfg(target_os = "windows")]
+fn is_empty(popup: &WebviewWindow) -> bool {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetWindow(window: *mut c_void, command: u32) -> *mut c_void;
+    }
+    const GW_CHILD: u32 = 5;
+    // SAFETY: it takes any handle, and gives none for a window that is gone.
+    popup.hwnd().is_ok_and(|window| unsafe { GetWindow(window.0, GW_CHILD) }.is_null())
+}
+
 /// In front of every app and kept there: FGCD has no Dock icon to find a covered window by, and macOS may refuse to
 /// make an app active that the user did not just click.
 pub fn raise(window: &WebviewWindow) {
     let _ = window.unminimize();
+    // GNOME wants a token for it, which a click in the icon's menu comes without, but puts a window in front that is shown anew.
+    #[cfg(target_os = "linux")]
+    if !window.is_focused().unwrap_or(false) {
+        let _ = window.hide();
+    }
     let _ = window.show();
     let _ = window.set_visible_on_all_workspaces(true);
     let _ = window.set_always_on_top(true);
     let _ = window.set_focus();
+}
+
+/// The same, but only to get there: the user may cover it, and a sign-in's popup has to come over it.
+pub fn show(window: &WebviewWindow) {
+    raise(window);
+    let _ = window.set_always_on_top(false);
+    let _ = window.set_visible_on_all_workspaces(false);
 }
 
 pub const SCHEME: &str = "fgcd";

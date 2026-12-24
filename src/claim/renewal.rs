@@ -11,9 +11,12 @@ use super::{CALL_TIMEOUT, Host, HostEvent};
 use crate::attempts::{self, Event, Tracker, now_ms};
 use crate::pages::{self, Entry};
 use crate::signin;
+use crate::storage::Storage;
 use crate::upstream::UPSTREAM;
 
 pub const EPIC_LOGIN_KEY: &str = "local:epicLoggedIn";
+/// Whether a run ever started with Epic signed in. Before that a renewal would only keep a new user waiting for a minute.
+pub const WAS_SIGNED_IN_KEY: &str = "fgcd:epicWasSignedIn";
 /// Epic's sign-in page signs the user in within seconds when it does so by itself.
 const RENEWAL_TIMEOUT: Duration = Duration::from_secs(60);
 const PROBE_INTERVAL: Duration = Duration::from_secs(1);
@@ -110,11 +113,12 @@ impl Host {
     }
 }
 
-/// `recorded`: what Epic said of the sign-in before this run. Nothing means that nobody has signed in yet, and a renewal
-/// would only keep a new user waiting for a minute.
-// shortcut: their second run waits, since the first one recorded "signed out", remember a sign-in if that bothers someone.
-pub fn is_worth_a_try(recorded: &Value) -> bool {
-    !recorded.is_null()
+/// Whether Epic is or ever was signed in, so that there is something to renew.
+pub fn was_signed_in(storage: &Storage) -> bool {
+    // For a sign-in from before FGCD kept the second key.
+    let claims = storage.get("local:claimHistory").as_array();
+    let has_claimed = claims.is_some_and(|claims| claims.iter().any(|claim| claim["platform"] == attempts::EPIC));
+    has_claimed || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY].iter().any(|key| *storage.get(key) == true)
 }
 
 /// What a page in the renewal's window may say: whether Epic shows the user as signed in.
@@ -130,9 +134,21 @@ mod tests {
 
     #[test]
     fn a_sign_in_that_never_was_is_not_renewed() {
-        assert!(!is_worth_a_try(&Value::Null));
-        assert!(is_worth_a_try(&json!(true)));
-        assert!(is_worth_a_try(&json!(false)), "signed out since; Epic may still know the user");
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        assert!(!was_signed_in(&storage));
+        storage.set(EPIC_LOGIN_KEY, json!(false)).unwrap();
+        assert!(!was_signed_in(&storage), "a new user's second run");
+        storage.set(EPIC_LOGIN_KEY, json!(true)).unwrap();
+        assert!(was_signed_in(&storage));
+        storage.set(EPIC_LOGIN_KEY, json!(false)).unwrap();
+        storage.set(WAS_SIGNED_IN_KEY, json!(true)).unwrap();
+        assert!(was_signed_in(&storage), "signed out since; Epic may still know the user");
+        storage.set(WAS_SIGNED_IN_KEY, Value::Null).unwrap();
+        storage.set("local:claimHistory", json!([{ "title": "A", "platform": "Steam" }])).unwrap();
+        assert!(!was_signed_in(&storage));
+        storage.set("local:claimHistory", json!([{ "title": "A", "platform": "Epic Games" }])).unwrap();
+        assert!(was_signed_in(&storage), "signed out before FGCD kept that key");
     }
 
     #[test]

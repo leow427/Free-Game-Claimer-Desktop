@@ -19,6 +19,7 @@ pub struct Own {
     pub is_moved: bool,
     /// Notifications are off.
     pub is_muted: bool,
+    pub is_online: bool,
     pub now: u64,
 }
 
@@ -28,6 +29,10 @@ pub struct View {
     pub status: Vec<String>,
     /// storage.json cannot be read: the menu is the status and Quit.
     pub is_unreadable: bool,
+    /// It cannot be read because it is damaged, so the user may start anew without it.
+    pub is_damaged: bool,
+    /// The user does not let FGCD show notifications.
+    pub is_muted: bool,
     pub needs_user: bool,
     pub is_busy: bool,
     pub is_claiming: bool,
@@ -43,20 +48,15 @@ pub struct View {
     pub start_at_login: bool,
 }
 
-pub fn unreadable_view(is_claiming: bool) -> View {
-    let status = vec!["Cannot read storage.json, so nothing is claimed".into()];
-    View { status, is_unreadable: true, needs_user: true, is_claiming, ..View::default() }
-}
-
-/// utils/platformToggles.ts, resolvePlatformToggles: unset, Epic and Steam are on and the others off.
-fn is_switched_on(store: &Store, storage: &Storage) -> bool {
-    let toggle = storage.get(&format!("local:{}", store.toggles[0]));
-    if ["epic", "steam"].contains(&store.id.as_str()) { *toggle != false } else { *toggle == true }
+pub fn unreadable_view(is_claiming: bool, is_damaged: bool) -> View {
+    let why = if is_damaged { "FGCD's settings file is damaged" } else { "Cannot read storage.json" };
+    let status = vec![format!("{why}, so nothing is claimed")];
+    View { status, is_unreadable: true, is_damaged, needs_user: true, is_claiming, ..View::default() }
 }
 
 /// The stores that are on and signed out, as upstream last recorded it.
 pub fn signed_out(storage: &Storage) -> Vec<&'static str> {
-    let is_signed_out = |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == false && is_switched_on(store, storage);
+    let is_signed_out = |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == false && store.is_switched_on(storage);
     UPSTREAM.stores.iter().filter(is_signed_out).map(|store| store.platform.as_str()).collect()
 }
 
@@ -71,7 +71,7 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         status.push(MOVED.into());
     } else if running.is_none() {
         status.push(if own.automatic {
-            schedule::next_check_line(storage, own.now)
+            schedule::next_check_line(storage, own.is_online, own.now)
         } else {
             "Claim automatically is off, so FGCD checks nothing by itself".into()
         });
@@ -110,10 +110,15 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
             Some((shorten(&format!("{}: {code}", entry["title"].as_str()?)), page.to_string()))
         })
         .collect();
+    if !codes.is_empty() {
+        status.push("A code waits for you, see Codes to redeem yourself".into());
+    }
     View {
         status: status.iter().map(|line| shorten(line)).collect(),
         is_unreadable: false,
-        needs_user: own.is_moved || !waiting.is_empty() || needs_link || !signed_out.is_empty() || has_problem,
+        is_damaged: false,
+        is_muted: own.is_muted,
+        needs_user: own.is_moved || !waiting.is_empty() || needs_link || !codes.is_empty() || !signed_out.is_empty() || has_problem,
         is_busy: running.is_some(),
         is_claiming: running.is_some_and(is_claim_run),
         signed_in,
@@ -128,13 +133,18 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
     }
 }
 
+/// The games with a code that only the user can redeem.
+pub fn games_with_codes(storage: &Storage) -> Vec<&str> {
+    storage.get("local:pendingRedemptions").as_array().into_iter().flatten().filter_map(|entry| entry["title"].as_str()).collect()
+}
+
 /// In whole hours or days, so that the menu is rarely built again.
 fn ago(now: u64, at: u64) -> String {
     // A time ahead of now means the clock was set back.
     let hours = now.saturating_sub(at) / (60 * 60 * 1000);
     let (count, unit) = if hours < 24 { (hours, "hour") } else { (hours / 24, "day") };
     match count {
-        0 => "just now".into(),
+        0 => "less than an hour ago".into(),
         1 => format!("1 {unit} ago"),
         _ => format!("{count} {unit}s ago"),
     }
@@ -156,7 +166,13 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
     for line in &view.status {
         menu = menu.item(&MenuItemBuilder::new(line).enabled(false).build(app)?);
     }
+    if view.is_muted {
+        menu = menu.text("notifications", "Turn on notifications…");
+    }
     if view.is_unreadable {
+        if view.is_damaged {
+            menu = menu.separator().text("start-anew", "Start over with empty settings");
+        }
         return menu.separator().text("quit", quit_label(view.is_claiming)).build();
     }
     let mut sign_in = SubmenuBuilder::new(app, "Sign in");
@@ -207,7 +223,7 @@ mod tests {
 
     const HOUR_MS: u64 = 60 * 60 * 1000;
     const NOW: u64 = 1_800_000_000_000;
-    const OWN: Own = Own { automatic: true, start_at_login: false, is_moved: false, is_muted: false, now: NOW };
+    const OWN: Own = Own { automatic: true, start_at_login: false, is_moved: false, is_muted: false, is_online: true, now: NOW };
     const NEXT: &str = "Next check within the hour";
 
     fn storage(values: &[(&str, Value)]) -> Storage {
@@ -240,8 +256,8 @@ mod tests {
 
     #[test]
     fn the_last_run_says_when() {
-        assert_eq!(ago(NOW, NOW + HOUR_MS), "just now", "the clock was set back");
-        assert_eq!(ago(NOW, NOW - HOUR_MS + 1), "just now");
+        assert_eq!(ago(NOW, NOW + HOUR_MS), "less than an hour ago", "the clock was set back");
+        assert_eq!(ago(NOW, NOW - HOUR_MS + 1), "less than an hour ago");
         assert_eq!(ago(NOW, NOW - HOUR_MS), "1 hour ago");
         assert_eq!(ago(NOW, NOW - 24 * HOUR_MS + 1), "23 hours ago");
         assert_eq!(ago(NOW, NOW - 24 * HOUR_MS), "1 day ago");
@@ -335,7 +351,11 @@ mod tests {
                 { "code": "no title" },
             ]),
         )]);
-        let codes = view(&storage, None, &[], &OWN).codes;
+        assert_eq!(games_with_codes(&storage), ["A", "B"]);
+        let view = view(&storage, None, &[], &OWN);
+        assert_eq!(view.status[2], "A code waits for you, see Codes to redeem yourself");
+        assert!(view.needs_user, "it expires");
+        let codes = view.codes;
         assert_eq!(codes[0], ("A: X-1".into(), "https://www.gog.com/redeem/X-1".into()));
         assert_eq!(codes[1], ("B: open the page for the code".into(), String::new()));
         assert_eq!(codes.len(), 2);
