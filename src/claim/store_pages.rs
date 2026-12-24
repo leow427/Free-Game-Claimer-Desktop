@@ -35,13 +35,13 @@ impl Host {
         let ids: Vec<u64> = self.tabs.keys().copied().collect();
         for id in ids {
             let tab = self.tabs.get_mut(&id).expect("nothing here closes a tab");
-            if !tab.has_page || !tab.mailbox.is_due(Instant::now()) {
+            if !tab.page.is_here() || !tab.mailbox.is_due(Instant::now()) {
                 continue;
             }
             // As upstream does it: once the page has loaded, and again until a page takes it.
             if let Some(Reload { n, .. }) = tab.reload
-                && tab.is_listening
-                && tab.is_complete()
+                && tab.page.is_listening
+                && tab.page.is_complete()
                 && !tab.mailbox.holds(n)
             {
                 let message = json!({ "target": "content", "action": "claimGames" });
@@ -63,9 +63,9 @@ impl Host {
             return;
         };
         match event {
-            PageEvent::Started(url) => tab.start_page(url),
-            PageEvent::Loaded => {
-                tab.is_loaded = true;
+            PageEvent::Started(url) => tab.page.start(url),
+            PageEvent::Loaded(url) => {
+                tab.page.finish(url);
                 // A request tab that landed on another site is of no use: the next request opens a fresh one.
                 if tab.is_elsewhere() {
                     self.close_tab(id);
@@ -86,7 +86,7 @@ impl Host {
         let max_bytes = if tab.fetches_for.is_some() { pages::MAX_FETCH_BYTES } else { pages::MAX_STORE_BYTES };
         let exchange = pages::parse_exchange(raw, max_bytes);
         let reply = exchange.as_ref().and_then(|exchange| exchange.reply.as_ref());
-        tab.is_listening = reply.is_some_and(|reply| reply.listening);
+        tab.page.is_listening = reply.is_some_and(|reply| reply.listening);
         self.handle_exchange(id, sent, exchange);
     }
 

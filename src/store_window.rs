@@ -19,7 +19,8 @@ pub const POPUP_PREFIX: &str = "popup-";
 pub enum PageEvent {
     /// A new page is in the window.
     Started(Url),
-    Loaded,
+    /// The page has loaded. On Windows now and then the only word of it.
+    Loaded(Url),
     /// The raw result of an `exchange`.
     Exchanged(String),
 }
@@ -112,7 +113,7 @@ pub fn open(
         .on_page_load(move |_, payload| {
             on_event(match payload.event() {
                 PageLoadEvent::Started => PageEvent::Started(payload.url().clone()),
-                PageLoadEvent::Finished => PageEvent::Loaded,
+                PageLoadEvent::Finished => PageEvent::Loaded(payload.url().clone()),
             });
         })
         .build()

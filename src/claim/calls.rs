@@ -179,7 +179,7 @@ impl Host {
             // Sent again when the page was not listening yet.
             tab.claim.get_or_insert_with(|| Claim::new(&self.storage, &tab.opened_url));
         }
-        if !self.tabs[&id].has_page {
+        if !self.tabs[&id].page.is_here() {
             return respond(responder, Err(NOBODY_LISTENS.into()));
         }
         let n = self.open_call(id, responder, None);
@@ -194,7 +194,7 @@ impl Host {
         }
         if let Some(source) = call["source"].as_str() {
             // As a browser without host permission: never on a page that has left the stores.
-            if store_host(self.tabs[&id].url.as_str()).is_none() {
+            if store_host(self.tabs[&id].page.url.as_str()).is_none() {
                 return respond(responder, Err("Cannot access contents of the page".into()));
             }
             let n = self.open_call(id, responder, None);
