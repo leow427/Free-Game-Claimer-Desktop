@@ -135,8 +135,9 @@ export async function startUser() {
     const user = new User();
     const server = createServer((socket) => {
         let own;
+        // A copy that was killed. The lines' reader passes the same error on.
         socket.on("error", () => {});
-        createInterface({ input: socket }).on("line", (line) => {
+        createInterface({ input: socket }).on("error", () => {}).on("line", (line) => {
             const said = JSON.parse(line);
             if (said.notice) user.notices.push(said.notice);
             else if (said.opened) user.opened.push(said.opened);

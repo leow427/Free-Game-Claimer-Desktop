@@ -81,13 +81,13 @@ function meet({ pid, name, command }) {
     if (!userPort) return;
     const socket = connect(userPort, "127.0.0.1");
     met.set(pid, socket);
-    // A process of a case that is over.
+    // A process of a case that is over. The lines' reader passes the same error on.
     socket.on("error", () => {});
     // The process may end while its answer is on its way.
     const say = (said) => socket.writable && socket.write(`${JSON.stringify(said)}\n`);
     const [, what = "tray"] = command.match(/^(?:"[^"]*"|\S+)\s+([a-z]+)/) ?? [];
     say({ process: what, pid });
-    createInterface({ input: socket }).on("line", async (line) => {
+    createInterface({ input: socket }).on("error", () => {}).on("line", async (line) => {
         const { id, ...question } = JSON.parse(line);
         try {
             if (question.do !== "script") return say({ id, value: await ask({ ...question, pid }) });
