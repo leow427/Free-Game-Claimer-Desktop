@@ -20,7 +20,8 @@ import { ACCOUNT, captchaSites } from "./sign-in.mjs";
 import { steam } from "./steam.mjs";
 import { wayIn } from "./way-in/index.mjs";
 
-const AT_ONCE = Math.min(8, availableParallelism());
+// On somebody's own screen one after another: nobody wants a crowd of windows there.
+const AT_ONCE = process.env.CI ? Math.min(8, availableParallelism()) : 1;
 const STORE_IDS = ["epic", "steam", "gog", "indiegala", "prime"];
 
 const { values: options, positionals } = parseArgs({
