@@ -81,10 +81,8 @@ Claim now and scheduled runs include it from then on.
   stops claiming or the nightly check on GitHub fails. It has not taken an update that changes store code yet; that one also
   needs a dry run.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
-- [ ] **Make the repository public and set up GitHub Sponsors** (**owner**). Problem reports and Donate lead there. A search of
-  the whole history for home paths and private email addresses found none (Dec 22 2026); look again just before, at the
-  authors of GitHub's own merge commits too. The
-  `feat/*` and `spike/*` branches are merged and can go.
+- [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
+  `spike/*` branches are merged and can go.
 - [ ] **A first release.** With the installers for Windows and Linux ([releasing.md](releasing.md)) or macOS only? (**owner**) They are
   not signed, and FGCD does not update itself there.
 
