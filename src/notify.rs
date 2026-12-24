@@ -332,10 +332,13 @@ mod tests {
         assert!(!is_app("/Users/someone/FGCD/target/debug"));
         assert!(!is_bundled(), "a test runs outside a bundle, where asking for the notification center throws");
     }
+}
 
+#[cfg(test)]
+mod identifier_test {
     #[test]
     fn notifications_use_the_name_the_installer_gives() {
         let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(config["identifier"], IDENTIFIER);
+        assert_eq!(config["identifier"], super::IDENTIFIER);
     }
 }
