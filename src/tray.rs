@@ -378,6 +378,7 @@ impl Tray {
             start_at_login: self.start_at_login,
             is_moved: self.is_moved,
             is_muted: self.are_notices_denied,
+            is_online: schedule::is_online(),
             now,
         };
         self.draw(menu::view(&storage, running, &waiting, &own));
@@ -406,7 +407,7 @@ impl Tray {
         if self.child.is_some() || self.window.is_some() {
             return;
         }
-        if self.is_updated {
+        if self.is_updated || update::is_replaced() {
             self.is_updated = false;
             self.is_restarting.store(true, Ordering::Relaxed);
             self.app.exit(0);
@@ -578,7 +579,7 @@ impl Tray {
             self.is_unreadable_told |= notify::try_show(&notice.title, &notice.body);
             return;
         }
-        let spawned = std::env::current_exe()
+        let spawned = update::own_exe()
             .and_then(|exe| Command::new(exe).arg("window").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn());
         self.is_moved = spawned.as_ref().is_err_and(is_app_gone);
         match spawned {
@@ -632,7 +633,7 @@ impl Tray {
         if is_clicked && what == CLAIMING && !schedule::is_online() {
             return self.answer(OFFLINE);
         }
-        let spawned = std::env::current_exe().and_then(|exe| {
+        let spawned = update::own_exe().and_then(|exe| {
             // A claim run gets to finish its checkout when FGCD quits.
             own_group(Command::new(exe).args(args)).spawn()
         });
@@ -668,7 +669,7 @@ impl Tray {
 
 /// From the same place. It waits for this process to end.
 fn start_new_version() {
-    let spawned = std::env::current_exe().and_then(|exe| own_group(Command::new(exe).arg(UPDATED_FLAG)).spawn());
+    let spawned = update::own_exe().and_then(|exe| own_group(Command::new(exe).arg(UPDATED_FLAG)).spawn());
     if let Err(error) = spawned {
         eprintln!("fgcd: cannot start the new version: {error}");
     }

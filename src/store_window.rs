@@ -121,12 +121,8 @@ pub fn open(
 /// A popup a page asked for, tied to that page as in a browser: Epic's and Google's sign-ins answer to `window.opener`.
 ///
 /// A window of FGCD's own. On macOS wry never closes the one it would make: `close_finished_popups` does. On Windows that one
-/// stays open after FGCD's process has ended.
-// shortcut: the webview's own popup on Linux, use FGCD's there too if one is seen to stay open after its page closed it.
+/// stays open after FGCD's process has ended. On Linux it is 200 pixels high, with the whole address as its title.
 pub fn open_popup(app: &AppHandle, label: &str, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
-    if cfg!(target_os = "linux") {
-        return NewWindowResponse::Allow;
-    }
     // The webview loads the popup's address by itself once it has the window.
     let blank = WebviewUrl::External(Url::parse("about:blank").expect("a valid address"));
     let popup = builder(app, label, blank)
@@ -186,6 +182,11 @@ fn is_empty(popup: &WebviewWindow) -> bool {
 /// make an app active that the user did not just click.
 pub fn raise(window: &WebviewWindow) {
     let _ = window.unminimize();
+    // GNOME wants a token for it, which a click in the icon's menu comes without, but puts a window in front that is shown anew.
+    #[cfg(target_os = "linux")]
+    if !window.is_focused().unwrap_or(false) {
+        let _ = window.hide();
+    }
     let _ = window.show();
     let _ = window.set_visible_on_all_workspaces(true);
     let _ = window.set_always_on_top(true);

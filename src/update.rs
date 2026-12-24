@@ -36,6 +36,21 @@ pub fn is_check_due(last: Option<u64>, now: u64) -> bool {
     last.is_none_or(|last| now < last || now - last >= INTERVAL_MS)
 }
 
+/// This program's file, to start it once more.
+pub fn own_exe() -> std::io::Result<PathBuf> {
+    std::env::current_exe().map(|exe| replaced(&exe).unwrap_or(exe))
+}
+
+/// Whether an installer has put another version in this one's place, which only Linux lets it while FGCD runs.
+pub fn is_replaced() -> bool {
+    std::env::current_exe().is_ok_and(|exe| replaced(&exe).is_some_and(|exe| exe.exists()))
+}
+
+/// Where the program was. Linux adds the mark to the name of a file that is gone, also when a new one has its place.
+fn replaced(exe: &Path) -> Option<PathBuf> {
+    if cfg!(any(target_os = "linux", test)) { exe.to_str()?.strip_suffix(" (deleted)").map(PathBuf::from) } else { None }
+}
+
 /// The app this program is in, or none for a build that is not in one, which has nothing to replace.
 pub fn installed_app() -> Option<PathBuf> {
     if cfg!(target_os = "macos") { app_of(&std::env::current_exe().ok()?) } else { None }
@@ -145,6 +160,14 @@ mod tests {
             assert!(!is_check_due(Some(last), NOW + RETRY_MS - 1), "{code:?}");
             assert!(is_check_due(Some(last), NOW + RETRY_MS), "{code:?}");
         }
+    }
+
+    #[test]
+    fn a_replaced_program_is_known_by_its_name() {
+        assert_eq!(replaced(Path::new("/usr/bin/fgcd (deleted)")), Some("/usr/bin/fgcd".into()));
+        assert_eq!(replaced(Path::new("/usr/bin/fgcd")), None);
+        assert!(!is_replaced());
+        assert_eq!(own_exe().unwrap(), std::env::current_exe().unwrap());
     }
 
     #[test]

@@ -8,8 +8,9 @@ import { storage } from "./window-storage";
 
 // From Rust, like the page's first values.
 declare const __fgcdWayBack: string;
+declare const __fgcdClock: string | null;
 
-const { hourCycle } = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions();
+const hourCycle = __fgcdClock ?? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle;
 
 type Message = { action: string; data?: any };
 
