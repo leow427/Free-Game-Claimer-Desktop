@@ -251,7 +251,7 @@ fails when upstream has a content script FGCD does not list.
 
 **Not verified**
 
-- Signed in: GOG claims, a Steam key won on IndieGala's wheel, codes for Microsoft and Legacy Games, the Microsoft frame, and a full game on Steam.
+- Signed in: a Steam key won on IndieGala's wheel, codes for Microsoft and Legacy Games, the Microsoft frame, and a full game on Steam.
 - A claim while the display is locked or asleep, and a check that was missed while the Mac slept.
 - The tray's menu items by hand, notifications and the "user is present" check.
 - On Windows and Linux: what "The first claims on Windows and Linux" lists as not tried.
@@ -544,6 +544,22 @@ signed in. It is the file of the release, byte for byte.
 
 **Not tried:** a full game on Steam, IndieGala, a scheduled claim on Linux, and any claim with the screen locked. The owner had both
 installations removed on Dec 25 2026, the virtual machine included, so another test there needs a new one and new sign-ins.
+
+## The first GOG claim (Dec 25 2026)
+
+A scheduled run of the installed 0.1.0 on the owner's Mac, at its normal time (19:21), claimed two games in hidden windows. Nobody
+had moved its time or started it, and there was no captcha.
+
+- **GOG:** Memoria, the first GOG giveaway FGCD has found. GOG confirmed it 1 s after the claim began. The sign-in was two
+  days old. The GOG library was not looked at.
+- **Epic:** DEATHLOOP, a 24-hour giveaway. "Get" at 0 s, "Device not supported" at 0 s, "Add to library" at 7 s, done at 13 s.
+  Upstream's script closes Epic's "Device not supported" notice and goes on. The sign-in from Dec 23 at 22:06 still held after 45 hours;
+  the ones before it were lost within about a day.
+- **IndieGala:** signed out, so its new freebie was left. The sign-in from Dec 23 worked on Dec 24 at 01:16 and was gone on Dec 25 at
+  01:19. In between, two scheduled runs got a server error from its freebies page (502 and 500), which answered normally without a
+  sign-in. Whether the two belong together is not known.
+
+Whether the display was locked was not noted.
 
 ## Bug reports (Dec 24 2026)
 

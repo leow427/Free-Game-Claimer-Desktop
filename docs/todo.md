@@ -10,11 +10,11 @@ A finished item is deleted. An answered question is crossed out and keeps its an
 
 | Store | Real claims by FGCD | Next |
 |---|---|---|
-| Epic | 8: six in runs started by hand, two in scheduled runs, on macOS and Windows | see that the sign-in lasts |
+| Epic | 9: six in runs started by hand, three in scheduled runs, on macOS and Windows | see that the sign-in lasts |
 | Steam | 3 free add-ons, one each on macOS, Windows and Linux, in runs started by hand | a full game, in a scheduled run |
 | IndieGala | 8 freebies in runs started by hand; two spins of the wheel, one of them in a scheduled run | a freebie in a scheduled run |
 | Prime Gaming | 8: one for Amazon Games and six for Epic, in runs started by hand; a code for GOG in a scheduled run, on Windows | Amazon Games or Epic in a scheduled run |
-| GOG | none; signed in on Dec 23 2026 | a first claim |
+| GOG | 1: a giveaway in a scheduled run, on macOS | see the game in the GOG library (**owner**) |
 
 **FGCD is finished when** a stranger can download it, open it without a warning, sign in to their stores and then hear from
 it only when a captcha or a store needs them; and when updates reach them. What the first release has and leaves out is in
@@ -24,7 +24,7 @@ it only when a captcha or a store needs them; and when updates reach them. What 
 
 - [ ] **Sign-ins that last.** In the installed app the owner signed in to Epic at 22:06 and to Steam at 22:36 on Dec 23 2026.
   Check both daily for a week and after a restart of the Mac. For Steam a fix is described in plan.md, in case it has forgotten
-  the user.
+  the user. Epic's still held on Dec 25 at 19:21. IndieGala's, from Dec 23, was gone on Dec 25 at 01:19; why is not known.
 - [ ] **See Epic's sign-in renewed without the user.** The first real try, on Dec 23 2026 at 19:13, failed after its 60 s
   ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
@@ -42,8 +42,6 @@ Claim now and scheduled runs include it from then on.
 
 - [ ] **IndieGala's freebies in a scheduled run.** Eight were claimed on Dec 22 2026 in runs started by hand, one game each; a
   run that claims several itself is not seen yet.
-- [ ] **GOG.** The owner signed in on Dec 23 2026, through a popup of external-accounts.gog.com, and FGCD saw it. A claim has to
-  wait for a giveaway: on Dec 22 and 23 2026 its homepage had none.
 - [ ] **Prime Gaming's games for Amazon Games and Epic in a scheduled run.** They work in runs started by hand (Dec 23 2026).
 - [ ] **Prime Gaming's codes for Microsoft and Legacy Games;** these offers are off until switched on in the window. One for GOG was
   redeemed on Dec 24 2026 ([plan.md](plan.md#the-first-claims-on-windows-and-linux-dec-24-2026)). A revealed code must not be lost, so
