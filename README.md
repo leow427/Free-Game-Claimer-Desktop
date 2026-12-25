@@ -6,8 +6,8 @@ extension and no open browser, so it's also for people who use Safari.
 
 <img src="docs/images/free-games.png" width="300" alt="FGCD's window with this week's free games">
 
-**Status: early.** FGCD has claimed games on Epic, IndieGala and Prime Gaming and a free add-on on Steam. GOG is built in but
-hasn't been tested with a real giveaway yet. [docs/todo.md](docs/todo.md) says what is missing.
+**Status: early.** FGCD has claimed games on Epic, GOG, IndieGala and Prime Gaming and a free add-on on Steam.
+[docs/todo.md](docs/todo.md) says what is missing.
 
 ## Install
 
