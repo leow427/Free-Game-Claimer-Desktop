@@ -16,6 +16,9 @@ meanwhile. It is also the way people with a server expect to install things.
 - The full version is the goal, not a trial image alone (the owner, Dec 25 2026).
 - It is tested on the owner's Mac first (the owner, Dec 25 2026).
 - What we do and why is understood and agreed on before anything is installed or built (the owner, Dec 25 2026).
+- It is for a server or NAS at home. A rented server is at the user's own risk: it may work, but we neither test nor promise it
+  (the owner, Dec 25 2026). Why: at home the stores see the connection the user always has, and the page with the sign-ins stays inside the
+  home network. A rented server has neither. The README has to say so, and has to warn against opening the page to the internet.
 
 ## The idea in one picture
 
@@ -142,8 +145,8 @@ it says nothing about rented servers, which stores may trust less.
 
 ## To talk about
 
-1. **Who is it for?** Suggested: home servers and NAS. Rented servers may work, but we promise nothing.
-2. **If Epic refuses, is it still worth it?**
-3. **Is a picture of a desktop in the browser good enough to use?** It is little work, but clumsy on a phone.
-4. **How strict is the login?** Suggested: no start without a password.
-5. **Who sends the messages, a helper or FGCD itself?** And is ntfy enough at first?
+1. **If Epic refuses, is it still worth it?**
+2. **Is a picture of a desktop in the browser good enough to use?** It is little work, but clumsy on a phone.
+3. **How strict is the login?** Suggested: no start without a password. Part 4 also says that the page answers only on the computer it
+   runs on at first. A home server is mostly used from another computer, so that may have to become the home network.
+4. **Who sends the messages, a helper or FGCD itself?** And is ntfy enough at first?
