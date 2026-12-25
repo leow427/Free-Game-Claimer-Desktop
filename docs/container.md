@@ -40,9 +40,9 @@ as a web page.
 
 **What:** a screen that exists in memory only, and a small program that manages windows on it.
 
-**Why:** FGCD claims by opening the real store page in a real browser window. Epic refuses browsers without a window
-(plan.md, "What decides the design"), so FGCD cannot simply run without a screen. This is no trick to hide something: the
-window is real, only its screen is not.
+**Why:** FGCD claims by opening the real store page in a real browser window. Epic answered Chromium started without any window
+with an error (plan.md, "What decides the design"), and on Linux FGCD's browser engine does not start without a screen at all. In a
+scheduled run that window exists but is not shown. This is no trick to hide something: the window is real, only its screen is not.
 
 **What we know:** GitHub's Linux machines run FGCD like this against the fake store on every pull request. Measured over three
 rounds, all 147 cases passed.
@@ -150,3 +150,6 @@ it says nothing about rented servers, which stores may trust less.
 3. **How strict is the login?** Suggested: no start without a password. Part 4 also says that the page answers only on the computer it
    runs on at first. A home server is mostly used from another computer, so that may have to become the home network.
 4. **Who sends the messages, a helper or FGCD itself?** And is ntfy enough at first?
+5. **Are the windows of a scheduled run shown on the virtual desktop?** On a computer they are not, so that they disturb nobody, and a
+   hidden page is slowed (measured on macOS only). In a container they would disturb nobody. But a page would then say "visible" while nobody
+   looks, which plan.md calls close to a work-around for bot checks. Suggested: hidden as everywhere, unless the try on Epic stalls.
