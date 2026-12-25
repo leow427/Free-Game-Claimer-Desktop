@@ -18,7 +18,10 @@ export async function call<T = any>(op: string, args: Record<string, unknown> = 
     }
 }
 
-type StoreAnswer = { status: number; statusText: string; url: string; headers: [string, string][]; body: string };
+// Not one of the calls that count as work to do.
+export const sayAlive = (): void => void nativeFetch("/call", { method: "POST", body: toJson({ op: "alive" }) }).catch(() => undefined);
+
+type StoreAnswer = { type: ResponseType; status: number; statusText: string; url: string; headers: [string, string][]; body: string };
 
 // Upstream's background reaches the stores with the rights of an extension. Here Rust has a page of that store's own
 // make the request, so it carries the store's cookies and needs no CORS.
@@ -36,6 +39,11 @@ export async function storeFetch(input: RequestInfo | URL, init: RequestInit = {
     });
     const aborted = new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
     const answer = await Promise.race([request, aborted]);
+    if (answer.type === "opaqueredirect") {
+        // A redirect that upstream asked not to follow. No script can construct one: its status is 0.
+        const values = { type: answer.type, status: 0, ok: false, url: answer.url };
+        return Object.defineProperties(new Response(null), Object.fromEntries(Object.entries(values).map(([name, value]) => [name, { value }])));
+    }
     const response = new Response([204, 205, 304].includes(answer.status) ? null : answer.body, answer);
     return Object.defineProperty(response, "url", { value: answer.url });
 }

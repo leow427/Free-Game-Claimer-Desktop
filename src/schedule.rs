@@ -2,17 +2,19 @@
 //! and read against the wall clock, so a time missed asleep or switched off is due at once. Upstream then decides
 //! whether there is anything to do. Times are Unix milliseconds.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::storage::Storage;
+use crate::storage::{INSTALLED_KEY, Storage};
 
 pub const ALARMS_KEY: &str = "fgcd:alarms";
 const MINUTE_MS: u64 = 60_000;
 /// Between two runs the tray starts by itself, so one that keeps failing is not started over and over.
 const MIN_GAP_MS: u64 = 15 * MINUTE_MS;
+/// When a check that failed comes again.
+const RETRY_AFTER_MS: u64 = 60 * MINUTE_MS;
 /// No alarm of upstream's that fires once is set further ahead.
 const MAX_AHEAD_MS: u64 = 24 * 60 * MINUTE_MS;
 /// After a wake the network takes a while, and macOS may sleep again within seconds.
@@ -97,13 +99,35 @@ pub fn after_run(mut alarms: Vec<Alarm>, fired: &[Alarm], is_on_the_hour: bool, 
     alarms
 }
 
-/// `last_start`: when the tray last started a quiet run. `at_start_only`: upstream's "on browser start", for which it
-/// sets no alarm that repeats; FGCD's own start counts as the browser's.
-pub fn is_run_due(alarms: &[Alarm], at_start_only: bool, last_start: Option<u64>, now: u64) -> bool {
+/// The same after a run that failed before upstream was done: the check is still due, but comes soon, not at once.
+pub fn after_failed_run(alarms: Vec<Alarm>, fired: &[Alarm], is_on_the_hour: bool, now: u64) -> Vec<Alarm> {
+    let mut alarms = after_run(alarms, fired, is_on_the_hour, now);
+    for alarm in alarms.iter_mut().filter(|alarm| !fired.is_empty() && alarm.period_in_minutes.is_some()) {
+        alarm.scheduled_time = alarm.scheduled_time.min((now + RETRY_AFTER_MS) as f64);
+    }
+    alarms
+}
+
+/// `last_start`: when the tray last started a quiet run, or tried to. `is_first`: see `is_first_due`.
+pub fn is_run_due(alarms: &[Alarm], is_first: bool, last_start: Option<u64>, now: u64) -> bool {
     let had_a_rest = last_start.is_none_or(|start| now < start || now - start >= MIN_GAP_MS);
-    // No alarms at all: upstream's background has never run, and sets them when it does.
-    let is_first = if at_start_only { last_start.is_none() } else { alarms.is_empty() };
     had_a_rest && (is_first || alarms.iter().any(|alarm| alarm.is_due(now)))
+}
+
+/// Whether a run is due without an alarm. `is_start_checked`: a quiet run has run since FGCD's start, which counts as the
+/// browser's for upstream's "on browser start", for which it sets no alarm that repeats.
+pub fn is_first_due(storage: &Storage, is_start_checked: bool) -> bool {
+    if is_at_start_only(storage) { !is_start_checked } else { !has_run(storage) || alarms(storage.get(ALARMS_KEY)).is_empty() }
+}
+
+/// Whether upstream's background ever ran. The main window can set alarms before that.
+fn has_run(storage: &Storage) -> bool {
+    !storage.get(INSTALLED_KEY).is_null()
+}
+
+/// Since when a run that is due waits for a network. `since`: the same at the last look.
+pub fn offline_since(is_waiting: bool, is_online: bool, since: Option<Instant>) -> Option<Instant> {
+    (is_waiting && !is_online).then(|| since.unwrap_or_else(Instant::now))
 }
 
 /// Whether a run or an update check that is due may start now. `is_asked`: by the user. `awake_for`: since the last sleep,
@@ -187,7 +211,8 @@ fn is_reachable(flags: u32) -> bool {
 
 /// For the menu and the window.
 pub fn next_check_line(storage: &Storage, is_online: bool, now: u64) -> String {
-    let line = next_check(&alarms(storage.get(ALARMS_KEY)), is_at_start_only(storage), chosen_hour(storage), now);
+    let alarms = if has_run(storage) { alarms(storage.get(ALARMS_KEY)) } else { Vec::new() };
+    let line = next_check(&alarms, is_at_start_only(storage), chosen_hour(storage), now);
     if line == SOON && !is_online { "The next check waits for the internet".into() } else { line }
 }
 
@@ -311,7 +336,7 @@ mod tests {
         assert!(is_run_due(&[alarm("checkFreeGames", NOW + 30 * 24 * HOUR, Some(360.0))], false, None, NOW));
         assert!(is_run_due(&[alarm("firstClaim", NOW + 30 * 24 * HOUR, None)], false, None, NOW));
         assert!(!is_run_due(&[alarm("firstClaim", NOW + HOUR / 2, None)], false, None, NOW));
-        assert!(is_run_due(&[], false, Some(NOW + HOUR), NOW));
+        assert!(is_run_due(&[], true, Some(NOW + HOUR), NOW));
     }
 
     #[test]
@@ -319,7 +344,8 @@ mod tests {
         let alarms = [alarm("checkFreeGames", NOW, Some(360.0))];
         assert!(!is_run_due(&alarms, false, Some(NOW), NOW + MIN_GAP_MS - 1));
         assert!(is_run_due(&alarms, false, Some(NOW), NOW + MIN_GAP_MS));
-        assert!(is_run_due(&[], false, None, NOW), "never ran");
+        assert!(is_run_due(&[], true, None, NOW), "never ran");
+        assert!(!is_run_due(&[], true, Some(NOW), NOW + MIN_GAP_MS - 1), "never ran, and it does not start");
     }
 
     #[test]
@@ -407,9 +433,40 @@ mod tests {
 
     #[test]
     fn at_start_only_runs_once_and_for_a_one_time_alarm() {
-        assert!(is_run_due(&[], true, None, NOW));
-        assert!(!is_run_due(&[], true, Some(NOW - 9 * HOUR), NOW));
-        assert!(is_run_due(&[alarm("retryAfterOffline", NOW, None)], true, Some(NOW - 9 * HOUR), NOW));
+        let storage = storage(json!("browser_start"), Value::Null);
+        assert!(is_run_due(&[], is_first_due(&storage, false), None, NOW));
+        assert!(!is_run_due(&[], is_first_due(&storage, true), Some(NOW - 9 * HOUR), NOW));
+        assert!(is_run_due(&[alarm("retryAfterOffline", NOW, None)], is_first_due(&storage, true), Some(NOW - 9 * HOUR), NOW));
+    }
+
+    #[test]
+    fn a_start_whose_check_did_not_run_is_checked_after_the_rest() {
+        let is_first = is_first_due(&storage(json!("browser_start"), Value::Null), false);
+        assert!(!is_run_due(&[], is_first, Some(NOW), NOW + MIN_GAP_MS - 1));
+        assert!(is_run_due(&[], is_first, Some(NOW), NOW + MIN_GAP_MS));
+    }
+
+    #[test]
+    fn an_alarm_set_before_the_first_run_does_not_put_it_off() {
+        let mut storage = storage(json!("every_6_hours"), Value::Null);
+        assert!(is_first_due(&storage, false), "a new user");
+        storage.set(ALARMS_KEY, json!([alarm("checkFreeGames", NOW + 6 * HOUR, Some(360.0))])).unwrap();
+        assert!(is_first_due(&storage, false), "the main window set it");
+        assert_eq!(next_check_line(&storage, true, NOW), SOON);
+        storage.set(INSTALLED_KEY, json!("4.3.3")).unwrap();
+        assert!(!is_first_due(&storage, false));
+        assert_eq!(next_check_line(&storage, true, NOW), "Next check in about 6 hours");
+        storage.set(ALARMS_KEY, Value::Null).unwrap();
+        assert!(is_first_due(&storage, true), "the first run was stopped before upstream set any");
+    }
+
+    #[test]
+    fn an_old_wait_for_a_network_does_not_count() {
+        let long_ago = Some(Instant::now());
+        assert_eq!(offline_since(true, false, long_ago), long_ago, "still waiting");
+        assert!(offline_since(true, false, None).is_some());
+        assert_eq!(offline_since(true, true, long_ago), None);
+        assert_eq!(offline_since(false, false, long_ago), None, "claiming was switched off, or something runs");
     }
 
     #[test]
@@ -418,5 +475,19 @@ mod tests {
         assert_eq!(alarms(&serde_json::to_value(&set).unwrap()), set);
         assert!(alarms(&json!("broken")).is_empty());
         assert!(alarms(&Value::Null).is_empty());
+    }
+
+    /// F1.2
+    #[test]
+    fn a_check_that_failed_comes_again_within_the_hour() {
+        let check = alarm("checkFreeGames", NOW, Some(360.0));
+        let once = alarm("retryAfterOffline", NOW, None);
+        let fired = [check.clone(), once.clone()];
+        let left = after_failed_run(vec![check.clone(), once], &fired, false, NOW + MINUTE_MS);
+        assert_eq!(left, [alarm("checkFreeGames", NOW + MINUTE_MS + HOUR, Some(360.0))]);
+        assert_eq!(after_failed_run(vec![check.clone()], &[], false, NOW), [check], "no alarm started it");
+        let look = alarm("checkFreeGames", NOW, Some(60.0));
+        let left = after_failed_run(vec![look.clone()], std::slice::from_ref(&look), true, NOW + 20 * MINUTE_MS);
+        assert_eq!(left, [alarm("checkFreeGames", NOW + HOUR, Some(60.0))], "it keeps its minute");
     }
 }

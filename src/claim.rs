@@ -13,6 +13,7 @@
 
 mod background;
 mod calls;
+mod codes;
 mod game;
 pub mod link;
 mod listed;
@@ -45,6 +46,7 @@ pub use options::parse_args;
 use options::{ClaimOptions, Trigger};
 use renewal::Renewal;
 use summary::{GameResult, Stores};
+pub use tabs::LAST_EPIC_CHECKOUT_KEY;
 use tabs::Tab;
 
 const BACKGROUND_WINDOW: &str = "background";
@@ -55,7 +57,8 @@ const BACKGROUND_POLICY: &str = "default-src 'none'; script-src 'self'; connect-
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const START_TIMEOUT: Duration = Duration::from_secs(60);
-/// A little more than page/handle.ts gives a request, so the page's own answer comes first.
+/// A little more than page/handle.ts gives a request, so the page's own answer comes first. Counted anew once a page has
+/// taken the request: the page's time starts only then.
 const CALL_TIMEOUT: Duration = Duration::from_secs(65);
 /// Once the background has nothing left to do, claim tabs it does not wait for (all but Epic's) get this long; a
 /// page shown to the user stays longer.
@@ -66,6 +69,9 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// What a browser says when a page has no listener for a message; upstream then sends it again.
 const NOBODY_LISTENS: &str = "Receiving end does not exist";
+
+/// The process's exit code when it ended without `finish`, so nothing says how the run went.
+pub const EXIT_NO_RESULT: i32 = 6;
 
 const LAST_OPENED_KEY: &str = "local:lastOpened";
 /// What IndieGala's wheel gave last, as its page put it.
@@ -97,8 +103,16 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
     });
     // Not raised over the app the user is in.
     #[cfg(target_os = "macos")]
-    let builder = builder.activate_ignoring_other_apps(false);
+    let builder = crate::app_menu::with_menu(builder.activate_ignoring_other_apps(false));
     let data_dir = data_dir.to_path_buf();
+    // While the run lasts, a click on what it shows opens FGCD's window, as one on the tray's does.
+    #[cfg(not(target_os = "macos"))]
+    {
+        let (clicks, clicked) = mpsc::channel();
+        crate::notify::open_on_click(clicks);
+        let data_dir = data_dir.clone();
+        std::thread::spawn(move || clicked.iter().for_each(|_| crate::tray::ask_to_open(&data_dir)));
+    }
     let window_events = events.clone();
     // Tauri would reload the page: the background would run twice, and a store page would have lost its claim.
     // shortcut: elsewhere a crashed page is only given up as one that hangs, use wry's event there once it has one.
@@ -120,7 +134,7 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
             let host = Host::new(app.handle().clone(), background, options, data_dir, log, storage, events);
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| host.run(&received))).unwrap_or(1);
+                let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| host.run(&received))).unwrap_or(EXIT_NO_RESULT);
                 handle.exit(code);
             });
             // The run's own limit needs its thread to be alive and the app to answer it.
@@ -128,7 +142,7 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
                 std::thread::sleep(RUN_TIMEOUT + Duration::from_secs(5 * 60));
                 // `eprintln!` panics when nobody reads stderr any more.
                 let _ = writeln!(std::io::stderr(), "fgcd: the run did not end by itself");
-                std::process::exit(1);
+                std::process::exit(EXIT_NO_RESULT);
             });
             Ok(())
         })
@@ -193,6 +207,8 @@ struct Host {
     /// Once per run. Also set when there is nothing to renew.
     is_renewal_tried: bool,
     registered: Vec<Value>,
+    /// The list of codes as the background last read it.
+    codes_read: Value,
     fired: Vec<Alarm>,
     /// Upstream's time of the last run it counts, as it was before this one.
     last_opened: Value,
@@ -238,6 +254,7 @@ impl Host {
             renewal: None,
             is_renewal_tried: !was_signed_in,
             registered: Vec::new(),
+            codes_read: Value::Null,
             fired: Vec::new(),
             last_number: 0,
             background_state: BackgroundState::default(),
@@ -252,12 +269,18 @@ impl Host {
 
     fn run(mut self, received: &Receiver<HostEvent>) -> i32 {
         self.log.record(&Event::ClaimRunStarted { trigger: self.trigger.name(), product: self.product.clone() });
+        // A run that was cut off may have claimed one without saying so in `pending`.
+        self.pending.settle_noted(|product| listed::is_noted(&self.storage, product));
         for title in self.pending.expire(now_ms()) {
-            self.log.record(&Event::GiveawayMissed { title });
+            // A dry run does not keep it, so the next run finds it again.
+            if self.trigger != Trigger::DryRun {
+                self.log.record(&Event::GiveawayMissed { title });
+            }
         }
         self.save_pending();
 
         let started = Instant::now();
+        let mut turned_at = started;
         loop {
             match received.recv_timeout(POLL_INTERVAL) {
                 Ok(event) => {
@@ -278,6 +301,11 @@ impl Host {
             if let Some(reason) = overdue(self.background_state.is_started, started.elapsed()) {
                 self.failure = Some(reason.into());
             }
+            let turn = turned_at.elapsed();
+            turned_at += turn;
+            if self.background_state.is_silent_after(turn) {
+                self.failure.get_or_insert("upstream's background stopped answering".into());
+            }
             if self.failure.is_some() || self.is_over() {
                 break;
             }
@@ -294,14 +322,17 @@ impl Host {
             return !self.claim_listed(&product);
         }
         let is_shown = self.tabs.values().any(|tab| tab.is_shown);
-        let has_tabs = self.tabs.values().any(Tab::is_upstreams);
+        let has_tabs = self.tabs.values().any(Tab::is_waited_for);
         has_waited_enough(idle_for, has_tabs, is_shown)
     }
 
     fn claim_listed(&mut self, product: &str) -> bool {
-        let Some(link) = listed::epic_link(&self.storage, product) else {
-            self.failure = Some(format!("{product} is not in Epic's list of free games"));
-            return false;
+        let link = match listed::epic_link_to_claim(&self.storage, product) {
+            Ok(link) => link,
+            Err(reason) => {
+                self.failure = Some(reason);
+                return false;
+            }
         };
         let data = json!({ "platform": attempts::EPIC, "link": link });
         self.send_to_background(&json!({ "target": "background", "action": "claimListedGame", "data": data }), &json!({}), None);
@@ -314,10 +345,11 @@ impl Host {
         // The first run counts for upstream's interval even when the user started it, as one its alarms start does.
         let is_counted = *self.storage.get(LAST_OPENED_KEY) != self.last_opened;
         let fired = std::mem::take(&mut self.fired);
+        let after = if self.failure.is_some() && !is_counted { schedule::after_failed_run } else { schedule::after_run };
         self.update_alarms(|storage| {
             let alarms = schedule::alarms(storage.get(ALARMS_KEY));
             let fired = if is_counted { alarms.clone() } else { fired };
-            json!(schedule::after_run(alarms, &fired, schedule::is_on_the_hour(storage), now_ms()))
+            json!(after(alarms, &fired, schedule::is_on_the_hour(storage), now_ms()))
         });
         let prize = summary::won_prize(&self.last_prize, self.storage.get(WHEEL_PRIZE_KEY));
         // It is the page's own text and may be a code, so the log only says that there was one.
@@ -368,9 +400,14 @@ impl Host {
 
     /// A value the background or a page wrote, announced to the background as a browser does.
     fn store_for_page(&mut self, key: &str, value: Value) -> Result<Value, String> {
-        let old = self.storage.set(key, value.clone()).map_err(|error| error.to_string())?;
+        self.update_for_page(key, |_| value)
+    }
+
+    fn update_for_page(&mut self, key: &str, change: impl FnOnce(&Storage) -> Value) -> Result<Value, String> {
+        let old = self.storage.update(key, change).map_err(|error| error.to_string())?;
         if let Some(old) = old {
-            self.announce(key, &old, &value);
+            let new = self.storage.get(key).clone();
+            self.announce(key, &old, &new);
         }
         Ok(Value::Null)
     }

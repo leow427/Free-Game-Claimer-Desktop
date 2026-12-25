@@ -16,18 +16,26 @@ function show(key: string, value: unknown): void {
     for (const watcher of [...(watchers.get(key) ?? [])]) watcher(value);
 }
 
-// Called by Rust.
-export function storageChanged(changes: Record<string, unknown>): void {
-    for (const [key, value] of Object.entries(changes)) show(key, value);
+// The number of the last write to each key.
+const writes = new Map<string, number>();
+let writeCount = 0;
+
+// Called by Rust, also after each write, with what is stored. `lastWrite`: the last of the page's writes it had done by then.
+// What it says of a key with a later one is outdated.
+export function storageChanged(changes: Record<string, unknown>, lastWrite = Infinity): void {
+    for (const [key, value] of Object.entries(changes)) {
+        if ((writes.get(key) ?? 0) <= lastWrite) show(key, value);
+    }
 }
 
 const getItem = async (key: string): Promise<any> => values.get(key) ?? null;
 
 async function setItem(key: string, value: unknown): Promise<void> {
     show(key, value ?? null);
-    await call("storageSet", { key, value: value ?? null });
+    writes.set(key, ++writeCount);
+    await call("storageSet", { key, value: value ?? null, n: writeCount });
     // Upstream's background watches this switch. In a claim run it is there and does it.
-    if (key === "local:notifyNewGames" && values.get("local:isClaiming") !== true) {
+    if (key === "local:notifyNewGames" && !(await call("isChecking"))) {
         const schedule = "/schedule.js";
         await (await import(schedule)).handleNotifySwitch(value === true);
     }

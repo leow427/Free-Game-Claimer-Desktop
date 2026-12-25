@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::storage::Storage;
+use crate::storage::{Storage, set_aside};
 use crate::upstream::UPSTREAM;
 
 const SESSIONS_OF_KEY: &str = "fgcd:sessionsOf";
@@ -20,6 +20,14 @@ pub fn check(identifier: &str, data_dir: &Path) {
     if let Err(error) = checked {
         eprintln!("fgcd: could not check whose sign-ins storage.json records: {error}");
     }
+}
+
+/// Puts a damaged storage.json aside. The empty one names this program, whose sign-ins it will record, or the next start
+/// would forget them.
+pub fn start_over(identifier: &str, data_dir: &Path) -> io::Result<()> {
+    set_aside(&data_dir.join("storage.json"))?;
+    check(identifier, data_dir);
+    Ok(())
 }
 
 /// The name this program's sign-ins are kept under.
@@ -83,6 +91,20 @@ mod tests {
     #[test]
     fn signed_in_is_forgotten_when_nothing_says_whose_it_is() {
         assert_forgotten(recorded_by(Value::Null));
+    }
+
+    #[test]
+    fn a_sign_in_made_after_starting_over_is_kept() {
+        let data_dir = std::env::temp_dir().join(format!("fgcd-start-over-test-{}", std::process::id()));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let path = data_dir.join("storage.json");
+        std::fs::write(&path, "{").unwrap();
+        start_over("io.example.app", &data_dir).unwrap();
+        Storage::open(path.clone()).unwrap().set("local:epicLoggedIn", json!(true)).unwrap();
+        // The next start.
+        check("io.example.app", &data_dir);
+        assert_eq!(Storage::open(path).unwrap().get("local:epicLoggedIn"), true);
+        std::fs::remove_dir_all(&data_dir).unwrap();
     }
 
     #[test]

@@ -7,15 +7,20 @@ use tauri::Url;
 use super::{link, listed};
 use crate::attempts::{self, Event, Mode, Outcome};
 use crate::storage::Storage;
-use crate::upstream::{DRY_RUN_STOP, UPSTREAM, epic_product_key, scripts_on};
+use crate::upstream::{DRY_RUN_STOP, UPSTREAM, epic_product_key, https_host, scripts_on};
 
 const STEAM: &str = "Steam";
 const PRIME: &str = "Prime Gaming";
+/// When upstream last tried the games of these stores, by their links.
+const OTHER_ATTEMPTS_KEYS: [(&str, &str); 2] = [("IndieGala", "local:indieGalaClaimAttempts"), (PRIME, link::ATTEMPTS_KEY)];
+/// GOG has one giveaway at a time, so this holds one try.
+const GOG_ATTEMPT_KEY: &str = "local:gogClaimAttempt";
 pub const CLAIMED: &str = "claimed";
 pub const SIGNED_OUT: &str = "signed out";
 pub const NOT_REACHED: &str = "not tried, its page did not load or answer";
 const CRASHED: &str = "its page crashed";
 const NOT_LINKED: &str = "needs your Epic account linked at Amazon";
+const CODE_WAITS: &str = "claimed at Amazon, its code waits for you";
 
 /// A claim tab's attempt, for the log and the run's summary.
 #[derive(Debug, Default)]
@@ -30,6 +35,8 @@ pub struct Claim {
     pub is_told: bool,
     /// The check on its page is one only the user can pass.
     pub needs_user: bool,
+    /// Its tab was opened then. Upstream counts from there when the game may be tried again.
+    pub opened_at: u64,
     started_at: Option<String>,
     captcha: bool,
     captcha_passed: bool,
@@ -51,6 +58,9 @@ pub struct Report {
     steps: Vec<String>,
     /// IndieGala's. Only compared, since it may be the page's.
     outcome: Option<String>,
+    /// A code of Prime Gaming's went on the user's list, and the script is done. Legacy Games' script puts it there before it
+    /// sends its form.
+    keeps_code: bool,
 }
 
 /// What a report asks of the host.
@@ -62,6 +72,8 @@ pub enum Next {
     Settle,
     /// The store shows `what`, which needs the user unless it may pass by itself.
     AskUser { what: &'static str, may_pass_by_itself: bool },
+    /// The page went elsewhere in the middle of its checkout: upstream says so, but does not close the tab.
+    PageLeft,
 }
 
 impl Report {
@@ -74,6 +86,7 @@ impl Report {
             detail_key: known(&UPSTREAM.health_detail_keys, &data["detailKey"]),
             steps: checkout_steps(data["note"].as_str().unwrap_or_default()),
             outcome: data["outcome"].as_str().map(String::from),
+            keeps_code: message["action"] == "pendingRedemption" && data["add"].is_object() && data["add"]["platform"] != "Legacy",
         }
     }
 
@@ -100,11 +113,28 @@ impl Claim {
         let game = listed::find_game(storage, url);
         let title = game.and_then(|game| game["title"].as_str()).unwrap_or(&path).to_string();
         let ends_at = game.and_then(listed::end_of);
-        Claim { store, title, key, ends_at, path, ..Claim::default() }
+        Claim { store, title, key, ends_at, path, opened_at: attempts::now_ms(), ..Claim::default() }
+    }
+
+    /// Whether `page`, in a tab that claims an offer of Prime Gaming's, is still Prime Gaming's own.
+    pub fn is_offers_page(&self, page: &Url) -> bool {
+        self.store == PRIME && https_host(page).is_some_and(|host| scripts_on(host).any(|script| script.platform == PRIME))
     }
 
     pub fn is_epics(&self) -> bool {
         self.store == attempts::EPIC
+    }
+
+    /// Its script has nothing left to do, but leaves the page open for a user who sees it.
+    pub fn is_over(&self) -> bool {
+        self.report == Some(CODE_WAITS)
+    }
+
+    /// Whether `url`, which its tab goes to, is its product page once more, and the page that was told to claim had neither
+    /// started nor said a word: the new one knows nothing of it. Told twice does no harm, upstream's script takes only the first.
+    pub fn is_order_lost(&self, url: &Url) -> bool {
+        let is_silent = self.started_at.is_none() && self.report.is_none() && !self.has_game();
+        self.is_told && is_silent && self.key.is_some() && self.key == epic_product_key(url.as_str())
     }
 
     /// Claimed, now or earlier.
@@ -127,7 +157,10 @@ impl Claim {
             self.needs_user = false;
         }
         match report.action.as_str() {
-            "epicCheckoutStarted" => return Some(Next::StartAttempt),
+            "epicCheckoutStarted" => {
+                self.needs_user = false;
+                return Some(Next::StartAttempt);
+            }
             "claimConfirmed" => {
                 self.is_confirmed = true;
                 self.captcha_passed |= self.captcha;
@@ -140,14 +173,21 @@ impl Claim {
             "epicClaimSignedOut" | "wheelSignedOut" => self.report = Some(SIGNED_OUT),
             "epicClaimNoProductPage" => self.report = Some("Epic showed no product page"),
             "epicClaimPageError" => self.report = Some("Epic showed its content-unavailable page"),
-            "epicClaimNotFree" => self.report = Some("the checkout showed a price, so nothing was ordered"),
-            "epicClaimPriced" => self.report = Some("Epic sells it"),
+            "epicClaimNotFree" => {
+                self.report = Some("the checkout showed a price, so nothing was ordered");
+                return Some(Next::Settle);
+            }
+            "epicClaimPriced" => {
+                self.report = Some("Epic sells it");
+                return Some(Next::Settle);
+            }
             "steamClaimNoFreeOffer" => self.report = Some("Steam shows no free offer"),
             "indieGalaClaimResult" => match report.outcome.as_deref() {
                 Some("claimed" | "already-claimed") => self.is_owned = true,
                 Some("signed-out" | "unauthorized") => self.report = Some(SIGNED_OUT),
                 _ => self.report = Some("IndieGala did not add it"),
             },
+            "pendingRedemption" if report.keeps_code => self.report = Some(CODE_WAITS),
             "reportHealth" => return self.follow_problem(report),
             _ => {}
         }
@@ -163,15 +203,23 @@ impl Claim {
         // A captcha that is gone may have expired; only what comes after it says that it was passed.
         let is_free_order = report.steps.iter().any(|step| step.starts_with(DRY_RUN_STOP));
         self.captcha_passed = self.captcha && is_free_order;
-        self.needs_user = problem == "captcha" || problem == "action";
         self.report = Some(report_text(problem, detail_key, is_free_order));
+        let shows_check = problem == "captcha" || problem == "action";
+        // A captcha takes from upstream's two minutes for the checkout, and may leave too little of them.
+        let ran_out = self.captcha && !is_free_order && ["unfinished", "changed"].contains(&problem);
+        self.needs_user = shows_check || ran_out;
+        if problem == "unfinished" && report.steps.iter().any(|step| step.starts_with(PAGE_LEFT)) {
+            return Some(Next::PageLeft);
+        }
         let what = if problem == "captcha" { "a captcha" } else { "a check" };
-        self.needs_user.then(|| Next::AskUser { what, may_pass_by_itself: may_pass_by_itself(problem, detail_key) })
+        shows_check.then(|| Next::AskUser { what, may_pass_by_itself: may_pass_by_itself(problem, detail_key) })
     }
 
     /// The process of its page crashed. Gives the log's line.
     pub fn crash(&mut self) -> Event {
         self.has_crashed = true;
+        // Tried again in the next run (`was_not_tried`), so it does not wait for the user too.
+        self.needs_user &= self.started_at.is_some();
         Event::PageCrashed { store: self.store.clone(), path: self.path.clone() }
     }
 
@@ -245,6 +293,19 @@ impl Claim {
         Some(listed::without_epic_attempt(attempts, key))
     }
 
+    /// The same for the other three stores: the key and what it is to hold.
+    pub fn other_attempts_left(&self, result: &str, opened_url: &Url, storage: &Storage) -> Option<(&'static str, Value)> {
+        if !self.was_not_tried(result) {
+            return None;
+        }
+        if self.store == "GOG" {
+            return Some((GOG_ATTEMPT_KEY, Value::Null));
+        }
+        let (_, key) = OTHER_ATTEMPTS_KEYS.into_iter().find(|(store, _)| self.store == *store)?;
+        let is_untried = |link: &str| Url::parse(link).is_ok_and(|link| link == *opened_url);
+        Some((key, listed::without_attempts(storage.get(key), is_untried)))
+    }
+
     /// What `link::LINK_PAGE_KEY` is to hold from now on, if this claim tells: its page, or nothing once an offer for
     /// Epic was claimed.
     pub fn link_page(&self, result: &str) -> Option<Value> {
@@ -256,9 +317,11 @@ impl Claim {
     }
 }
 
+const PAGE_LEFT: &str = "page left";
+
 /// The steps in a checkout's note ("Get 0s > captcha 4s; 6s in all; ..."), only those on this list.
 fn checkout_steps(note: &str) -> Vec<String> {
-    const KNOWN: [&str; 9] = [
+    const KNOWN: [&str; 10] = [
         "Get",
         "captcha",
         "captcha passed",
@@ -267,6 +330,7 @@ fn checkout_steps(note: &str) -> Vec<String> {
         "not brought forward",
         "not clicked",
         "paid total",
+        PAGE_LEFT,
         DRY_RUN_STOP,
     ];
     let steps = note.split("; ").next().unwrap_or_default().split(" > ");
@@ -544,5 +608,125 @@ mod tests {
         let note = "Get 0s > captcha 4s > Hello Leo 5s > Device not supported 6s ×2 > captured, not ordered 7s; 7s in all; labels: page";
         assert_eq!(checkout_steps(note), ["Get 0s", "captcha 4s", "Device not supported 6s", "captured, not ordered 7s"]);
         assert!(checkout_steps("captcha soon; captured, not ordered 7s").is_empty());
+    }
+
+    /// F9.1: upstream's last word when a store's own page did not take the code.
+    #[test]
+    fn a_code_that_waits_for_the_user_is_named_so() {
+        let mut offer = claim("https://luna.amazon.com/claims/a-gog/dp/1");
+        offer.start(false, 0);
+        let entry = json!({ "code": "A", "platform": "GOG" });
+        assert_eq!(offer.follow(&report("pendingRedemption", json!({ "add": entry }))), None);
+        assert_eq!(offer.result(false), "claimed at Amazon, its code waits for you");
+        offer.follow(&report("claimConfirmed", Value::Null));
+        offer.follow(&report("pendingRedemption", json!({ "remove": "A" })));
+        assert_eq!(offer.result(false), CLAIMED);
+        let mut other = claim("https://luna.amazon.com/claims/a-gog/dp/1");
+        other.follow(&report("pendingRedemption", json!({ "remove": "A" })));
+        assert_eq!(other.result(false), "its page ended without a report");
+    }
+
+    /// F10.1
+    #[test]
+    fn a_checkout_that_starts_has_the_check_behind_it() {
+        let mut claim = epic();
+        claim.follow(&health("action", "healthEpicSecurityCheck", ""));
+        assert!(claim.needs_user);
+        assert_eq!(claim.follow(&report("epicCheckoutStarted", Value::Null)), Some(Next::StartAttempt));
+        assert!(!claim.needs_user);
+    }
+
+    /// F12.1: its try is given back, so it is not left for the user as well.
+    #[test]
+    fn a_crash_before_the_checkout_leaves_nothing_for_the_user() {
+        let mut claim = epic();
+        claim.follow(&health("action", "healthEpicSecurityCheck", ""));
+        claim.crash();
+        assert!(!claim.needs_user);
+        let mut started = epic();
+        started.start(false, 0);
+        started.follow(&health("captcha", "", ""));
+        started.crash();
+        assert!(started.needs_user, "the captcha was in the checkout, and the try counts");
+    }
+
+    /// U19.1: upstream's two minutes were over just as the captcha went away.
+    #[test]
+    fn a_checkout_a_captcha_used_up_is_left_for_the_user() {
+        for (problem, detail_key) in [("unfinished", "healthEpicCheckoutUnfinished"), ("changed", "healthEpicOrderUnchecked")] {
+            let mut claim = epic();
+            assert_eq!(claim.follow(&health(problem, detail_key, "")), None);
+            assert!(!claim.needs_user, "{problem}: no captcha");
+            claim.follow(&health("captcha", "", ""));
+            assert_eq!(claim.follow(&health(problem, detail_key, "")), None, "{problem}: its page is about to close");
+            assert!(claim.needs_user, "{problem}");
+        }
+        let mut dry_run = epic();
+        dry_run.follow(&health("captcha", "", ""));
+        dry_run.follow(&health("changed", "healthEpicOrderUnchecked", "Get 0s > captcha 4s > captured, not ordered 7s"));
+        assert!(!dry_run.needs_user);
+    }
+
+    /// F11.2
+    #[test]
+    fn a_game_the_store_sells_waits_for_nobody() {
+        for action in ["epicClaimPriced", "epicClaimNotFree", "epicClaimUnavailable"] {
+            assert_eq!(epic().follow(&report(action, Value::Null)), Some(Next::Settle), "{action}");
+        }
+        assert_eq!(epic().follow(&report("epicClaimPageError", Value::Null)), None, "that goes away");
+    }
+
+    /// U14.2
+    #[test]
+    fn a_page_that_left_its_checkout_is_told_apart_from_one_that_ended_it() {
+        let ended = |note: &str| epic().follow(&health("unfinished", "healthEpicCheckoutUnfinished", note));
+        assert_eq!(ended("Get 0s > page left 12s; 12s in all"), Some(Next::PageLeft));
+        assert_eq!(ended("Get 0s; 120s in all"), None);
+    }
+
+    /// U14.1
+    #[test]
+    fn a_product_page_that_loads_again_before_it_did_anything_is_told_again() {
+        let page = Url::parse("https://store.epicgames.com/en-US/p/a").unwrap();
+        assert!(epic().is_order_lost(&page));
+        assert!(!epic().is_order_lost(&Url::parse("https://store.epicgames.com/en-US/p/b").unwrap()));
+        assert!(!epic().is_order_lost(&Url::parse("https://www.epicgames.com/id/login").unwrap()));
+        let mut untold = epic();
+        untold.is_told = false;
+        assert!(!untold.is_order_lost(&page), "upstream is about to tell it");
+        let mut started = epic();
+        started.start(false, 0);
+        assert!(!started.is_order_lost(&page), "its order may be out");
+        let mut checked = epic();
+        checked.follow(&health("action", "healthEpicSecurityCheck", ""));
+        assert!(!checked.is_order_lost(&page), "upstream's script goes on by itself after a check");
+        let steam = "https://store.steampowered.com/app/1/A/";
+        assert!(!claim(steam).is_order_lost(&Url::parse(steam).unwrap()));
+    }
+
+    /// F12.2
+    #[test]
+    fn a_game_of_any_store_whose_page_did_not_come_is_tried_again() {
+        let [a, b] = ["https://luna.amazon.com/claims/a-aga/dp/1", "https://luna.amazon.com/claims/b-aga/dp/2"];
+        let freebie = "https://freebies.indiegala.com/a";
+        let gog = "https://www.gog.com/";
+        let at = "2026-12-22T00:00:00.000Z";
+        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-attempts-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        storage.set("local:primeGamingClaimAttempts", json!({ a: at, b: at })).unwrap();
+        storage.set("local:indieGalaClaimAttempts", json!({ freebie: at })).unwrap();
+        storage.set("local:gogClaimAttempt", json!({ "title": "A", "at": at })).unwrap();
+        let left = |address: &str, result| claim(address).other_attempts_left(result, &Url::parse(address).unwrap(), &storage);
+        assert_eq!(left(a, NOT_REACHED), Some(("local:primeGamingClaimAttempts", json!({ b: at }))));
+        assert_eq!(left(freebie, NOT_REACHED), Some(("local:indieGalaClaimAttempts", json!({}))));
+        assert_eq!(left(gog, NOT_REACHED), Some(("local:gogClaimAttempt", Value::Null)));
+        for address in [a, freebie, gog] {
+            assert_eq!(left(address, CLAIMED), None);
+            assert_eq!(left(address, "its page ended without a report"), None);
+        }
+        assert_eq!(left("https://store.steampowered.com/app/1/A/", NOT_REACHED), None);
+        let background = include_str!("../../upstream/wxt-dev-wxt/entrypoints/background.ts");
+        assert!(background.contains(r#""gogClaimAttempt""#) && background.contains(r#""primeGamingClaimAttempts""#));
+        assert!(include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/indieGalaGiveaway.ts").contains(r#""indieGalaClaimAttempts""#));
     }
 }

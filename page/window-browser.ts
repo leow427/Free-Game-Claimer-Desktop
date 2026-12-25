@@ -4,7 +4,6 @@ import { withoutPendingRedemption } from "@/entrypoints/utils/pendingRedemptions
 import { call } from "./host";
 import { createI18n } from "./i18n";
 import { withWindowTexts } from "./window-texts";
-import { storage } from "./window-storage";
 
 // From Rust, like the page's first values.
 declare const __fgcdGiftBox: string;
@@ -15,11 +14,25 @@ const hourCycle = __fgcdClock ?? new Intl.DateTimeFormat(undefined, { hour: "num
 
 type Message = { action: string; data?: any };
 
-// What FGCD grants is fixed, so these never fire.
+// Access to the stores' sites is fixed. For notifications the user may change the system's setting, and then comes back here.
 const never = { addListener: () => undefined, removeListener: () => undefined };
+const onReturn = {
+    addListener: (listener: () => void) => window.addEventListener("focus", listener),
+    removeListener: (listener: () => void) => window.removeEventListener("focus", listener),
+};
 
-// The messages the popup sends its background. No background runs while the window is open: Rust has the tray start a
-// claim run where upstream would start one.
+type Permissions = { permissions?: string[] };
+const isGranted = async ({ permissions }: Permissions): Promise<boolean> =>
+    !permissions?.includes("notifications") || call("mayNotify");
+
+// The system asks the user only once. Upstream says nothing after a plain no, but shows a text after a failure.
+async function request(permissions: Permissions): Promise<boolean> {
+    if (await isGranted(permissions)) return true;
+    throw new Error("the user turned notifications off in the system's settings");
+}
+
+// The messages the popup sends its background. None runs in this window: Rust has the tray start a claim run where upstream
+// would start one. A claim run that is going on has a background of its own, which hears none of them.
 async function sendMessage({ action, data }: Message): Promise<unknown> {
     switch (action) {
         case "claim":
@@ -35,13 +48,15 @@ async function sendMessage({ action, data }: Message): Promise<unknown> {
             return call(action);
         }
         case "pendingRedemption": {
-            // Read afresh: a claim run may just have added a code, which must not be lost.
+            // A claim run may add a code between the two calls. The second then changes nothing, and it starts anew.
             const key = "local:pendingRedemptions";
-            await storage.setItem(key, withoutPendingRedemption((await call("storageGet", { key })) ?? [], data.remove));
-            return true;
+            for (;;) {
+                const old = await call("storageGet", { key });
+                if (await call("storageSwap", { key, old, new: withoutPendingRedemption(old ?? [], data.remove) })) return true;
+            }
         }
         // It would need a page of each store, so a webview per store each time the window opens. The sign-in window
-        // and every claim run record the same.
+        // and every claim run record the sign-ins, and a claim run whether the account has Prime.
         case "recheckLogins":
             return undefined;
         default:
@@ -54,8 +69,8 @@ export const browser = {
     alarms: { get: async (name: string) => (await call("alarmGet", { name })) ?? undefined },
     // English, with the 12 or 24 hours of the user's system.
     i18n: { ...createI18n(withWindowTexts(catalog, __fgcdGiftBox, __fgcdStartsAtLogin)), getUILanguage: () => `en-u-hc-${hourCycle}` },
-    // Upstream asks only for its own stores' sites and for notifications, which FGCD all has.
-    permissions: { contains: async () => true, request: async () => true, onAdded: never, onRemoved: never },
+    // Upstream asks only for its own stores' sites, which FGCD all has, and for notifications.
+    permissions: { contains: isGranted, request, onAdded: onReturn, onRemoved: never },
     runtime: {
         // No web store's, so upstream never asks for a review there.
         id: "fgcd",

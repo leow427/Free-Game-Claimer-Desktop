@@ -20,7 +20,7 @@ use crate::attempts::{self, now_ms};
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
-use crate::storage::{BADGE_KEY, INSTALLED_KEY, LAST_RUN_KEY, Storage, write_private};
+use crate::storage::{BADGE_KEY, Change, INSTALLED_KEY, LAST_RUN_KEY, Storage, write_private};
 use crate::store_window::{self, SCHEME};
 use crate::upstream::{UPSTREAM, https_host, store_host};
 use crate::{autostart, notify, report, tray};
@@ -125,11 +125,13 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
                 .initialization_script(format!(
-                    "const __fgcdStorage = {}; const __fgcdGiftBox = {}; const __fgcdStartsAtLogin = {}; const __fgcdClock = {};",
+                    "const __fgcdStorage = {}; const __fgcdGiftBox = {}; const __fgcdStartsAtLogin = {}; \
+                     const __fgcdClock = {}; const __fgcdIsNew = {};",
                     json!(first_values),
                     json!(notify::GIFT_BOX),
                     json!(state.starts_at_login),
-                    json!(clock())
+                    json!(clock()),
+                    json!(is_new_user(&storage))
                 ))
                 .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost"))
                 .on_page_load(move |_, payload| {
@@ -150,6 +152,7 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
                 first_keys,
                 state,
                 next_check: String::new(),
+                last_write: 0,
                 is_loaded: false,
                 unsaid: None,
                 is_report_asked: false,
@@ -206,13 +209,21 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
     });
 }
 
+/// No run has been yet. The page then counts upstream's "What's new" as seen, as that run will (page/window-no-asking.ts).
+fn is_new_user(storage: &Storage) -> bool {
+    storage.get(INSTALLED_KEY).is_null()
+}
+
+fn is_shown(key: &str) -> bool {
+    key.starts_with("local:") && key != IS_CLAIMING_KEY
+}
+
 /// The page's values: the extension's, not FGCD's own. Until the first run has stored them, it gets what that run
 /// will store: the welcome card and FGCD's schedule, not upstream's.
 fn page_values(storage: &Storage) -> Map<String, Value> {
-    let is_shown = |key: &str| key.starts_with("local:") && key != IS_CLAIMING_KEY;
     let shown = storage.values().iter().filter(|(key, _)| is_shown(key));
     let mut values: Map<String, Value> = shown.map(|(key, value)| (key.clone(), value.clone())).collect();
-    if storage.get(INSTALLED_KEY).is_null() {
+    if is_new_user(storage) {
         values.entry("local:welcomePending").or_insert(json!(true));
         values.entry("local:claimFrequency").or_insert(json!(UPSTREAM.claim_frequency));
     }
@@ -237,6 +248,25 @@ fn login_values<'a>(storage: &'a Storage, signing_in: Option<&'a str>) -> impl I
     })
 }
 
+/// What the page is told of `changes`: what is stored by now, since a write of the page's own may have come after them.
+fn changed_values(changes: &[Change], storage: &Storage, signing_in: Option<&str>) -> Map<String, Value> {
+    let mut stored = page_values(storage);
+    stored.extend(login_values(storage, signing_in));
+    let shown = changes.iter().map(|change| &change.key).filter(|key| is_shown(key));
+    shown.map(|key| (key.clone(), stored.get(key).cloned().unwrap_or_default())).collect()
+}
+
+/// How the last run among `changes` ended.
+fn finished_run(changes: &[Change]) -> Option<String> {
+    changes.iter().rfind(|change| change.key == LAST_RUN_KEY).and_then(|run| finished_text(&run.new))
+}
+
+/// Whether upstream's background is at its checks, in the claim run. The tray's word alone may be a second old, and storage's
+/// is left behind by a run that was killed.
+fn is_checking(state: &State, storage: &Storage) -> bool {
+    state.is_claiming && *storage.get(IS_CLAIMING_KEY) == true
+}
+
 /// Under "Claim automatically", and empty while that is off or a check is running.
 fn next_check(storage: &Storage, is_claiming: bool, is_online: bool, now: u64) -> String {
     let is_waiting = !is_claiming && *storage.get("local:active") != false;
@@ -252,6 +282,8 @@ struct MainWindow {
     state: State,
     /// What the page shows of the schedule.
     next_check: String,
+    /// The page's number for its last write that is done.
+    last_write: u64,
     is_loaded: bool,
     /// An answer from before the page could show it.
     unsaid: Option<String>,
@@ -276,10 +308,11 @@ impl MainWindow {
                 Ok(WindowEvent::Loaded) => {
                     self.is_loaded = true;
                     self.next_check.clear();
-                    self.show_all();
+                    let finished = self.show_all();
                     self.show_state();
-                    if let Some(text) = self.unsaid.take() {
-                        self.say(&text);
+                    let said: Vec<String> = finished.into_iter().chain(self.unsaid.take()).collect();
+                    if !said.is_empty() {
+                        self.say(&said.join(" "));
                     }
                     if std::mem::take(&mut self.is_report_asked) {
                         self.open_report();
@@ -305,7 +338,7 @@ impl MainWindow {
 
     fn tell_page(&self, changes: &Map<String, Value>) {
         if !changes.is_empty() {
-            let _ = self.window.eval(format!("__fgcd.storageChanged({})", json!(changes)));
+            let _ = self.window.eval(format!("__fgcd.storageChanged({}, {})", json!(changes), self.last_write));
         }
     }
 
@@ -343,28 +376,35 @@ impl MainWindow {
         }
     }
 
-    /// Loaded again, the page has the values it first started with.
-    fn show_all(&mut self) {
-        let _ = self.storage.refresh();
+    /// Loaded again, the page has the values it first started with. Gives how a run ended that did so before the page loaded.
+    fn show_all(&mut self) -> Option<String> {
+        let changes = self.storage.refresh().unwrap_or_default();
         let mut values: Map<String, Value> = self.first_keys.iter().map(|key| (key.clone(), Value::Null)).collect();
         values.extend(page_values(&self.storage));
         self.tell_page(&values);
+        finished_run(&changes)
     }
 
     fn show_changes(&mut self) {
-        // Those from before the page could take them wait in `storage`.
+        // Those from before the page could take them wait in `storage` for `show_all`.
         if self.is_loaded {
             let changes = self.storage.refresh().unwrap_or_default();
-            if let Some(text) = changes.iter().find(|change| change.key == LAST_RUN_KEY).and_then(|run| finished_text(&run.new)) {
+            if let Some(text) = finished_run(&changes) {
                 self.say(&text);
             }
-            let shown = changes.into_iter().filter(|change| change.key.starts_with("local:") && change.key != IS_CLAIMING_KEY);
-            let mut shown: Map<String, Value> = shown.map(|change| (change.key, change.new)).collect();
-            for (key, value) in login_values(&self.storage, self.state.signing_in.as_deref()) {
-                shown.entry(key).and_modify(|shown| *shown = value);
-            }
-            self.tell_page(&shown);
+            self.tell_page(&changed_values(&changes, &self.storage, self.state.signing_in.as_deref()));
         }
+    }
+
+    /// Ends a write of the page's. The page has shown its value already, so it hears what is stored: the write may have failed.
+    fn end_write<T>(&mut self, call: &Value, key: &str, result: std::io::Result<T>) -> Result<T, String> {
+        self.last_write = call["n"].as_u64().unwrap_or(self.last_write);
+        let stored = page_values(&self.storage).remove(key).unwrap_or_default();
+        self.tell_page(&Map::from_iter([(key.to_string(), stored)]));
+        result.map_err(|error| {
+            self.say(&format!("Your change was not saved: {error}."));
+            error.to_string()
+        })
     }
 
     /// The calls of page/window-browser.ts, page/window-storage.ts, page/window-report.tsx and page/window.ts, and those
@@ -378,13 +418,25 @@ impl MainWindow {
             }
             "storageSet" => {
                 let key = extension_key(text("key")?)?;
-                // Upstream's own request for it is answered with yes (page/window-browser.ts).
+                // Before macOS has asked the user, the page hears that it may (page/window-browser.ts).
                 #[cfg(target_os = "macos")]
                 if key == "local:notifyNewGames" && call["value"] == true {
                     notify::ask_permission();
                 }
-                self.store(key, call["value"].clone())
+                let result = self.storage.set(key, call["value"].clone());
+                self.end_write(call, key, result).map(|_| Value::Null)
             }
+            // For a value made from `old`, which another process may have replaced since: false, and the page makes it anew.
+            "storageSwap" => {
+                let key = extension_key(text("key")?)?;
+                let result = self.storage.swap(key, &call["old"], call["new"].clone());
+                self.end_write(call, key, result).map(Value::from)
+            }
+            "isChecking" => {
+                self.show_changes();
+                Ok(json!(is_checking(&self.state, &self.storage)))
+            }
+            "mayNotify" => Ok(json!(!notify::is_denied())),
             "badge" => self.store(BADGE_KEY, json!(text("text")?)),
             "alarmGet" => {
                 let name = text("name")?;
@@ -398,7 +450,7 @@ impl MainWindow {
                 let name = text("name")?;
                 self.update(ALARMS_KEY, |storage| schedule::without_alarm(storage, name))
             }
-            "hasPermission" => Ok(json!(is_permitted(call, uses_indiegala(&self.storage)))),
+            "hasPermission" => Ok(json!(is_permitted(call, uses_indiegala(&self.storage), || !notify::is_denied()))),
             "claim" => self.ask_tray("claim"),
             "retryEpicClaim" => self.ask_tray("retry-epic"),
             "claimListedGame" => {
@@ -650,6 +702,69 @@ mod tests {
             assert!(!line.contains('\n'));
             assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);
         }
+    }
+
+    /// The page's process and a claim run's, on one file.
+    fn window_and_run(name: &str) -> (PathBuf, Storage, Storage) {
+        let directory = std::env::temp_dir().join(format!("fgcd-window-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let open = || Storage::open(directory.join("storage.json")).unwrap();
+        (directory.clone(), open(), open())
+    }
+
+    #[test]
+    fn a_change_that_the_page_wrote_over_is_no_news() {
+        let (directory, mut window, mut run) = window_and_run("overlap");
+        run.set("local:claimFrequency", json!("daily")).unwrap();
+        run.set("local:counter", json!(1)).unwrap();
+        run.set("local:epicLoggedIn", json!(false)).unwrap();
+        run.set("local:gogLoggedIn", json!(false)).unwrap();
+        run.set(IS_CLAIMING_KEY, json!(true)).unwrap();
+        window.set("local:claimFrequency", json!("hourly")).unwrap();
+        window.set(ALARMS_KEY, json!([])).unwrap();
+        run.set(ALARMS_KEY, json!([1])).unwrap();
+        let changes = window.refresh().unwrap();
+        let expected = json!({
+            "local:claimFrequency": "hourly", "local:counter": 1, "local:epicLoggedIn": false, "local:gogLoggedIn": null,
+        });
+        assert_eq!(json!(changed_values(&changes, &window, Some("gog"))), expected);
+        run.set("local:counter", Value::Null).unwrap();
+        let changes = window.refresh().unwrap();
+        assert_eq!(json!(changed_values(&changes, &window, None)), json!({ "local:counter": null }));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_run_that_ended_before_the_page_loaded_is_told_after_it() {
+        let (directory, mut window, mut run) = window_and_run("finished");
+        run.set(LAST_RUN_KEY, json!({ "at": 1, "summary": "nothing new" })).unwrap();
+        // The page's own write, as it starts.
+        window.set("local:activeTab", json!("main")).unwrap();
+        run.set(LAST_RUN_KEY, json!({ "at": 2, "summary": "claimed Some Game" })).unwrap();
+        run.set("local:counter", json!(1)).unwrap();
+        assert_eq!(finished_run(&window.refresh().unwrap()).unwrap(), "Check finished: claimed Some Game.");
+        assert_eq!(finished_run(&window.refresh().unwrap()), None, "once");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_run_is_checking_only_while_both_say_so() {
+        let mut storage = storage();
+        let claiming = State { is_claiming: true, ..State::default() };
+        assert!(!is_checking(&claiming, &storage), "over, and the tray has not seen it yet");
+        storage.set(IS_CLAIMING_KEY, json!(true)).unwrap();
+        assert!(is_checking(&claiming, &storage));
+        assert!(!is_checking(&State::default(), &storage), "killed");
+    }
+
+    #[test]
+    fn a_new_user_gets_no_whats_new() {
+        let mut storage = storage();
+        storage.set("local:welcomePending", json!(false)).unwrap();
+        assert!(is_new_user(&storage), "also with the welcome answered");
+        storage.set(INSTALLED_KEY, json!("4.3.3")).unwrap();
+        assert!(!is_new_user(&storage));
+        assert!(include_str!("../dist/window.js").contains("__fgcdIsNew"));
     }
 
     #[test]

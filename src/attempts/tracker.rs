@@ -62,6 +62,7 @@ fn is_page_origin(origin: &str) -> bool {
 
 struct Attempt {
     checkout_at: String,
+    /// The `place` its checkout was opened from.
     page_path: String,
     owned_at_start: u32,
     captcha: bool,
@@ -73,7 +74,12 @@ struct Attempt {
 #[derive(Default)]
 pub struct Tracker {
     last: Option<PageState>,
+    /// The path of the page, or of the one before it when the page is itself the checkout. It alone tells which game a
+    /// checkout is for: the checkout's own path names none, and changes on its way through a language and its steps.
+    place: String,
     attempt: Option<Attempt>,
+    /// The `place` of a claimed checkout that is still on screen.
+    claimed_at: Option<String>,
 }
 
 impl Tracker {
@@ -83,13 +89,24 @@ impl Tracker {
             events.push(Event::Page(page.clone()));
         }
         let owned_before = self.last.as_ref().map_or(page.owned, |last| last.owned);
+        if page.checkout_path.as_ref() != Some(&page.path) {
+            self.place = page.path.clone();
+        }
+        if page.checkout_path.is_none() {
+            self.claimed_at = None;
+        }
 
+        // The first one was closed, and its page left.
+        if page.checkout_path.is_some() && self.attempt.as_ref().is_some_and(|attempt| attempt.page_path != self.place) {
+            events.push(self.end(Outcome::Unknown, None));
+        }
         if self.attempt.is_none()
+            && self.claimed_at.as_ref() != Some(&self.place)
             && let Some(path) = &page.checkout_path
         {
             self.attempt = Some(Attempt {
                 checkout_at: format_utc(now_ms),
-                page_path: page.path.clone(),
+                page_path: self.place.clone(),
                 owned_at_start: owned_before,
                 captcha: false,
                 captcha_up: false,
@@ -112,14 +129,12 @@ impl Tracker {
                 events.push(Event::CaptchaCleared);
             }
 
-            let claimed_by = page
-                .done
-                .clone()
-                .or_else(|| (page.owned > attempt.owned_at_start).then(|| "In Library".to_string()));
+            let is_owned = self.place == attempt.page_path && page.owned > attempt.owned_at_start;
+            let claimed_by = page.done.clone().or_else(|| is_owned.then(|| "In Library".to_string()));
             if let Some(claimed_by) = claimed_by {
-                if attempt.captcha_up {
-                    attempt.captcha_passed = true;
-                }
+                // Also when it went with the checkout, which looked like a checkout that was closed.
+                attempt.captcha_passed = attempt.captcha;
+                self.claimed_at = page.checkout_path.is_some().then(|| self.place.clone());
                 events.push(self.end(Outcome::Claimed, Some(claimed_by)));
             } else if page.checkout_path.is_some() {
                 attempt.checkout_gone_at = None;
@@ -142,12 +157,9 @@ impl Tracker {
 
     /// The window closed or the app quit: an open attempt ends unknown.
     pub fn close(&mut self) -> Vec<Event> {
-        self.last = None;
-        if self.attempt.is_some() {
-            vec![self.end(Outcome::Unknown, None)]
-        } else {
-            Vec::new()
-        }
+        let ended = self.attempt.is_some().then(|| self.end(Outcome::Unknown, None));
+        *self = Tracker::default();
+        ended.into_iter().collect()
     }
 
     fn end(&mut self, outcome: Outcome, claimed_by: Option<String>) -> Event {
@@ -270,6 +282,76 @@ mod tests {
         tracker.observe(elsewhere.clone(), 2000);
         let events = tracker.observe(elsewhere, 2000 + CHECKOUT_GONE_GRACE_MS);
         assert!(matches!(ended(&events), Some(Event::AttemptEnded { outcome: Outcome::Unknown, .. })));
+    }
+
+    /// What the readings, one a second, were taken for.
+    fn told(readings: &[PageState]) -> Vec<Event> {
+        let mut tracker = Tracker::default();
+        let events = readings.iter().zip(0..).flat_map(|(page, second): (_, u64)| tracker.observe(page.clone(), second * 1000));
+        events.filter(|event| matches!(event, Event::CheckoutStarted { .. } | Event::AttemptEnded { .. })).collect()
+    }
+
+    #[test]
+    fn a_claimed_checkout_counts_once_until_it_is_gone_or_another_is_there() {
+        let page = product_page();
+        let confirmed = PageState { done: Some("confirmed".into()), ..in_checkout(&page) };
+        let owned = PageState { owned: 1, ..in_checkout(&page) };
+        assert_eq!(told(&[page.clone(), in_checkout(&page), owned.clone(), owned]).len(), 2, "claimed by \"In Library\"");
+        assert_eq!(told(&[confirmed.clone(), confirmed.clone(), page, confirmed.clone()]).len(), 4, "it was gone");
+        let next = PageState { path: "/en-US/p/next-game".into(), done: None, ..confirmed.clone() };
+        assert_eq!(told(&[confirmed.clone(), confirmed, next]).len(), 3, "another one");
+    }
+
+    #[test]
+    fn a_checkout_on_another_page_within_the_grace_is_one_of_its_own() {
+        let page = product_page();
+        let next = PageState { path: "/en-US/p/next-game".into(), ..page.clone() };
+        let claimed = PageState { owned: 1, ..next.clone() };
+        let events = told(&[page.clone(), in_checkout(&page), page.clone(), next.clone(), in_checkout(&next), claimed]);
+        let [Event::CheckoutStarted { .. }, first, Event::CheckoutStarted { .. }, second] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        let is_end = |event: &Event, how, at| {
+            matches!(event, Event::AttemptEnded { outcome, checkout_at, .. } if *outcome == how && *checkout_at == format_utc(at))
+        };
+        assert!(is_end(first, Outcome::Unknown, 1000));
+        assert!(is_end(second, Outcome::Claimed, 4000));
+    }
+
+    #[test]
+    fn a_checkout_that_comes_back_on_its_page_is_still_the_first() {
+        let page = product_page();
+        let other_path = PageState { checkout_path: Some("/en-US/purchase".into()), ..in_checkout(&page) };
+        let events = told(&[page.clone(), in_checkout(&page), page.clone(), other_path, PageState { owned: 1, ..page }]);
+        assert!(matches!(events.as_slice(), [_, Event::AttemptEnded { outcome: Outcome::Claimed, .. }]));
+    }
+
+    #[test]
+    fn the_page_of_another_game_the_user_owns_is_no_claim() {
+        let page = product_page();
+        let owned = PageState { path: "/en-US/p/owned-game".into(), owned: 1, ..page.clone() };
+        let mut readings = vec![page.clone(), in_checkout(&page), page];
+        readings.extend(std::iter::repeat_n(owned, 20));
+        assert!(matches!(told(&readings).as_slice(), [_, Event::AttemptEnded { outcome: Outcome::Unknown, .. }]));
+    }
+
+    #[test]
+    fn a_checkout_on_a_page_of_its_own_belongs_to_the_page_before() {
+        let page = product_page();
+        let checkout = PageState { path: "/purchase".into(), ..in_checkout(&page) };
+        let events = told(&[page.clone(), checkout, PageState { owned: 1, ..page }]);
+        assert!(matches!(events.as_slice(), [_, Event::AttemptEnded { outcome: Outcome::Claimed, .. }]));
+    }
+
+    #[test]
+    fn a_captcha_that_goes_with_the_checkout_was_passed_if_the_claim_shows() {
+        let page = product_page();
+        let captcha = PageState { captcha: true, ..in_checkout(&page) };
+        let events = told(&[page.clone(), captcha, page.clone(), PageState { owned: 1, ..page }]);
+        assert!(matches!(
+            ended(&events),
+            Some(Event::AttemptEnded { captcha: true, captcha_passed: true, outcome: Outcome::Claimed, .. })
+        ));
     }
 
     #[test]

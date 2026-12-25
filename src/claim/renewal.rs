@@ -70,12 +70,26 @@ impl Host {
         }
     }
 
-    fn reload_claim(&mut self, id: u64) {
+    /// The tab's next page is told to claim, as upstream told the one before it.
+    pub fn order_again(&mut self, id: u64) {
         let n = self.next_number();
+        if let Some(tab) = self.tabs.get_mut(&id) {
+            tab.reload = Some(Reload { n, since: Instant::now() });
+            if let Some(claim) = &mut tab.claim {
+                claim.is_told = false;
+            }
+        }
+    }
+
+    fn reload_claim(&mut self, id: u64) {
+        self.order_again(id);
         let tab = self.tabs.get_mut(&id).expect("a renewal ends with its claim tab");
         // Not told yet, and nothing the page before it reported counts.
-        tab.claim = Some(Claim::new(&self.storage, &tab.opened_url));
-        tab.reload = Some(Reload { n, since: Instant::now() });
+        let mut claim = Claim::new(&self.storage, &tab.opened_url);
+        if let Some(before) = &tab.claim {
+            claim.opened_at = before.opened_at;
+        }
+        tab.claim = Some(claim);
         tab.page.leave();
         tab.mailbox.leave_page();
         let _ = tab.window.navigate(tab.opened_url.clone());

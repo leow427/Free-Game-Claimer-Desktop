@@ -73,10 +73,11 @@ export function request(kind: string, fields: Record<string, unknown>): Promise<
 }
 
 // Rust reads the outbox a few times a second, so what a page sends as it goes away is sent by the next page of the
-// same site in this tab.
+// same origin in this tab.
+// shortcut: what it says last is lost when the tab goes on to another host, keep it in Rust when a store is seen to do that.
 function keepUnsent(): void {
     try {
-        const unsent = outbox.filter(({ kind }) => kind === "message" || kind === "storageSet");
+        const unsent = outbox.filter(({ kind }) => ["message", "storageSet", "executed"].includes(kind));
         if (unsent.length > 0) sessionStorage.setItem(UNSENT_KEY, toJson(unsent));
     } catch {
         // The page blocks storage: lost, as a browser may lose it too.
@@ -110,8 +111,8 @@ function answer(answer: Answer): void {
 async function fetchForBackground(n: number, url: string, init: RequestInit): Promise<void> {
     try {
         const response = await pageFetch(url, { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-        const { status, statusText } = response;
-        push("fetched", { n, value: { status, statusText, url: response.url, headers: [...response.headers], body: await response.text() } });
+        const { type, status, statusText } = response;
+        push("fetched", { n, value: { type, status, statusText, url: response.url, headers: [...response.headers], body: await response.text() } });
     } catch (error: unknown) {
         push("fetched", { n, error: String(error) });
     }

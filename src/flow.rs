@@ -95,7 +95,8 @@ impl Pending {
         }
     }
 
-    /// A claim met a captcha or another check only the user can pass.
+    /// A claim met a captcha or another check only the user can pass. `now`: when its tab opened. Upstream counts from there
+    /// too, and a retry that is due for it alone would use up the note of the try.
     pub fn needs_user(&mut self, key: &str, title: &str, ends_at: Option<u64>, is_quiet: bool, now: u64) {
         let game = self.games.entry(key.into()).or_insert(PendingGame {
             title: title.into(),
@@ -111,6 +112,11 @@ impl Pending {
     /// Claimed, owned, or not claimable after all.
     pub fn settle(&mut self, key: &str) {
         self.games.remove(key);
+    }
+
+    /// The same for each game that upstream has on record as claimed or not available: it never opens them again.
+    pub fn settle_noted(&mut self, is_noted: impl Fn(&str) -> bool) {
+        self.games.retain(|key, _| !is_noted(key));
     }
 
     fn may_try_quietly(&self, key: &str, now: u64) -> bool {
@@ -185,6 +191,7 @@ pub fn tell(told: &mut Told, notice: impl FnOnce(&mut Told) -> Option<Notice>, s
 /// The one notification that may be due: at most one a day, and only while the user is at the computer, since one
 /// shown to nobody is gone.
 pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u64) -> Option<Notice> {
+    told.missed.retain(|key| pending.missed.contains_key(key));
     let is_today = told.last_notice_at <= now && now - told.last_notice_at < NOTICE_EVERY_MS;
     if !is_user_present || is_today {
         return None;
@@ -501,6 +508,24 @@ mod tests {
         let mut pending = pending_after(3, None);
         pending.settle(KEY);
         assert!(pending.may_try_quietly(KEY, NOW));
+        assert_eq!(pending, Pending::default());
+    }
+
+    /// F22.1
+    #[test]
+    fn a_game_missed_once_more_is_news_again() {
+        let mut told = Told { missed: vec![KEY.into()], last_notice_at: NOW, ..Told::default() };
+        assert!(tell(&mut told, |told| notice(&Pending::default(), told, false, NOW), |_| true), "kept");
+        assert_eq!(told.missed, Vec::<String>::new());
+    }
+
+    /// F11.6: the run that claimed it was cut off before it could say so here.
+    #[test]
+    fn a_game_upstream_is_done_with_waits_for_nobody() {
+        let mut pending = pending_after(3, Some(NOW + DAY));
+        pending.settle_noted(|key| key == "p/another");
+        assert_eq!(pending.games.len(), 1);
+        pending.settle_noted(|key| key == KEY);
         assert_eq!(pending, Pending::default());
     }
 }
