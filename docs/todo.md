@@ -6,14 +6,14 @@ The way to a finished FGCD, most important first. Then the [open questions](#ope
 A finished item is deleted. An answered question is crossed out and keeps its answer.
 **Owner** marks what only the owner can do, such as signing in to a store.
 
-## Where it stands (Dec 23 2026)
+## Where it stands (Dec 25 2026)
 
 | Store | Real claims by FGCD | Next |
 |---|---|---|
-| Epic | 7: six in runs started by hand, one unattended in a hidden window | see that the sign-in lasts |
+| Epic | 8: six in runs started by hand, two in scheduled runs, on macOS and Windows | see that the sign-in lasts |
 | Steam | 3 free add-ons, one each on macOS, Windows and Linux, in runs started by hand | a full game, in a scheduled run |
-| IndieGala | 8 freebies and a spin of the wheel, in runs started by hand | a scheduled run |
-| Prime Gaming | 7: one for Amazon Games, six for Epic, in runs started by hand | a scheduled run; an offer with a code |
+| IndieGala | 8 freebies in runs started by hand; two spins of the wheel, one of them in a scheduled run | a freebie in a scheduled run |
+| Prime Gaming | 8: one for Amazon Games and six for Epic, in runs started by hand; a code for GOG in a scheduled run, on Windows | Amazon Games or Epic in a scheduled run |
 | GOG | none; signed in on Dec 23 2026 | a first claim |
 
 **FGCD is finished when** a stranger can download it, open it without a warning, sign in to their stores and then hear from
@@ -44,9 +44,10 @@ Claim now and scheduled runs include it from then on.
   run that claims several itself is not seen yet.
 - [ ] **GOG.** The owner signed in on Dec 23 2026, through a popup of external-accounts.gog.com, and FGCD saw it. A claim has to
   wait for a giveaway: on Dec 22 and 23 2026 its homepage had none.
-- [ ] **Prime Gaming in a scheduled run.** Claims for Amazon Games and Epic work in runs started by hand (Dec 23 2026).
-- [ ] **Prime Gaming's codes,** redeemed at GOG, Microsoft and Legacy Games; these offers are off until switched on in the
-  window. On Dec 23 2026 there was one, WarBreeds for GOG, until Jan 8 2027. A revealed code must not be lost, so one at a time.
+- [ ] **Prime Gaming's games for Amazon Games and Epic in a scheduled run.** They work in runs started by hand (Dec 23 2026).
+- [ ] **Prime Gaming's codes for Microsoft and Legacy Games;** these offers are off until switched on in the window. One for GOG was
+  redeemed on Dec 24 2026 ([plan.md](plan.md#the-first-claims-on-windows-and-linux-dec-24-2026)). A revealed code must not be lost, so
+  one at a time.
 
 ## 3. Make it the app the owner uses every day
 
@@ -68,8 +69,8 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Two checks for `scripts/release-files.sh`,** if the **owner** agrees: that it builds what is on GitHub's `main`, and that the
   version was not released before.
 - [ ] **Open the app from 0.1.0's .dmg,** on an Intel Mac too, if there is one. So far only `fgcd version` ran from it.
-- [ ] **Try 0.1.0's installers on a real Windows PC and Ubuntu.** They were installed and started on GitHub's machines only
-  ([plan.md](plan.md#010-is-out-dec-24-2026)).
+- [ ] **Try 0.1.0's installers on a real Windows PC and Ubuntu.** They were installed and started on GitHub's machines
+  ([plan.md](plan.md#010-is-out-dec-24-2026)), and the `.deb` over an older FGCD in a virtual machine.
 - [ ] **Try linking with an Epic account that is not linked at Amazon** (**owner** wants it easy). FGCD now says that it is needed
   and leads there, and the popup closes itself ([plan.md](plan.md#linking-the-epic-account-at-amazon-dec-23-2026)); none of it
   has met the real pages. `link_needed` in the log shows that FGCD saw it.
@@ -85,8 +86,8 @@ Claim now and scheduled runs include it from then on.
 
 ## 5. Later
 
-- [ ] **Windows and Linux beyond Steam's add-ons** ([plan.md](plan.md#the-first-claims-on-windows-and-linux-dec-24-2026)): a claim on
-  Epic (**owner** signs in), and one in a scheduled run.
+- [ ] **Linux beyond Steam's add-on** ([plan.md](plan.md#the-first-claims-on-windows-and-linux-dec-24-2026)): a claim on Epic (**owner**
+  signs in), and one in a scheduled run. Windows has both. It needs a new test machine first: the owner had the old ones cleared.
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in FGCD's window and the form the other time. If
   it cannot be passed there, Epic does not work on Linux.
 - [ ] **A sign-in window behind the main window on Linux desktops other than GNOME.** Openbox leaves it there, seen in the fake store's
@@ -204,3 +205,5 @@ Solved, but each cost time and could again.
   app gives up after two minutes. What helped: `runas /trustlevel:0x20000` and a copy of `node.exe` marked with
   `icacls <copy> /setintegritylevel Medium`. Everything started this way ends with the SSH connection.
 - Tests that search source text must not count on `\n`: Windows checks files out with `\r\n`.
+- On a Linux test machine, start FGCD as the desktop does (`systemd-run --user --scope`), not as a systemd service. When FGCD restarts
+  itself after an update, systemd ends the new one together with the service of the old one.

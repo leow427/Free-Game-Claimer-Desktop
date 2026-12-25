@@ -16,9 +16,9 @@ It's free, and FGCD updates itself from then on.
 
 **Mac** (macOS 14 or newer, Apple silicon or Intel): open the `.dmg` and drag FGCD into your Applications folder.
 
-The versions for **Windows and Linux are early test versions**. So far FGCD has claimed a free add-on on Steam on each of them, and
-a Prime Gaming game for GOG on Windows. Everything else hasn't been tested there with a real claim. If you try one,
-[let me know how it went](https://github.com/leow427/Free-Game-Claimer-Desktop/issues)!
+The versions for **Windows and Linux are early test versions**. So far FGCD has claimed a free add-on on Steam on each of them. On
+Windows it has also claimed a game on Epic and a Prime Gaming game for GOG, both by itself. Everything else hasn't been tested there
+with a real claim. If you try one, [let me know how it went](https://github.com/leow427/Free-Game-Claimer-Desktop/issues)!
 
 **Windows 11:** open the file that ends in `-setup.exe`. Windows will say "Windows protected your PC", because FGCD has no
 certificate yet. Choose **More info**, then **Run anyway**. Your browser may ask if you want to keep the file too. If there is no

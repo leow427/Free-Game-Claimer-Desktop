@@ -251,10 +251,10 @@ fails when upstream has a content script FGCD does not list.
 
 **Not verified**
 
-- Signed in: GOG claims, a Steam key won on IndieGala's wheel, code redeeming, the Microsoft frame, and a full game on Steam.
+- Signed in: GOG claims, a Steam key won on IndieGala's wheel, codes for Microsoft and Legacy Games, the Microsoft frame, and a full game on Steam.
 - A claim while the display is locked or asleep, and a check that was missed while the Mac slept.
 - The tray's menu items by hand, notifications and the "user is present" check.
-- FGCD on Windows and Linux: it is compiled and its tests run there, no more (see "Windows and Linux").
+- On Windows and Linux: what "The first claims on Windows and Linux" lists as not tried.
 - Recovery from a page that crashes in a signed-in checkout, and that quitting an FGCD started at login leaves
   its claim run alone.
 
@@ -366,7 +366,8 @@ of a notarized app.
   and its window kept running. The Mac app is notarized, runs on Apple silicon and Intel by its architectures, and answered
   `fgcd version` from the .dmg. All four update signatures fit the key in `tauri.conf.json`.
 - **Checked after:** the public files are the same bytes, and the website's buttons lead to them.
-- **Not tried:** the .dmg's app in use, the installers on a real computer, an Intel Mac, and an update from GitHub.
+- **Not tried:** the .dmg's app in use, the installers on a real computer (the `.deb` ran in a virtual machine,
+  see [the first claims](#the-first-claims-on-windows-and-linux-dec-24-2026)), an Intel Mac, and an update from GitHub.
 
 ## The website (Dec 24 2026)
 
@@ -527,7 +528,22 @@ FGCD 0.1.0 from its installers, on a Windows 11 PC and in the virtual machine wi
   got the same answer for the add-on claimed on Windows, so it does not come from FGCD's own records.
 - **A normal run after it (`fgcd claim`) ended well on both.** The sign-in still held, Steam listed no free game, and the stores where
   nobody is signed in were reported as signed out.
-- Not tried on either: a full game, a scheduled run that claims, any other store.
+
+**Scheduled runs, later that day.** The installed FGCD's own tray started them. For the first and the third, the time of the next check
+was moved forward in `storage.json`.
+
+- **Windows, Prime Gaming's code for GOG:** WarBreeds. GOG confirmed the code 6 s after the claim began. The owner had signed in to
+  Amazon and GOG and switched these offers on. The GOG library was not looked at.
+- **Windows, Epic:** Sea of Stars: Sunset Edition, at the PC's normal time (19:13). It was confirmed 10 s after the run began, with no
+  captcha. The sign-in, made with Google, was about five hours old. Epic was switched off on the owner's Mac until then, so that the
+  Mac did not take the game first.
+- **Ubuntu:** the run started and ended well after 11 s, but nothing was left to claim. Nobody signed in to Epic there.
+
+**0.1.0's `.deb`, installed over a running, older FGCD on Ubuntu:** the tray started the new version within seconds, and Steam was still
+signed in. It is the file of the release, byte for byte.
+
+**Not tried:** a full game on Steam, IndieGala, a scheduled claim on Linux, and any claim with the screen locked. The owner had both
+installations removed on Dec 25 2026, the virtual machine included, so another test there needs a new one and new sign-ins.
 
 ## Bug reports (Dec 24 2026)
 
@@ -619,7 +635,9 @@ only by kind of store, so a Claim now takes all of them.
 **Open store** in the tray (`fgcd open <store>`) was built for this: the sign-in window without its change of settings. The
 command is tried; the menu item is not clicked yet.
 
-**Not tried:** a scheduled claim, an offer with a code, a regional Luna site.
+**Since then** a scheduled run claimed an offer with a code for GOG, on Windows
+([the first claims there](#the-first-claims-on-windows-and-linux-dec-24-2026)). **Not tried:** a code for Microsoft or Legacy Games, a
+scheduled claim for Amazon Games or Epic, a regional Luna site.
 
 ## The installed app's first claim (Dec 23 2026)
 
@@ -732,7 +750,7 @@ meaning, so the diff still has to be read; the run's log lists the commits and f
 `.github/workflows/checks.yml` runs the four commands on both, for pull requests, code pushes to `main` and pushes to
 `ci/**`; macOS is built locally. Both build and pass the tests. On Dec 23 and 24 2026 FGCD was used by hand on Windows 11 and in a
 virtual machine with Ubuntu Desktop 24.04 (GNOME on Wayland), signed out: [user-flow-audit.md](user-flow-audit.md) has what was
-found. FGCD has claimed one add-on on each since, see "The first claims on Windows and Linux". What is known to differ:
+found. FGCD has claimed on both since, see "The first claims on Windows and Linux". What is known to differ:
 
 - The webview's data follows the bundle identifier there, not the program's name, so a renamed test copy would open the
   owner's sessions. With `FGCD_DATA_DIR` set FGCD changes its identifier, which gives it sessions of its own.
