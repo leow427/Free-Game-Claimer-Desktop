@@ -8,7 +8,7 @@ use tauri::{UriSchemeResponder, UserAttentionType};
 use super::codes::{self, CODES_KEY};
 use super::game::Claim;
 use super::options::Trigger;
-use super::tabs::tab_id;
+use super::tabs::{self, tab_id};
 use super::{CALL_TIMEOUT, Host, HostEvent, NOBODY_LISTENS};
 use crate::attempts::now_ms;
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
@@ -277,7 +277,7 @@ impl Host {
     pub fn settle_call(&mut self, n: u64, result: Result<Value, String>) {
         if let Some(call) = self.open_calls.remove(&n) {
             if let Some(tab) = self.tabs.get_mut(&call.tab) {
-                tab.settled_at = Instant::now();
+                tab.kept_until = tabs::kept_until(tab.kept_until, &result, Instant::now());
             }
             if let Some(host) = call.host.filter(|_| result.is_ok()) {
                 self.asked_hosts.insert(host, true);

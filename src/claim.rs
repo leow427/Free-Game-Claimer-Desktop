@@ -201,6 +201,9 @@ struct Host {
     tabs: HashMap<u64, Tab>,
     /// The addresses upstream asked to open, in its order. It waits for each answer without a time limit.
     tabs_to_open: VecDeque<(String, UriSchemeResponder)>,
+    /// Those it got a tab for in this run, which began at `started_at`.
+    opened: Vec<Url>,
+    started_at: u64,
     open_calls: HashMap<u64, OpenCall>,
     /// The hosts asked for the background, and whether they ever answered.
     asked_hosts: HashMap<String, bool>,
@@ -252,6 +255,8 @@ impl Host {
             handle: Handle::new(),
             tabs: HashMap::new(),
             tabs_to_open: VecDeque::new(),
+            opened: Vec::new(),
+            started_at: now_ms(),
             open_calls: HashMap::new(),
             asked_hosts: HashMap::new(),
             open_messages: HashMap::new(),
@@ -348,6 +353,7 @@ impl Host {
     fn finish(mut self) -> i32 {
         let open: Vec<u64> = self.tabs.keys().copied().collect();
         open.into_iter().for_each(|id| self.close_tab(id));
+        self.forget_unopened();
         // The first run counts for upstream's interval even when the user started it, as one its alarms start does.
         let is_counted = *self.storage.get(LAST_OPENED_KEY) != self.last_opened;
         let fired = std::mem::take(&mut self.fired);

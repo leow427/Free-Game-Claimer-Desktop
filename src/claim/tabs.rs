@@ -25,8 +25,11 @@ pub const LAST_EPIC_CHECKOUT_KEY: &str = "fgcd:lastEpicCheckout";
 /// The webview says nothing of a page that fails to load, so a request tab that takes this long is given up. Short,
 /// so that upstream's retries, 60 s in all, get a fresh one.
 const REQUEST_TAB_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a request tab stays without a request: upstream asks a host several things, each after the answer before it.
-const REQUEST_TAB_SPARE_TIME: Duration = Duration::from_secs(3);
+/// How long a request tab stays after an answer: upstream asks a host several things, some 5 s apart.
+const REQUEST_TAB_SPARE_TIME: Duration = Duration::from_secs(7);
+/// The same after a request that failed: a little longer than upstream ever waits before it asks again, so that a store in
+/// trouble does not get a page load with each retry.
+const RETRY_SPARE_TIME: Duration = Duration::from_secs(12);
 /// How long an open page keeps upstream's next one waiting: as long as upstream itself gives a page to load.
 const HOLD_UP_LIMIT: Duration = Duration::from_secs(60);
 
@@ -40,8 +43,8 @@ pub struct Tab {
     pub fetches_for: Option<String>,
     /// Stays when a renewal gives the tab a new window.
     opened_at: Instant,
-    /// When the last call to it was settled; until then, when it opened.
-    pub settled_at: Instant,
+    /// How long it stays for the next request, if it is a request tab.
+    pub kept_until: Instant,
     /// Epic's sign-in page, opened to renew the sign-in; no tab to upstream either.
     pub is_renewal: bool,
     /// Loaded again, after a renewal or by itself, and its new page is yet to be told to claim.
@@ -118,6 +121,7 @@ impl Host {
         let id = self.open_window(address, &title, is_shown, &scripts, None)?;
         // Before upstream's message, which a page that does not load never gets.
         let tab = self.tabs.get_mut(&id).expect("the tab is open");
+        self.opened.push(tab.opened_url.clone());
         if listed::is_claim_page(&self.storage, &tab.opened_url) {
             tab.claim = Some(Claim::new(&self.storage, &tab.opened_url));
         }
@@ -178,7 +182,7 @@ impl Host {
             is_shown,
             fetches_for,
             opened_at: Instant::now(),
-            settled_at: Instant::now(),
+            kept_until: Instant::now() + REQUEST_TAB_SPARE_TIME,
             is_renewal: false,
             reload: None,
             mailbox: Mailbox::default(),
@@ -272,7 +276,7 @@ impl Host {
         let now = Instant::now();
         let is_unused = |id: u64, tab: &Tab| {
             let has_call = self.open_calls.values().any(|call| call.tab == id);
-            tab.fetches_for.is_some() && is_spare(has_call, tab.settled_at, now)
+            tab.fetches_for.is_some() && is_spare(has_call, tab.kept_until, now)
         };
         let spent: Vec<u64> = self.tabs.iter().filter(|(id, tab)| tab.is_stuck() || is_unused(**id, tab)).map(|(id, _)| *id).collect();
         spent.into_iter().for_each(|id| self.close_tab(id));
@@ -291,9 +295,15 @@ fn holds_up_next(is_upstreams: bool, claim: Option<&Claim>, has_open_message: bo
     is_waited_for(is_upstreams, claim) && !may_be_opener && open_for < HOLD_UP_LIMIT
 }
 
+/// `Tab::kept_until` once a call to it was settled at `now`. Another one that failed before may still be asked again.
+pub fn kept_until(before: Instant, result: &Result<Value, String>, now: Instant) -> Instant {
+    let has_failed = result.as_ref().map_or(true, |answer| answer["status"].as_u64().is_some_and(|status| status >= 400));
+    before.max(now + if has_failed { RETRY_SPARE_TIME } else { REQUEST_TAB_SPARE_TIME })
+}
+
 /// Whether a request tab has had no call for long enough to be closed.
-fn is_spare(has_call: bool, settled_at: Instant, now: Instant) -> bool {
-    !has_call && now - settled_at >= REQUEST_TAB_SPARE_TIME
+fn is_spare(has_call: bool, kept_until: Instant, now: Instant) -> bool {
+    !has_call && now >= kept_until
 }
 
 /// The tab that has lost its window `label`: each comes with its window's label. None if FGCD closed that window itself, with
@@ -317,14 +327,39 @@ mod tests {
         let opened = Instant::now();
         let moment = Duration::from_millis(1);
         assert!(!is_spare(true, opened, opened + REQUEST_TAB_SPARE_TIME * 20), "its first call takes long");
+        let answer = Ok(json!({ "status": 200 }));
         let settled = opened + REQUEST_TAB_SPARE_TIME * 20;
-        assert!(!is_spare(false, settled, settled), "just answered");
-        assert!(!is_spare(false, settled, settled + REQUEST_TAB_SPARE_TIME - moment));
-        assert!(is_spare(false, settled, settled + REQUEST_TAB_SPARE_TIME));
-        assert!(!is_spare(true, settled, settled + REQUEST_TAB_SPARE_TIME), "asked again meanwhile");
+        let until = kept_until(opened, &answer, settled);
+        assert!(!is_spare(false, until, settled), "just answered");
+        assert!(!is_spare(false, until, settled + REQUEST_TAB_SPARE_TIME - moment));
+        assert!(is_spare(false, until, settled + REQUEST_TAB_SPARE_TIME));
+        assert!(!is_spare(true, until, settled + REQUEST_TAB_SPARE_TIME), "asked again meanwhile");
         let again = settled + REQUEST_TAB_SPARE_TIME;
-        assert!(!is_spare(false, again, again + REQUEST_TAB_SPARE_TIME - moment), "the wait starts anew");
-        assert!(is_spare(false, again, again + REQUEST_TAB_SPARE_TIME));
+        let until = kept_until(until, &answer, again);
+        assert!(!is_spare(false, until, again + REQUEST_TAB_SPARE_TIME - moment), "the wait starts anew");
+        assert!(is_spare(false, until, again + REQUEST_TAB_SPARE_TIME));
+    }
+
+    #[test]
+    fn a_request_tab_waits_for_upstream_to_ask_again() {
+        /// The longest of the waits, in milliseconds, that upstream's code has between the two.
+        fn longest(code: &str, from: &str, to: char) -> Duration {
+            let waits = code.split_once(from).unwrap().1.split_once(to).unwrap().0;
+            Duration::from_millis(waits.split(',').map(|wait| wait.trim().replace('_', "").parse().unwrap()).max().unwrap())
+        }
+        let retries = longest(include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/network.ts"), "RETRY_DELAYS_MS = [", ']');
+        let keys = include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/steamKeyFlow.ts");
+        let look_ups = longest(keys, "GIFT_LOOKUP_INTERVAL_MS = ", ';');
+        // A hidden page's timer may come a second late.
+        let late = Duration::from_secs(1);
+        let now = Instant::now();
+        let refused = |status: u16| Ok(json!({ "status": status }));
+        for failed in [refused(429), refused(503), Err("the page did not answer".into())] {
+            let until = kept_until(now, &failed, now);
+            assert!(until > now + retries + late, "{failed:?}");
+            assert_eq!(kept_until(until, &refused(200), now), until, "another request, answered meanwhile");
+        }
+        assert!(kept_until(now, &refused(200), now) > now + look_ups + late);
     }
 
     #[test]

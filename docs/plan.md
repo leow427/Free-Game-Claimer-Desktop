@@ -213,7 +213,7 @@ handle `page/handle.ts` installs in each store page; the address is read in the 
 `src/pages.rs` holds the fixed list of what each store's page may send and which storage keys it may read or write.
 Unsent messages survive a navigation in `sessionStorage`. The background's requests are made by a hidden page on
 the same store host (`/robots.txt`), limited to upstream's hosts, so they carry that store's cookies and need no
-CORS exception. Such a page is closed once it has had no request for 3 s. The pages upstream opens come one at a time: the answer to
+CORS exception. Such a page is closed once it has had no request for 7 s, or 12 s after one that failed, which upstream repeats. The pages upstream opens come one at a time: the answer to
 `tabs.create` waits until the page before is closed, has been open for 60 s or itself waits for the background without claiming anything,
 since it may be the one that asked for the next. A webview has no `declarativeNetRequest`;
 `browser.declarativeNetRequest` is a stand-in that does nothing, since the one rule upstream sets is for the Origin these requests already have.
