@@ -3,6 +3,7 @@
 //! one more process, which asks for the same things over its standard output.
 
 mod menu;
+mod queue;
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -21,11 +22,12 @@ use crate::claim::link;
 use crate::flow::{self, Pending, Told};
 use crate::notify::{GIFT_BOX, Notice, in_menu};
 use crate::schedule::{self, ALARMS_KEY};
-use crate::storage::{INSTALLED_KEY, LAST_RUN_KEY, Storage, is_damaged, set_aside, write_private};
+use crate::storage::{INSTALLED_KEY, LAST_RUN_KEY, Storage, is_damaged, write_private};
 use crate::window::{IS_CLAIMING_KEY, State, Word, finished_text};
 use crate::{EXIT_BUSY, autostart, notify, sessions, update};
 pub use menu::signed_out;
 use menu::{Own, View};
+use queue::{Answer, Asked, Queue};
 
 /// Short, so a run missed asleep starts soon after waking; the wall clock is compared each time.
 const TICK: Duration = Duration::from_secs(5);
@@ -39,8 +41,14 @@ const CLAIMING: &str = "Claiming";
 const SIGN_IN: &str = "Sign-in window open";
 const STORE: &str = "Store window open";
 const UPDATING: &str = "Updating FGCD";
+/// Of an FGCD that was quit, which leaves it going, or started by hand.
+const ELSEWHERE: &str = "Still busy with something from before";
 const OFFLINE: &str = "This computer is offline. Try again when it has internet.";
 pub const MOVED: &str = "FGCD was moved. Quit it and open it again.";
+const NOT_STARTED: &str = "The new version of FGCD does not start. Download it again from \
+    github.com/leow427/Free-Game-Claimer-Desktop/releases.";
+/// For a new version that cannot run to end again. One that can waits for this process to end.
+const START_WATCH: Duration = Duration::from_secs(2);
 #[cfg(target_os = "macos")]
 const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is FGCD in your Applications folder? You can also \
     download it from github.com/leow427/Free-Game-Claimer-Desktop/releases.";
@@ -48,7 +56,7 @@ const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is
 const NOT_INSTALLED: &str = "A new version is out but could not be installed. You can download it from \
     github.com/leow427/Free-Game-Claimer-Desktop/releases.";
 /// Left by a second start for the running FGCD.
-const OPEN_REQUEST: &str = "open.request";
+pub const OPEN_REQUEST: &str = "open.request";
 /// Left for the open sign-in window, to come to the front.
 pub const SIGN_IN_REQUEST: &str = "signin.request";
 /// Between two looks for it: soon enough for a double-click to feel answered.
@@ -104,6 +112,14 @@ pub fn ask_to_open(data_dir: &Path) {
 /// Whether there was the request of that name; it counts once.
 pub fn take_request(data_dir: &Path, name: &str) -> bool {
     std::fs::remove_file(data_dir.join(name)).is_ok()
+}
+
+/// A click on "Sign in" or "Open store" just after its window was closed found the process still there. If that ended without
+/// taking the request, the window opens anew.
+fn open_again(ended: Asked, queue: &mut Queue, data_dir: &Path) {
+    if [SIGN_IN, STORE].contains(&ended.what) && take_request(data_dir, SIGN_IN_REQUEST) {
+        queue.add(ended);
+    }
 }
 
 /// Whether this start opens the window: a quiet one only if the user opened FGCD while an update was replacing the old one.
@@ -223,13 +239,16 @@ struct Tray {
     settings: Settings,
     start_at_login: bool,
     child: Option<Running>,
-    /// Stores whose sign-in the main window asked for while a process ran.
-    sign_ins: Vec<String>,
+    /// Another process has the stores' webview, which this tray did not start. Looked at in each tick without a child.
+    is_held_elsewhere: bool,
+    queue: Queue,
     /// Auto-claim was switched on in the main window: a quiet run, once nothing else runs.
     is_check_asked: bool,
     clicks: Sender<String>,
     window: Option<Window>,
     last_scheduled: Option<u64>,
+    /// A quiet run has run since the start.
+    is_start_checked: bool,
     /// A newer version is in place, to be started once nothing is open.
     is_updated: bool,
     /// Tells the end of this process to start the new version.
@@ -244,7 +263,7 @@ struct Tray {
     /// Not the opposite: macOS may not have asked the user yet.
     are_notices_denied: bool,
     did_notice_fail: bool,
-    /// When the three above were last set anew.
+    /// When the three above and `start_at_login` were last set anew.
     notices_looked_at: Option<Instant>,
     /// The wall clock and `Instant` at the last tick.
     last_tick: (u64, Instant),
@@ -257,8 +276,7 @@ struct Tray {
 
 struct Running {
     process: Child,
-    args: Vec<String>,
-    what: &'static str,
+    asked: Asked,
     /// By the user, who is told when it fails; a scheduled run stays quiet.
     is_clicked: bool,
 }
@@ -290,11 +308,13 @@ impl Tray {
             settings,
             start_at_login,
             child: None,
-            sign_ins: Vec::new(),
+            is_held_elsewhere: false,
+            queue: Queue::default(),
             is_check_asked: false,
             clicks,
             window: None,
             last_scheduled: None,
+            is_start_checked: false,
             is_updated: false,
             is_restarting,
             failed_reads: 0,
@@ -317,7 +337,12 @@ impl Tray {
         loop {
             self.tick();
             match clicked.recv_timeout(if self.window.is_some() { WINDOW_TICK } else { TICK }) {
-                Ok(id) => self.click(&id),
+                Ok(id) => {
+                    // The click may be about the very window that has just closed.
+                    self.notice_the_end();
+                    self.start_next();
+                    self.click(&id)
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -351,45 +376,14 @@ impl Tray {
             self.are_notices_allowed = notify::is_allowed();
             self.are_notices_denied = notify::is_denied();
             self.did_notice_fail = false;
+            self.start_at_login = autostart::is_on(&self.app.config().identifier);
             self.notices_looked_at = Some(Instant::now());
         }
-        if let Some(child) = &mut self.child
-            && let Some(status) = child.process.try_wait().transpose()
-        {
-            let code = status.ok().and_then(|status| status.code());
-            let is_clicked = child.is_clicked;
-            let is_done = is_clicked && is_claim_run(child.what) && code == Some(0);
-            if child.what == UPDATING {
-                self.settings.looked_for_update = self.settings.looked_for_update.map(|at| update::counts_from(code, at));
-                self.save_settings();
-                self.is_updated = code == Some(update::EXIT_UPDATED);
-                if code == Some(update::EXIT_NOT_INSTALLED) {
-                    self.show_unasked(&Notice::new(TITLE, NOT_INSTALLED));
-                }
-            } else if let Some(body) = failure_notice(child.what, code).filter(|_| is_clicked) {
-                notify::show(TITLE, &body);
-            }
-            self.child = None;
-            if is_done {
-                // It may just have been closed, and would then tell nobody.
-                self.update_window();
-                match &mut self.window {
-                    Some(window) => window.tell(&Word::Finished),
-                    None => self.tell_last_run(),
-                }
-            }
-            // Now they know what FGCD is.
-            #[cfg(target_os = "macos")]
-            if is_clicked {
-                notify::ask_permission();
-            }
-        }
+        self.notice_the_end();
+        // Before this tray starts anything, which the look could otherwise keep from the lock.
+        self.is_held_elsewhere = self.child.is_none() && crate::is_held(&self.data_dir, "webview.lock");
+        self.start_next();
         self.update_window();
-        if self.child.is_none() && !self.sign_ins.is_empty() {
-            let store = self.sign_ins.remove(0);
-            self.sign_in(&store);
-            self.update_window();
-        }
         // The file is read again at the next tick, since it may only be being replaced; no claim run is started without it.
         let storage = match Storage::open(self.data_dir.join("storage.json")) {
             Ok(storage) => storage,
@@ -409,29 +403,30 @@ impl Tray {
             }
         };
         self.failed_reads = 0;
+        // The next time is news.
+        self.is_unreadable_told = false;
         let alarms = schedule::alarms(storage.get(ALARMS_KEY));
         // utils/scheduling.ts, isActive.
         let is_active = *storage.get(ACTIVE_KEY) != false;
-        let is_due = schedule::is_run_due(&alarms, schedule::is_at_start_only(&storage), self.last_scheduled, now);
-        if !is_due {
-            self.offline_since = None;
-        }
-        if is_active && self.child.is_none() {
+        let is_first = schedule::is_first_due(&storage, self.is_start_checked);
+        let is_due = schedule::is_run_due(&alarms, is_first, self.last_scheduled, now);
+        let may_run = is_active && self.running().is_none();
+        let is_online = schedule::is_online();
+        self.offline_since = schedule::offline_since(may_run && is_due, is_online, self.offline_since);
+        if may_run {
             let is_asked = std::mem::take(&mut self.is_check_asked);
-            if is_asked || (is_due && self.may_start_due_run()) {
+            if is_asked || (is_due && self.may_start_due_run(is_online)) {
                 self.start_scheduled(storage.get(INSTALLED_KEY).is_null());
                 self.update_window();
             }
         }
         // Only now, after what the user asked for meanwhile: the new version would know nothing of it.
         self.update_fgcd(now);
-        let mut pending = Pending::read(&self.data_dir);
-        // Only in this copy: the next claim run records it.
-        pending.expire(now);
+        let pending = menu::of_a_store_that_is_on(self.pending(now), &storage);
         // A run going on may be about to settle it.
-        if self.child.is_none() {
+        if self.running().is_none() {
             let is_user_present = notify::is_user_present();
-            self.tell(|told| flow::notice(&pending, told, is_user_present, now));
+            self.tell(|told| flow::notice(pending.as_ref(), told, is_user_present, now));
             let needs_link = link::page(&storage).is_some();
             self.tell(|told| flow::is_link_notice_due(needs_link, told, is_user_present).then(link_notice));
             let signed_out = menu::signed_out(&storage);
@@ -439,18 +434,69 @@ impl Tray {
             let codes = menu::games_with_codes(&storage);
             self.tell(|told| flow::code_notice(&codes, told, is_user_present));
         }
-        let running = self.child.as_ref().map(|child| child.what);
-        let waiting: Vec<(&str, &str)> =
-            pending.games.iter().map(|(key, game)| (key.as_str(), game.title.as_str())).collect();
+        let games = pending.iter().flat_map(|pending| &pending.games);
+        let waiting: Vec<(&str, &str)> = games.map(|(key, game)| (key.as_str(), game.title.as_str())).collect();
         let own = Own {
             automatic: is_active,
             start_at_login: self.start_at_login,
             is_moved: self.is_moved,
             is_muted: self.are_notices_denied,
-            is_online: schedule::is_online(),
+            is_online,
             now,
         };
-        self.draw(menu::view(&storage, running, &waiting, &own));
+        self.draw(menu::view(&storage, self.running(), &waiting, &own));
+    }
+
+    /// If the child has ended, frees its place and tells the user what there is to tell.
+    fn notice_the_end(&mut self) {
+        if let Some(child) = &mut self.child
+            && let Some(status) = child.process.try_wait().transpose()
+        {
+            let code = status.ok().and_then(|status| status.code());
+            let is_clicked = child.is_clicked;
+            let is_done = is_clicked && is_claim_run(child.asked.what) && code == Some(0);
+            self.is_start_checked |= is_check_done(&child.asked.args, code);
+            if child.asked.what == UPDATING {
+                self.settings.looked_for_update = Some(update::counts_from(code, now_ms()));
+                self.save_settings();
+                self.is_updated = code == Some(update::EXIT_UPDATED);
+                if code == Some(update::EXIT_NOT_INSTALLED) {
+                    self.show_unasked(&Notice::new(TITLE, NOT_INSTALLED));
+                }
+            } else if let Some(body) = failure_notice(child.asked.what, code).filter(|_| is_clicked) {
+                notify::show_answer(TITLE, &body);
+            }
+            if let Some(ended) = self.child.take() {
+                open_again(ended.asked, &mut self.queue, &self.data_dir);
+            }
+            if is_done {
+                // It may just have been closed, and would then tell nobody.
+                self.update_window();
+                match &mut self.window {
+                    Some(window) => window.tell(&Word::Finished),
+                    None => self.tell_last_run(),
+                }
+            }
+            // Now they know what FGCD is.
+            #[cfg(target_os = "macos")]
+            if is_clicked {
+                notify::ask_permission();
+            }
+        }
+    }
+
+    /// What has the stores' webview. Only one process can.
+    fn running(&self) -> Option<&'static str> {
+        self.child.as_ref().map(|child| child.asked.what).or(self.is_held_elsewhere.then_some(ELSEWHERE))
+    }
+
+    /// What the user asked for while something ran.
+    fn start_next(&mut self) {
+        while self.running().is_none()
+            && let Some(asked) = self.queue.next()
+        {
+            self.start(asked, true);
+        }
     }
 
     fn look_at_the_clocks(&mut self, now: u64) {
@@ -460,23 +506,30 @@ impl Tray {
         }
     }
 
-    fn may_start_due_run(&mut self) -> bool {
-        let is_online = schedule::is_online();
-        let held_for = if is_online {
-            self.offline_since = None;
-            Duration::ZERO
-        } else {
-            self.offline_since.get_or_insert_with(Instant::now).elapsed()
-        };
+    /// The games that wait for the user, and the misses.
+    fn pending(&self, now: u64) -> Pending {
+        let mut pending = Pending::read(&self.data_dir);
+        // Only in this copy: the next claim run records it.
+        pending.expire(now);
+        pending
+    }
+
+    fn may_start_due_run(&self, is_online: bool) -> bool {
+        let held_for = self.offline_since.map_or(Duration::ZERO, |since| since.elapsed());
         schedule::may_start(false, self.woke_at.map(|at| at.elapsed()), is_online, held_for)
     }
 
     /// Restarts FGCD once a newer version is in place, or looks for one when that is due.
     fn update_fgcd(&mut self, now: u64) {
-        if self.child.is_some() || self.window.is_some() {
+        if self.running().is_some() || self.window.is_some() {
             return;
         }
         if self.is_updated || update::is_replaced() {
+            // Moved while it waited for the window to close. Without this look nothing would run any more.
+            if is_missing(update::own_exe()) {
+                self.is_moved = true;
+                return self.tell_moved(false);
+            }
             self.is_updated = false;
             self.is_restarting.store(true, Ordering::Relaxed);
             self.app.exit(0);
@@ -484,14 +537,15 @@ impl Tray {
             && update::is_check_due(self.settings.looked_for_update, now)
             && schedule::may_start(false, self.woke_at.map(|at| at.elapsed()), schedule::is_online(), Duration::ZERO)
         {
-            self.settings.looked_for_update = Some(now);
+            // As after a look without an answer, until there is one: it may not start, or Quit may come first.
+            self.settings.looked_for_update = Some(update::counts_from(None, now));
             self.save_settings();
-            self.start(&["update"], UPDATING, false);
+            self.start(Asked::new(&["update", "--from", env!("CARGO_PKG_VERSION")], UPDATING), false);
         }
     }
 
     fn is_claiming(&self) -> bool {
-        self.child.as_ref().is_some_and(|child| is_claim_run(child.what))
+        self.child.as_ref().is_some_and(|child| is_claim_run(child.asked.what))
     }
 
     /// For what the user did not just ask for. Gives whether it was shown; after one that was not, none is tried for a while.
@@ -548,19 +602,19 @@ impl Tray {
                 }
                 return;
             }
-            "claim" => self.start(&["claim"], CLAIMING, true),
+            "claim" => self.ask(&["claim"], CLAIMING),
             // The main window's answer to `Word::Finished` while something covers it.
             "unseen" => self.tell_last_run(),
             // The main window's buttons and switches.
-            "retry-epic" => self.start(&["claim", "--epic"], CLAIMING, true),
+            "retry-epic" => self.ask(&["claim", "--epic"], CLAIMING),
             // Upstream then decides whether a check is due.
             "check" => {
                 let storage = Storage::open(self.data_dir.join("storage.json"));
                 let is_looking = storage.is_ok_and(|storage| *storage.get(IS_CLAIMING_KEY) == true);
-                self.is_check_asked = !self.child.as_ref().is_some_and(|child| is_check(&child.args, is_looking));
+                self.is_check_asked = !self.child.as_ref().is_some_and(|child| is_check(&child.asked.args, is_looking));
             }
             // Opens on the offer's page while the link is needed.
-            "link-epic" => self.start(&["open", "prime"], STORE, true),
+            "link-epic" => self.ask(&["open", "prime"], STORE),
             "automatic" => {
                 let is_active = self.shown.as_ref().is_some_and(|view| view.automatic);
                 let stored = Storage::open(self.data_dir.join("storage.json"))
@@ -575,7 +629,7 @@ impl Tray {
                 self.app.config().identifier
             )),
             "start-anew" => {
-                match set_aside(&self.data_dir.join("storage.json")) {
+                match sessions::start_over(&self.app.config().identifier, &self.data_dir) {
                     Ok(()) => self.open_window(Word::Show),
                     Err(error) => notify::show(TITLE, &format!("The settings file could not be put aside: {error}.")),
                 }
@@ -590,20 +644,22 @@ impl Tray {
             }
             id => {
                 if let Some(store) = id.strip_prefix("signin-") {
-                    self.sign_in(store);
+                    self.ask(&["signin", store], SIGN_IN);
                 } else if let Some(store) = id.strip_prefix("visit-") {
-                    self.start(&["open", store], STORE, true);
+                    self.ask(&["open", store], STORE);
                 } else if let Some((platform, link)) = id.strip_prefix("listed ").and_then(|game| game.rsplit_once(' ')) {
-                    self.start(&["claim", "--listed", platform, link], CLAIMING, true);
-                } else if let Some(index) = id.strip_prefix("claim-") {
-                    let game = index.parse().ok().and_then(|index: usize| self.shown.as_ref()?.waiting.get(index).cloned());
-                    if let Some((_, page)) = game {
-                        self.start(&["claim", &page], CLAIMING, true);
+                    self.ask(&["claim", "--listed", platform, link], CLAIMING);
+                } else if let Some(page) = id.strip_prefix("claim-") {
+                    if menu::is_waiting(&self.pending(now_ms()), page) {
+                        self.ask(&["claim", page], CLAIMING);
+                    } else {
+                        self.answer("That game doesn't wait for you any more.");
                     }
-                } else if let Some(code) = id.strip_prefix("code-") {
-                    let code = code.parse().ok().and_then(|index: usize| self.shown.as_ref()?.codes.get(index));
-                    if let Some((_, page)) = code {
+                } else if let Some(page) = id.strip_prefix("code-") {
+                    if Storage::open(self.data_dir.join("storage.json")).is_ok_and(|storage| menu::has_code(&storage, page)) {
                         open_in_browser(page);
+                    } else {
+                        self.answer("That code is not in the list any more.");
                     }
                 }
             }
@@ -616,47 +672,48 @@ impl Tray {
         }
     }
 
-    fn sign_in(&mut self, store: &str) {
-        let args = ["signin", store];
-        match &self.child {
-            None => self.start(&args, SIGN_IN, true),
-            Some(child) if child.args == args => {
-                self.answer("That sign-in window is already open.");
+    /// For a click that starts something: now, or once what runs is over.
+    fn ask(&mut self, args: &[&str], what: &'static str) {
+        let elsewhere = Asked::new(&[], ELSEWHERE);
+        let running = match &self.child {
+            Some(child) => Some(&child.asked),
+            None => self.is_held_elsewhere.then_some(&elsewhere),
+        };
+        match self.queue.ask(Asked::new(args, what), running) {
+            Answer::Start(asked) => self.start(asked, true),
+            Answer::IsOpen => {
+                self.answer("That window is already open.");
                 // It comes over the main window, which has just come to the front with that.
                 if let Err(error) = write_private(&self.data_dir.join(SIGN_IN_REQUEST), "") {
-                    eprintln!("fgcd: cannot ask the sign-in window to come to the front: {error}");
+                    eprintln!("fgcd: cannot ask the store's window to come to the front: {error}");
                 }
             }
-            Some(child) => {
-                let ending = if [SIGN_IN, STORE].contains(&child.what) { "the open one is closed" } else { "the current run is over" };
-                self.answer(&format!("The sign-in window will open when {ending}."));
-                if !self.sign_ins.iter().any(|waiting| waiting == store) {
-                    self.sign_ins.push(store.into());
-                }
-            }
+            Answer::Say(text) => self.answer(&text),
         }
     }
 
     /// To a click in the main window or the menu. The window shows it if there is one: notifications may be off, or not
     /// allowed yet.
     fn answer(&mut self, text: &str) {
+        // It may just have been closed.
+        self.update_window();
         match &mut self.window {
             Some(window) => window.tell(&Word::Say(text.into())),
-            None => notify::show(TITLE, text),
+            None => notify::show_answer(TITLE, text),
         }
     }
 
     fn tell_last_run(&self) {
         let storage = Storage::open(self.data_dir.join("storage.json")).ok();
         if let Some(text) = storage.and_then(|storage| finished_text(storage.get(LAST_RUN_KEY))) {
-            notify::show(TITLE, &text);
+            notify::show_answer(TITLE, &text);
         }
     }
 
     /// `is_first`: upstream claims nothing in its first run.
     fn start_scheduled(&mut self, is_first: bool) {
         self.last_scheduled = Some(now_ms());
-        self.start(&["claim", "--scheduled"], if is_first { "Looking up the games" } else { CLAIMING }, false);
+        self.start(Asked::new(&["claim", "--scheduled"], if is_first { "Looking up the games" } else { CLAIMING }), false);
     }
 
     /// `word`: `Show` or `Report`.
@@ -694,12 +751,13 @@ impl Tray {
                 }
                 self.window = Some(window);
             }
-            Err(_) if self.is_moved => self.is_moved_told |= notify::try_show(TITLE, MOVED),
+            Err(_) if self.is_moved => self.tell_moved(true),
             Err(error) => notify::show(TITLE, &format!("The window did not open: {error}.")),
         }
     }
 
     fn update_window(&mut self) {
+        let state = self.state();
         let Some(window) = &mut self.window else {
             return;
         };
@@ -720,47 +778,54 @@ impl Tray {
             });
             return;
         }
-        let what = self.child.as_ref().map(|child| child.what);
-        // The first look-up too, or upstream's popup would offer a claim that is then refused.
-        let signing_in = self.child.as_ref().filter(|child| child.what == SIGN_IN).and_then(|child| child.args.last().cloned());
-        let state = State { is_busy: what.is_some(), is_claiming: what.is_some_and(is_claim_run), signing_in, starts_at_login: self.start_at_login };
         if window.told.as_ref() != Some(&state) {
             window.tell(&Word::State(state.clone()));
             window.told = Some(state);
         }
     }
 
-    fn start(&mut self, args: &[&str], what: &'static str, is_clicked: bool) {
-        if self.child.is_some() {
-            return;
-        }
+    fn state(&self) -> State {
+        // A run that waits too: the window frees the button of each card that was clicked once this is no longer so. And the
+        // first look-up, or upstream's popup would offer a claim that is then refused.
+        let is_claiming = self.is_claiming() || self.queue.has_claim_run();
+        let sign_in = self.child.as_ref().map(|child| &child.asked).filter(|asked| asked.what == SIGN_IN);
+        let signing_in = sign_in.and_then(|asked| asked.args.last().cloned());
+        let is_busy = is_claiming || self.running().is_some();
+        State { is_busy, is_claiming, signing_in, starts_at_login: self.start_at_login }
+    }
+
+    /// Only while nothing is `running`.
+    fn start(&mut self, asked: Asked, is_clicked: bool) {
         // Each store would have to run out of time first.
-        if is_clicked && what == CLAIMING && !schedule::is_online() {
+        if is_clicked && asked.what == CLAIMING && !schedule::is_online() {
             return self.answer(OFFLINE);
         }
         let spawned = update::own_exe().and_then(|exe| {
             // A claim run gets to finish its checkout when FGCD quits.
-            own_group(Command::new(exe).args(args)).spawn()
+            own_group(Command::new(exe).args(&asked.args)).spawn()
         });
         self.is_moved = spawned.as_ref().is_err_and(is_app_gone);
         match spawned {
             Ok(process) => {
-                let args = args.iter().map(|arg| arg.to_string()).collect();
-                self.child = Some(Running { process, args, what, is_clicked });
+                self.child = Some(Running { process, asked, is_clicked });
             }
             Err(error) => {
-                eprintln!("fgcd: cannot start {args:?}: {error}");
+                eprintln!("fgcd: cannot start {:?}: {error}", asked.args);
                 if self.is_moved {
-                    // A scheduled start fails like this again and again.
-                    if is_clicked {
-                        self.is_moved_told |= notify::try_show(TITLE, MOVED);
-                    } else if !self.is_moved_told {
-                        self.is_moved_told = self.show_unasked(&Notice::new(TITLE, MOVED));
-                    }
+                    self.tell_moved(is_clicked);
                 } else if is_clicked {
                     notify::show(TITLE, &format!("FGCD could not start it: {error}."));
                 }
             }
+        }
+    }
+
+    fn tell_moved(&mut self, is_clicked: bool) {
+        if is_clicked {
+            self.is_moved_told |= notify::try_show(TITLE, MOVED);
+        } else if !self.is_moved_told {
+            // What is not asked for fails like this again and again.
+            self.is_moved_told = self.show_unasked(&Notice::new(TITLE, MOVED));
         }
     }
 
@@ -780,8 +845,27 @@ fn word_for(id: &str) -> Word {
 /// From the same place. It waits for this process to end.
 fn start_new_version() {
     let spawned = update::own_exe().and_then(|exe| own_group(Command::new(exe).arg(UPDATED_FLAG)).spawn());
-    if let Err(error) = spawned {
-        eprintln!("fgcd: cannot start the new version: {error}");
+    let is_failed = match spawned {
+        Ok(mut process) => ends_with_an_error(&mut process, START_WATCH),
+        Err(error) => {
+            eprintln!("fgcd: cannot start the new version: {error}");
+            true
+        }
+    };
+    if is_failed {
+        notify::show(TITLE, NOT_STARTED);
+    }
+}
+
+/// Whether it does so `within` that time.
+fn ends_with_an_error(process: &mut Child, within: Duration) -> bool {
+    let begin = Instant::now();
+    loop {
+        match process.try_wait() {
+            Ok(Some(status)) => return !status.success(),
+            Ok(None) if begin.elapsed() < within => std::thread::sleep(Duration::from_millis(100)),
+            _ => return false,
+        }
     }
 }
 
@@ -792,7 +876,11 @@ fn own_group(command: &mut Command) -> &mut Command {
     command
 }
 
-/// Also the first look-up of the games.
+/// Whether a process that ended was a quiet run that got to run. `code`: its exit code.
+fn is_check_done(args: &[String], code: Option<i32>) -> bool {
+    args == ["claim", "--scheduled"] && code != Some(EXIT_BUSY)
+}
+
 /// Whether a run started with this looks at every store. `is_looking`: upstream is at it. Before that it may still find
 /// claiming switched off, and look at nothing.
 fn is_check(args: &[String], is_looking: bool) -> bool {
@@ -800,13 +888,19 @@ fn is_check(args: &[String], is_looking: bool) -> bool {
     is_whole && is_looking
 }
 
+/// Also the first look-up of the games.
 fn is_claim_run(what: &str) -> bool {
-    ![SIGN_IN, STORE, UPDATING].contains(&what)
+    ![SIGN_IN, STORE, UPDATING, ELSEWHERE].contains(&what)
 }
 
 /// Whether a process did not start because the app is no longer where it was started: moved, or on Linux replaced by an update.
 fn is_app_gone(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::NotFound
+}
+
+/// Whether this program is no longer where a new version of it would be started from.
+fn is_missing(exe: std::io::Result<PathBuf>) -> bool {
+    !exe.is_ok_and(|exe| exe.exists())
 }
 
 fn unreadable_notice(is_damaged: bool) -> Notice {
@@ -875,6 +969,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_click_that_a_closing_store_window_missed_opens_it_again() {
+        let data_dir = std::env::temp_dir().join(format!("fgcd-closing-test-{}", std::process::id()));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let (epic, gog) = (Asked::new(&["signin", "epic"], SIGN_IN), Asked::new(&["open", "gog"], STORE));
+        let mut queue = Queue::default();
+        open_again(epic.clone(), &mut queue, &data_dir);
+        assert_eq!(queue.next(), None, "nobody asked");
+        std::fs::write(data_dir.join(SIGN_IN_REQUEST), "").unwrap();
+        queue.ask(gog.clone(), Some(&epic));
+        open_again(epic.clone(), &mut queue, &data_dir);
+        assert_eq!((queue.next(), queue.next()), (Some(gog), Some(epic.clone())), "after what was asked for before");
+        open_again(epic.clone(), &mut queue, &data_dir);
+        assert_eq!(queue.next(), None, "once");
+        std::fs::remove_dir_all(&data_dir).unwrap();
+    }
+
+    #[test]
     fn a_quiet_start_opens_the_window_only_when_asked() {
         let data_dir = std::env::temp_dir().join(format!("fgcd-quiet-test-{}", std::process::id()));
         std::fs::create_dir_all(&data_dir).unwrap();
@@ -938,11 +1049,54 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_is_gone_is_not_started_anew() {
+        assert!(!is_missing(std::env::current_exe()));
+        assert!(is_missing(Ok("/nonexistent/F G.app/Contents/MacOS/fgcd".into())));
+    }
+
+    #[test]
+    fn only_a_run_that_ran_is_this_starts_check() {
+        let is_done = |args: &[&str], code| is_check_done(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>(), code);
+        for code in [Some(0), Some(1), None] {
+            assert!(is_done(&["claim", "--scheduled"], code), "{code:?}");
+        }
+        assert!(!is_done(&["claim", "--scheduled"], Some(EXIT_BUSY)), "it never had the webview");
+        assert!(!is_done(&["update"], Some(0)));
+    }
+
+    #[test]
+    fn a_look_for_an_update_that_was_cut_short_is_due_in_an_hour() {
+        const NOW: u64 = 1_800_000_000_000;
+        let saved = Some(update::counts_from(None, NOW));
+        assert!(!update::is_check_due(saved, NOW + 59 * 60_000));
+        assert!(update::is_check_due(saved, NOW + 60 * 60_000));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_version_that_ends_at_once_has_failed() {
+        let watch = |script: &str| {
+            let mut process = Command::new("sh").args(["-c", script]).spawn().unwrap();
+            let is_failed = ends_with_an_error(&mut process, Duration::from_millis(500));
+            let _ = process.kill();
+            process.wait().unwrap();
+            is_failed
+        };
+        assert!(watch("exit 1"));
+        assert!(!watch("exec sleep 5"), "it waits for the old one's lock");
+        assert!(!watch("exit 0"), "the user quit it");
+    }
+
+    #[test]
     fn a_process_the_user_started_fails_out_loud() {
         assert_eq!(failure_notice(CLAIMING, Some(0)), None);
         assert!(failure_notice(CLAIMING, Some(EXIT_BUSY)).unwrap().contains("already open"));
         assert!(failure_notice(CLAIMING, Some(1)).unwrap().contains("Last run"));
-        assert!(failure_notice(CLAIMING, None).unwrap().contains("unexpectedly"));
+        // 6: the run ended without a result.
+        for code in [None, Some(6)] {
+            let text = failure_notice(CLAIMING, code).unwrap();
+            assert!(text.contains("unexpectedly") && !text.contains("Last run"), "{text}");
+        }
         assert!(failure_notice(SIGN_IN, Some(1)).unwrap().contains("store window"));
     }
 }

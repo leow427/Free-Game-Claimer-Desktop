@@ -5,7 +5,7 @@ use tauri::Url;
 
 use crate::attempts;
 use crate::storage::Storage;
-use crate::upstream::epic_product_key;
+use crate::upstream::{UPSTREAM, epic_product_key};
 
 fn games(storage: &Storage) -> impl Iterator<Item = &Value> {
     ["local:epicGames", "local:steamGames", "local:gogGames", "local:indieGalaGames", "local:primeGamingGames"]
@@ -40,16 +40,19 @@ pub fn end_of(game: &Value) -> Option<u64> {
     game["endDate"].as_str().and_then(attempts::parse_utc).filter(|at| *at > 0)
 }
 
+/// Whether upstream has an Epic product on record as claimed or not available here.
+pub fn is_noted(storage: &Storage, product: &str) -> bool {
+    ["local:epicClaimed", "local:epicUnavailable"]
+        .iter()
+        .any(|noted| storage.get(noted).as_array().is_some_and(|products| products.iter().any(|noted| noted == product)))
+}
+
 /// How many listed games could still be claimed. As upstream's `useCurrentGames`, less those the window marks as claimed,
 /// not available here or not free yet.
 pub fn unclaimed(storage: &Storage, now: u64) -> usize {
     let is_noted = |game: &Value| {
         let key = game["link"].as_str().and_then(epic_product_key);
-        key.is_some_and(|key| {
-            ["local:epicClaimed", "local:epicUnavailable"]
-                .iter()
-                .any(|noted| storage.get(noted).as_array().is_some_and(|keys| keys.iter().any(|noted| *noted == key.as_str())))
-        })
+        key.is_some_and(|key| is_noted(storage, &key))
     };
     // GOG's list never says that the account has the game.
     let history = storage.get("local:claimHistory").as_array();
@@ -64,9 +67,17 @@ pub fn unclaimed(storage: &Storage, now: u64) -> usize {
 }
 
 /// Epic's link of a product in its list of free games.
-pub fn epic_link(storage: &Storage, product: &str) -> Option<String> {
+fn epic_link(storage: &Storage, product: &str) -> Option<String> {
     let mut links = storage.get("local:epicGames").as_array()?.iter().filter_map(|game| game["link"].as_str());
     links.find(|link| epic_product_key(link).as_deref() == Some(product)).map(String::from)
+}
+
+/// The same, or why upstream would not claim it.
+pub fn epic_link_to_claim(storage: &Storage, product: &str) -> Result<String, String> {
+    if !UPSTREAM.stores.iter().any(|store| store.platform == attempts::EPIC && store.is_switched_on(storage)) {
+        return Err(format!("{} is switched off in FGCD", attempts::EPIC));
+    }
+    epic_link(storage, product).ok_or_else(|| format!("{product} is not in Epic's list of free games"))
 }
 
 /// As upstream's `forgetEpicClaimAttempt`, which it uses itself for a game that was not really tried.
@@ -175,5 +186,27 @@ mod tests {
         storage.set("local:epicGames", json!([{ "title": "B", "link": other }, { "title": "A", "link": link }])).unwrap();
         assert_eq!(epic_link(&storage, "p/a").as_deref(), Some(link));
         assert_eq!(epic_link(&storage, "p/c"), None);
+    }
+
+    /// F1.4
+    #[test]
+    fn a_product_that_cannot_be_claimed_says_why() {
+        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-product-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        assert_eq!(epic_link_to_claim(&storage, "p/a"), Err("p/a is not in Epic's list of free games".into()));
+        let link = "https://store.epicgames.com/p/a";
+        storage.set("local:epicGames", json!([{ "title": "A", "link": link }])).unwrap();
+        assert_eq!(epic_link_to_claim(&storage, "p/a"), Ok(link.into()));
+        storage.set("local:epicCheck", json!(false)).unwrap();
+        assert_eq!(epic_link_to_claim(&storage, "p/a"), Err("Epic Games is switched off in FGCD".into()));
+    }
+
+    #[test]
+    fn upstream_is_done_with_a_game_it_claimed_or_cannot_get() {
+        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-noted-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        storage.set("local:epicClaimed", json!(["p/a"])).unwrap();
+        storage.set("local:epicUnavailable", json!(["p/b"])).unwrap();
+        assert!(is_noted(&storage, "p/a") && is_noted(&storage, "p/b") && !is_noted(&storage, "p/c"));
     }
 }

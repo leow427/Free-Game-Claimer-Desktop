@@ -1,6 +1,8 @@
 //! The attempt log: what FGCD, upstream's scripts in claim runs and the owner's own checkouts did, one JSON object per
 //! line. `tracker` follows a checkout by hand in the sign-in window, `summary` is what `fgcd log` prints.
 
+#[cfg(test)]
+mod acceptance;
 mod summary;
 mod tracker;
 
@@ -156,11 +158,21 @@ impl Log {
 
     /// One write per line: the tray app and a claim run it started append to the same file.
     fn append(&mut self, line: &str) -> std::io::Result<()> {
-        // Only against `trim`. A file system without locks still gets its lines.
+        // Against `trim`, and against a line of another process between the look at the end and the write. A file system
+        // without locks still gets its lines.
         let _ = self.file.lock();
-        let written = self.file.write_all(format!("{line}\n").as_bytes());
+        // A full disk or a power cut can tear a line, which would take this one with it.
+        let gap = if self.ends_torn() { "\n" } else { "" };
+        let written = self.file.write_all(format!("{gap}{line}\n").as_bytes());
         let _ = self.file.unlock();
         written
+    }
+
+    /// Moves only where the file is read: appending goes to its end all the same.
+    fn ends_torn(&mut self) -> bool {
+        let mut last = [0];
+        // Fails for an empty file, which has no line to tear.
+        self.file.seek(SeekFrom::End(-1)).and_then(|_| self.file.read_exact(&mut last)).is_ok() && last != *b"\n"
     }
 
     /// Drops the oldest lines of a log that has grown too large.
@@ -304,6 +316,21 @@ mod tests {
             assert_eq!(newest, lines[lines.len() - kept..].join("\n"));
         }
         assert!(newest_lines(&path, 200).unwrap().lines().count() > 5);
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_line_after_a_torn_one_starts_anew() {
+        let directory = std::env::temp_dir().join(format!("fgcd-append-test-{}", std::process::id()));
+        let path = directory.join("attempts.jsonl");
+        let mut log = Log::open(&path).unwrap();
+        log.append("1").unwrap();
+        log.append("2").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "1\n2\n", "an empty file and a whole line need nothing");
+        fs::write(&path, "1\n{\"torn\":\"\u{e9}").unwrap();
+        log.append("3").unwrap();
+        log.append("4").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "1\n{\"torn\":\"\u{e9}\n3\n4\n");
         fs::remove_dir_all(&directory).unwrap();
     }
 

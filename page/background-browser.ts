@@ -1,6 +1,7 @@
 // Stands in for `wxt/browser` in background.ts: the part of the extension API it uses, each call answered by Rust.
 import { call } from "./host";
 import { i18n } from "./i18n";
+import { keepGift } from "./kept-codes";
 
 function createEvent() {
     const listeners: ((...args: any[]) => unknown)[] = [];
@@ -65,7 +66,10 @@ export const browser = {
     },
     storage: { onChanged: createEvent() },
     tabs: {
-        create: ({ url }: { url: string }) => call("tabCreate", { url }),
+        create: async ({ url }: { url: string }) => {
+            await keepGift(url);
+            return call("tabCreate", { url });
+        },
         get: (tabId: number) => call("tabGet", { tabId }),
         query: (query: { url?: string; active?: boolean; windowId?: number }) => call("tabQuery", query),
         update: (tabId: number, { active }: { active?: boolean }) => call("tabUpdate", { tabId, active }),

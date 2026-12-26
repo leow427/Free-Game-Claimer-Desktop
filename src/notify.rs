@@ -56,7 +56,17 @@ pub fn show(title: &str, body: &str) {
     try_show(title, body);
 }
 
-/// The same; gives whether the system took it.
+/// For the answer to something the user did. If macOS has yet to ask them whether FGCD may show it, it asks now, and the
+/// answer comes once they said yes.
+pub fn show_answer(title: &str, body: &str) {
+    #[cfg(target_os = "macos")]
+    if macos::is_bundled() && macos::is_unasked() {
+        return macos::show_once_allowed(title, body);
+    }
+    show(title, body);
+}
+
+/// The same as `show`; gives whether the system took it.
 pub fn try_show(title: &str, body: &str) -> bool {
     let sent = send(title, body);
     if let Err(error) = &sent {
@@ -161,7 +171,7 @@ mod macos {
     use std::io::Write;
     use std::ptr::NonNull;
     use std::sync::mpsc::{self, Sender};
-    use std::sync::Once;
+    use std::sync::{Mutex, Once};
     use std::time::Duration;
 
     use block2::{DynBlock, RcBlock};
@@ -179,6 +189,29 @@ mod macos {
 
     /// It takes milliseconds.
     const ANSWER_LIMIT: Duration = Duration::from_secs(2);
+
+    /// Whether FGCD may show notifications, while macOS asks the user, and what waits for the answer.
+    #[derive(Default)]
+    pub struct Question {
+        is_open: bool,
+        /// Title and body. Only the newest.
+        pub waiting: Option<(String, String)>,
+    }
+
+    impl Question {
+        /// Gives whether macOS is to ask now: not twice at a time.
+        pub fn open(&mut self) -> bool {
+            !std::mem::replace(&mut self.is_open, true)
+        }
+
+        /// Gives what may be shown now.
+        pub fn answer(&mut self, is_yes: bool) -> Option<(String, String)> {
+            self.is_open = false;
+            self.waiting.take().filter(|_| is_yes)
+        }
+    }
+
+    static QUESTION: Mutex<Question> = Mutex::new(Question { is_open: false, waiting: None });
 
     /// Outside an app bundle `currentNotificationCenter` throws.
     pub fn is_bundled() -> bool {
@@ -226,8 +259,27 @@ mod macos {
         center
     }
 
+    pub fn is_unasked() -> bool {
+        status() == Ok(UNAuthorizationStatus::NotDetermined)
+    }
+
+    /// Waits for nothing, since the user may take a while.
+    pub fn show_once_allowed(title: &str, body: &str) {
+        if let Ok(mut question) = QUESTION.lock() {
+            question.waiting = Some((title.into(), body.into()));
+        }
+        ask_permission();
+    }
+
     pub fn ask_permission() {
+        if !QUESTION.lock().is_ok_and(|mut question| question.open()) {
+            return;
+        }
         let answered = RcBlock::new(|is_granted: Bool, error: *mut NSError| {
+            let waiting = QUESTION.lock().ok().and_then(|mut question| question.answer(is_granted.as_bool()));
+            if let Some((title, body)) = waiting {
+                hand_over(&title, &body, None);
+            }
             let problem = match result(error) {
                 Err(error) => error,
                 Ok(()) if !is_granted.as_bool() => "the user said no".into(),
@@ -259,23 +311,26 @@ mod macos {
 
     /// Returns once macOS has it, since the process may end right after.
     pub fn send(title: &str, body: &str) -> Result<(), String> {
-        let center = center();
         // Without permission macOS takes a notification, reports no error and shows nothing.
         if !is_authorized()? {
             return Err("FGCD has no permission; System Settings, Notifications".into());
         }
+        answer(|sender| {
+            let handed_over = RcBlock::new(move |error: *mut NSError| {
+                let _ = sender.send(result(error));
+            });
+            hand_over(title, body, Some(&handed_over));
+        })?
+    }
+
+    fn hand_over(title: &str, body: &str, handed_over: Option<&DynBlock<dyn Fn(*mut NSError)>>) {
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(title));
         content.setBody(&NSString::from_str(body));
         // A second one with the same name would replace the first.
         let name = NSString::from_str(&format!("{}-{}", std::process::id(), now_ms()));
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&name, &content, None);
-        answer(|sender| {
-            let handed_over = RcBlock::new(move |error: *mut NSError| {
-                let _ = sender.send(result(error));
-            });
-            center.addNotificationRequest_withCompletionHandler(&request, Some(&handed_over));
-        })?
+        center().addNotificationRequest_withCompletionHandler(&request, handed_over);
     }
 
     /// Waits for what macOS says, on a thread of its own, so this holds up nothing it needs.
@@ -325,7 +380,7 @@ pub fn is_user_present() -> bool {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
-    use super::macos::{is_app, is_bundled, is_no};
+    use super::macos::{Question, is_app, is_bundled, is_no};
     use objc2_user_notifications::UNAuthorizationStatus;
 
     #[test]
@@ -333,6 +388,21 @@ mod tests {
         assert!(!is_no(UNAuthorizationStatus::NotDetermined));
         assert!(!is_no(UNAuthorizationStatus::Authorized));
         assert!(is_no(UNAuthorizationStatus::Denied));
+    }
+
+    #[test]
+    fn how_the_first_run_ended_waits_for_the_users_yes() {
+        let ended = Some(("FGCD".to_string(), "Check finished: claimed: A.".to_string()));
+        let mut question = Question::default();
+        question.waiting = ended.clone();
+        assert!(question.open());
+        assert!(!question.open(), "macOS asks already");
+        assert_eq!(question.answer(true), ended);
+        assert_eq!(question.answer(true), None, "shown once");
+        question.waiting = ended;
+        assert!(question.open());
+        assert_eq!(question.answer(false), None);
+        assert_eq!(question.answer(true), None, "a later yes shows nothing old");
     }
 
     #[test]

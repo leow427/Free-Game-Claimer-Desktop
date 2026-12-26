@@ -7,10 +7,12 @@ and Linux are built by GitHub. Every release needs the owner's word (AGENTS.md).
 
 - The tray looks once a day, first soon after it starts, by running `fgcd update` as a process of its own. It does so only
   while no claim run and no window of FGCD's is open, and no claim run starts meanwhile. Without an answer or a whole
-  download, as right after waking, it tries again an hour later. After 25 minutes an update is given up in any case.
+  download, as right after waking, or when FGCD was quit meanwhile, it tries again an hour later. After 25 minutes an update is
+  given up in any case.
 - `fgcd update` reads `latest.json` from the newest release on GitHub. A higher version is downloaded, its signature checked,
-  and put in place. The tray then ends and starts the new version, without a window. If FGCD was quit and
-  opened again during the update, the old tray goes on until its next start, but its claim runs are the new version's.
+  and put in place. The tray then ends and starts the new version, without a window, and says so if that one ends at once. If FGCD
+  was quit and opened again during the update, the old tray does not hear that it is done. It names its own version with each look
+  (`fgcd update --from <version>`), so the next one tells it, and it makes way then.
 - How the new version takes its place is each system's own (`src/update/`):
   - **macOS:** the app is exchanged in one step.
   - **Windows:** the new installer runs unseen, into the folder FGCD is in. Since it would end a running FGCD to write over it, the

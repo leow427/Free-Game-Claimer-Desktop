@@ -93,6 +93,10 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Look at the macOS side of the audit's fixes:** notifications and the menu were not seen there.
 - [ ] **Sign in with Google, to the end** (**owner**, by hand), on macOS and Linux. Done for Epic on Windows on Dec 24 2026. Its page opens
   on all three systems. Once it is sure to work, the sign-in windows' titles can stop asking for email and password.
+- [ ] **Report upstream's findings to its developer** (**owner** decides): 42 places in the extension reach a state nobody meant, listed
+  in [state-machines.md](state-machines.md#upstreams-machines-as-they-run-in-fgcd). FGCD guards against 8 of them from outside.
+- [ ] **Look at three of the state machines' fixes by hand,** on macOS: Cmd+Q in a claim run's window, the first question for
+  notifications with a new user, and a sign-in window closed within a second of signing in.
 - [ ] Languages other than English.
 - [ ] The smaller limits marked `shortcut:` in the code.
 
@@ -167,12 +171,14 @@ Solved, but each cost time and could again.
 
 **Upstream**
 
-- It notes a try before it opens the page, then waits a day. FGCD takes that note back for a Steam or Epic game whose page
+- It notes a try before it opens the page, then waits a day. FGCD takes that note back for a game of any store whose page
   was not reached or crashed before the attempt began, for a Steam game that found the store signed out, and for an Epic game held for a later run. Upstream does
   so itself for an Epic game that found the store signed out. Match an Epic note by product: upstream opens the page with
   `?lang=en-US` added to the link it noted.
 - A run that ended "signed out" still counts as the last check. After signing in, the next one comes only after the interval;
   [claiming.md](claiming.md#making-a-check-due-now) says how to have it now.
+- Its listener for an install lists all games before it is done, which takes minutes. Whatever waits for that listener comes late.
+- One page's script may put another page's code on the list of codes: Microsoft's first saves an earlier code that nobody read.
 - "Captcha passed" only means that it is gone. "Claimed" for Steam only means that Steam answered OK.
 - `local:epicCheck: false` does not stop the request for Epic's list.
 - It lists games on Steam, never add-ons.
@@ -194,6 +200,7 @@ Solved, but each cost time and could again.
 - On GitHub's Windows everything has an administrator's rights, the desktop too, and its taskbar then takes no icon from a program
   without them. `fake-store/as-user.ps1` closes the desktop, and the test user stands in for the taskbar.
 - Windows has no command line yet for a process that just started, and soon gives an ended one's id to another.
+- To ask whether a lock is held is to take it for a moment, and a process that starts in that moment is refused.
 - What a script is told before its page has run any (`eval` right after a window is made) is lost without an error, on Linux most often.
 - A second start of an app on a Mac goes through macOS, which knows the app by its bundle. A copy of the bare program has none.
 - WebView2 now and then never says that a page has started (`ContentLoading`), only that it has loaded, so nothing may rest on the

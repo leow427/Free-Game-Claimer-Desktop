@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tauri::Url;
 
 use super::game::{Claim, NOT_REACHED, Next, Report};
-use super::link;
+use super::{codes, link};
 use super::options::Trigger;
 use super::renewal::{EPIC_LOGIN_KEY, reported_sign_in};
 use super::tabs::{EPIC_ATTEMPTS_KEY, LAST_EPIC_CHECKOUT_KEY, Reload};
@@ -63,12 +63,27 @@ impl Host {
             return;
         };
         match event {
-            PageEvent::Started(url) => tab.page.start(url),
+            PageEvent::Started(url) => {
+                // An order on its way (`reload`) goes to whichever page comes.
+                let is_order_lost = tab.reload.is_none() && tab.claim.as_ref().is_some_and(|claim| claim.is_order_lost(&url));
+                tab.page.start(url);
+                if is_order_lost {
+                    self.order_again(id);
+                }
+            }
             PageEvent::Loaded(url) => {
                 tab.page.finish(url);
                 // A request tab that landed on another site is of no use: the next request opens a fresh one.
                 if tab.is_elsewhere() {
                     self.close_tab(id);
+                }
+            }
+            PageEvent::Leaving(url) => {
+                if let Some(claim) = tab.claim.as_mut().filter(|claim| claim.is_offers_page(&tab.page.url))
+                    && let Some(code) = codes::handed_on(&url)
+                {
+                    claim.sent_code = code["code"].as_str().map(String::from);
+                    self.eval_in_background(&format!("__fgcd.codeHandedOn({code})"));
                 }
             }
             // Comes only from `exchange`, as `HostEvent::Exchanged`.
@@ -105,6 +120,9 @@ impl Host {
                 return;
             }
         };
+        for item in sent.iter().filter(|item| item["kind"] == "fetch") {
+            self.restart_call(item["n"].as_u64().unwrap_or(0));
+        }
         for item in sent.iter().filter(|item| item["kind"] == "message") {
             let n = item["n"].as_u64().unwrap_or(0);
             if reply.delivered.contains(&n) {
@@ -243,8 +261,14 @@ impl Host {
         let Some(claim) = claim else {
             return;
         };
+        let was_asked = claim.needs_user;
         match claim.follow(&report) {
-            Some(Next::StartAttempt) => self.start_attempt(id),
+            Some(Next::StartAttempt) => {
+                self.start_attempt(id);
+                if let Some(tab) = self.tabs.get(&id).filter(|tab| was_asked && tab.is_shown) {
+                    store_window::lower(&tab.window);
+                }
+            }
             Some(Next::Settle) => {
                 if let Some(key) = &claim.key {
                     self.pending.settle(key);
@@ -264,6 +288,9 @@ impl Host {
                     notify::show("FGCD needs you", &format!("{title}: the store shows {what}. Its window is in front."));
                 }
             }
+            // Upstream would wait for this tab for 15 minutes. A user who sees it may go on in it.
+            Some(Next::PageLeft) if self.trigger == Trigger::Scheduled => self.close_tab(id),
+            Some(Next::PageLeft) => {}
             None => {}
         }
     }
@@ -283,10 +310,10 @@ impl Host {
             (EPIC_ATTEMPTS_KEY, claim.epic_attempts_left(result, self.storage.get(EPIC_ATTEMPTS_KEY))),
             (link::ATTEMPTS_KEY, is_linked.then(|| link::attempts_once_linked(&self.storage)).flatten()),
         ];
-        for (key, attempts) in attempts_left {
-            if let Some(attempts) = attempts
-                && let Err(error) = self.store_for_page(key, attempts)
-            {
+        let others_left = claim.other_attempts_left(result, opened_url, &self.storage);
+        let attempts_left = attempts_left.into_iter().filter_map(|(key, attempts)| Some((key, attempts?)));
+        for (key, attempts) in attempts_left.chain(others_left) {
+            if let Err(error) = self.store_for_page(key, attempts) {
                 let _ = writeln!(std::io::stderr(), "fgcd: could not save {key}: {error}");
             }
         }
@@ -301,7 +328,7 @@ impl Host {
                 self.pending.settle(key);
             } else if claim.needs_user && !is_dry_run {
                 let is_quiet = self.trigger == Trigger::Scheduled;
-                self.pending.needs_user(key, &claim.title, claim.ends_at, is_quiet, now_ms());
+                self.pending.needs_user(key, &claim.title, claim.ends_at, is_quiet, claim.opened_at);
                 self.log.record(&Event::NeedsUser { product: key.clone(), quiet: is_quiet });
             }
             self.save_pending();

@@ -4,6 +4,7 @@ use tauri::AppHandle;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 
 use crate::claim::link;
+use crate::flow::Pending;
 use crate::schedule;
 use crate::storage::{BADGE_KEY, LAST_RUN_KEY, Storage};
 use crate::tray::{MOVED, is_claim_run};
@@ -44,7 +45,7 @@ pub struct View {
     pub waiting: Vec<(String, String)>,
     /// Prime Gaming's offers wait for the user to link the Epic account at Amazon.
     pub needs_link: bool,
-    /// Codes a run could not redeem by itself: title and page.
+    /// See `codes`.
     pub codes: Vec<(String, String)>,
     pub automatic: bool,
     pub start_at_login: bool,
@@ -60,6 +61,38 @@ pub fn unreadable_view(is_claiming: bool, is_damaged: bool) -> View {
 pub fn signed_out(storage: &Storage) -> Vec<&'static str> {
     let is_signed_out = |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == false && store.is_switched_on(storage);
     UPSTREAM.stores.iter().filter(is_signed_out).map(|store| store.platform.as_str()).collect()
+}
+
+/// The games that wait for the user, and the misses. None while Epic is switched off: no claim opens then.
+pub fn of_a_store_that_is_on(pending: Pending, storage: &Storage) -> Option<Pending> {
+    let is_on = UPSTREAM.stores.iter().any(|store| store.id == "epic" && store.is_switched_on(storage));
+    is_on.then_some(pending)
+}
+
+fn epic_page(key: &str) -> String {
+    format!("https://store.epicgames.com/en-US/{key}")
+}
+
+/// Whether a game on that page still waits for the user: the list may have changed since the menu with its item was drawn.
+pub fn is_waiting(pending: &Pending, page: &str) -> bool {
+    pending.games.keys().any(|key| epic_page(key) == page)
+}
+
+/// The same for a code to redeem there.
+pub fn has_code(storage: &Storage, page: &str) -> bool {
+    !page.is_empty() && codes(storage).iter().any(|(_, known)| known == page)
+}
+
+/// Codes a run could not redeem by itself: title and page, which is empty if it is not a store's.
+fn codes(storage: &Storage) -> Vec<(String, String)> {
+    let entries = storage.get("local:pendingRedemptions").as_array().into_iter().flatten();
+    entries
+        .filter_map(|entry| {
+            let code = entry["code"].as_str().filter(|code| !code.is_empty()).unwrap_or("open the page for the code");
+            let page = entry["redeemUrl"].as_str().filter(|page| store_host(page).is_some()).unwrap_or_default();
+            Some((shorten(&format!("{}: {code}", entry["title"].as_str()?)), page.to_string()))
+        })
+        .collect()
 }
 
 pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], own: &Own) -> View {
@@ -101,17 +134,7 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
     } else if has_problem && waiting.is_empty() {
         status.push("The last run met a problem with a store".into());
     }
-    let codes: Vec<(String, String)> = storage
-        .get("local:pendingRedemptions")
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let code = entry["code"].as_str().filter(|code| !code.is_empty()).unwrap_or("open the page for the code");
-            let page = entry["redeemUrl"].as_str().filter(|page| store_host(page).is_some()).unwrap_or_default();
-            Some((shorten(&format!("{}: {code}", entry["title"].as_str()?)), page.to_string()))
-        })
-        .collect();
+    let codes = codes(storage);
     if !codes.is_empty() {
         status.push("A code waits for you, see Codes to redeem yourself".into());
     }
@@ -124,10 +147,7 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         is_busy: running.is_some(),
         is_claiming: running.is_some_and(is_claim_run),
         signed_in,
-        waiting: waiting
-            .iter()
-            .map(|(key, title)| (shorten(title), format!("https://store.epicgames.com/en-US/{key}")))
-            .collect(),
+        waiting: waiting.iter().map(|(key, title)| (shorten(title), epic_page(key))).collect(),
         needs_link,
         codes,
         automatic: own.automatic,
@@ -194,8 +214,8 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
         .separator()
         .text("open", "Open FGCD")
         .item(&MenuItemBuilder::with_id("claim", "Claim now").enabled(!view.is_busy).build(app)?);
-    for (index, (title, _)) in view.waiting.iter().enumerate() {
-        let item = MenuItemBuilder::with_id(format!("claim-{index}"), format!("Claim {title}"));
+    for (title, page) in &view.waiting {
+        let item = MenuItemBuilder::with_id(format!("claim-{page}"), format!("Claim {title}"));
         menu = menu.item(&item.enabled(!view.is_busy).build(app)?);
     }
     if view.needs_link {
@@ -204,8 +224,8 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
     menu = menu.item(&sign_in.build()?).item(&visit.build()?);
     if !view.codes.is_empty() {
         let mut codes = SubmenuBuilder::new(app, "Codes to redeem yourself");
-        for (index, (title, page)) in view.codes.iter().enumerate() {
-            codes = codes.item(&MenuItemBuilder::with_id(format!("code-{index}"), title).enabled(!page.is_empty()).build(app)?);
+        for (title, page) in &view.codes {
+            codes = codes.item(&MenuItemBuilder::with_id(format!("code-{page}"), title).enabled(!page.is_empty()).build(app)?);
         }
         menu = menu.item(&codes.build()?);
     }
@@ -345,6 +365,42 @@ mod tests {
     }
 
     #[test]
+    fn an_older_menus_item_means_the_same_game() {
+        let mut pending = Pending::default();
+        for key in ["p/a", "p/b", "p/c"] {
+            pending.needs_user(key, "A game", None, true, NOW);
+        }
+        let page = "https://store.epicgames.com/en-US/p/b";
+        pending.settle("p/a");
+        assert!(is_waiting(&pending, page), "though it is another place in the list now");
+        pending.settle("p/b");
+        assert!(!is_waiting(&pending, page));
+        assert!(!is_waiting(&pending, "https://www.example.com/") && !is_waiting(&pending, ""));
+    }
+
+    #[test]
+    fn a_game_that_waits_is_left_out_while_epic_is_switched_off() {
+        let mut pending = Pending::default();
+        pending.needs_user("p/b", "B", None, true, NOW);
+        pending.missed.insert("p/a".into(), ("A".into(), NOW));
+        let left = |values: &[(&str, Value)]| {
+            let again = serde_json::from_value(json!(pending)).unwrap();
+            of_a_store_that_is_on(again, &storage(values))
+        };
+        assert_eq!(left(&[]).as_ref(), Some(&pending), "Epic is on by default");
+        assert_eq!(left(&[("local:epicCheck", json!(true))]).as_ref(), Some(&pending));
+        assert_eq!(left(&[("local:epicCheck", json!(false))]), None);
+    }
+
+    #[test]
+    fn the_menu_is_busy_with_what_an_earlier_fgcd_left_running() {
+        let view = view(&storage(&[("local:epicLoggedIn", json!(false))]), Some(crate::tray::ELSEWHERE), &[], &OWN);
+        assert_eq!(view.status, ["Still busy with something from before…"]);
+        assert!(view.is_busy && !view.needs_user, "it may be renewing the sign-in");
+        assert!(!view.is_claiming, "nobody knows whether it claims");
+    }
+
+    #[test]
     fn codes_open_only_a_stores_page() {
         let storage = storage(&[(
             "local:pendingRedemptions",
@@ -355,6 +411,10 @@ mod tests {
             ]),
         )]);
         assert_eq!(games_with_codes(&storage), ["A", "B"]);
+        assert!(has_code(&storage, "https://www.gog.com/redeem/X-1"));
+        for page in ["https://www.gog.com/redeem/X-2", "file:///etc/passwd", ""] {
+            assert!(!has_code(&storage, page), "{page}");
+        }
         let view = view(&storage, None, &[], &OWN);
         assert_eq!(view.status[2], "A code waits for you, see Codes to redeem yourself");
         assert!(view.needs_user, "it expires");

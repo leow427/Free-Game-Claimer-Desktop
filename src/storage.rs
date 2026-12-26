@@ -2,6 +2,9 @@
 //! app's data directory. The claim run, the sign-in window, the main window and the tray all write it, one key at a
 //! time: each write takes a lock and starts from what is in the file.
 
+#[cfg(test)]
+mod acceptance;
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -108,18 +111,31 @@ impl Storage {
         if *self.get(key) == value {
             return Ok(None);
         }
-        let old = if value.is_null() { self.values.remove(key) } else { self.values.insert(key.into(), value) };
-        self.save()?;
+        let mut values = self.values.clone();
+        let old = if value.is_null() { values.remove(key) } else { values.insert(key.into(), value) };
+        self.save(values)?;
         Ok(Some(old.unwrap_or(Value::Null)))
     }
 
-    fn save(&mut self) -> io::Result<()> {
+    /// The same for a value made from `old` outside the lock. False: something else is stored by now, and stays.
+    pub fn swap(&mut self, key: &str, old: &Value, new: Value) -> io::Result<bool> {
+        let mut is_current = false;
+        self.update(key, |storage| {
+            is_current = storage.get(key) == old;
+            if is_current { new } else { storage.get(key).clone() }
+        })?;
+        Ok(is_current)
+    }
+
+    /// They are the storage's own only once they are in the file.
+    fn save(&mut self, values: Map<String, Value>) -> io::Result<()> {
         if let Some(path) = &self.path {
-            let mut file = self.values.clone();
+            let mut file = values.clone();
             file.insert(FORMAT_KEY.into(), FORMAT.into());
             write_private(path, &serde_json::to_string_pretty(&file)?)?;
             self.modified = modified(path);
         }
+        self.values = values;
         Ok(())
     }
 }
@@ -279,6 +295,25 @@ mod tests {
         add(&mut window, "b").unwrap();
         add(&mut run, "c").unwrap();
         assert_eq!(run.get("fgcd:alarms"), &json!(["a", "b", "c"]));
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_value_made_from_an_outdated_one_is_not_stored() {
+        let path = scratch_path("swap");
+        let mut run = Storage::open(path.clone()).unwrap();
+        let mut window = Storage::open(path.clone()).unwrap();
+        const CODES: &str = "local:pendingRedemptions";
+        run.set(CODES, json!(["a"])).unwrap();
+        // The window takes "a" out of the list it has read, and the run adds "b" to it.
+        run.set(CODES, json!(["a", "b"])).unwrap();
+        assert!(!window.swap(CODES, &json!(["a"]), json!([])).unwrap());
+        assert_eq!(window.get(CODES), &json!(["a", "b"]), "to make the change from");
+        assert!(window.swap(CODES, &json!(["a", "b"]), json!(["b"])).unwrap());
+        run.refresh().unwrap();
+        assert_eq!(run.get(CODES), &json!(["b"]));
+        assert!(!run.swap("local:unset", &json!(1), json!(2)).unwrap());
+        assert!(run.swap("local:unset", &Value::Null, json!(2)).unwrap());
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

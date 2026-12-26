@@ -5,6 +5,7 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use tauri::{UriSchemeResponder, UserAttentionType};
 
+use super::codes::{self, CODES_KEY};
 use super::game::Claim;
 use super::options::Trigger;
 use super::tabs::tab_id;
@@ -13,8 +14,11 @@ use crate::attempts::now_ms;
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::notify;
 use crate::schedule::{self, ALARMS_KEY, Alarm};
-use crate::storage::{BADGE_KEY, INSTALLED_KEY};
+use crate::storage::{BADGE_KEY, INSTALLED_KEY, Storage};
 use crate::upstream::{UPSTREAM, store_host};
+
+/// Upstream's: the main window's welcome card is due, or was answered.
+const WELCOME_KEY: &str = "local:welcomePending";
 
 /// A call of the background's that a page has yet to answer.
 pub struct OpenCall {
@@ -27,6 +31,7 @@ pub struct OpenCall {
 
 impl Host {
     pub fn handle_call(&mut self, call: &Value, responder: UriSchemeResponder) {
+        self.background_state.hear();
         match call["op"].as_str() {
             Some("fetch") => self.start_fetch(call, responder),
             Some("execute") => self.start_execute(call, responder),
@@ -42,6 +47,11 @@ impl Host {
         let text = |name: &str| call[name].as_str().ok_or(format!("no {name}"));
         match text("op")? {
             "start" => Ok(self.start()),
+            "alive" => Ok(Value::Null),
+            "installed" => {
+                self.note_version();
+                Ok(Value::Null)
+            }
             "idle" => {
                 self.background_state.note_idle(call["received"].as_u64());
                 Ok(Value::Null)
@@ -56,17 +66,32 @@ impl Host {
             }
             // `fgcd claim <address>`: the run before it only lists.
             "storageGet" if call["key"] == "local:listOnly" && self.product.is_some() => Ok(json!(true)),
-            "storageGet" => Ok(self.storage.get(extension_key(text("key")?)?).clone()),
+            "storageGet" => {
+                let key = extension_key(text("key")?)?;
+                let value = self.storage.get(key).clone();
+                if key == CODES_KEY {
+                    self.codes_read = value.clone();
+                }
+                Ok(value)
+            }
+            "storageSet" if is_answered_welcome(&self.storage, text("key")?, &call["value"]) => Ok(Value::Null),
+            "storageSet" if call["key"] == CODES_KEY => {
+                let read = std::mem::take(&mut self.codes_read);
+                self.update_for_page(CODES_KEY, |storage| codes::merged(&read, &call["value"], storage.get(CODES_KEY)))
+            }
             "storageSet" => self.store_for_page(extension_key(text("key")?)?, call["value"].clone()),
             "badge" => {
                 self.store(BADGE_KEY, json!(text("text")?));
                 Ok(Value::Null)
             }
+            // Its games are not kept as told either, so the next run finds them new again.
+            "notify" if self.trigger == Trigger::DryRun => Ok(Value::Null),
             "notify" => {
-                notify::show(text("title")?, text("message")?);
-                Ok(Value::Null)
+                // Refused, upstream tries again at its next check.
+                let is_shown = notify::try_show(text("title")?, text("message")?);
+                is_shown.then_some(Value::Null).ok_or("the system did not take the notification".into())
             }
-            "hasPermission" => Ok(json!(is_permitted(call, uses_indiegala(&self.storage)))),
+            "hasPermission" => Ok(json!(is_permitted(call, uses_indiegala(&self.storage), || !notify::is_denied()))),
             "alarmCreate" => {
                 let alarm: Alarm = serde_json::from_value(call["alarm"].clone()).map_err(|error| error.to_string())?;
                 self.update_alarms(|storage| schedule::with_alarm(storage, alarm));
@@ -128,13 +153,8 @@ impl Host {
         self.background_state.is_started = true;
         // Upstream's default is once a day, on a new date. Its own rule that a game is tried again only a day later
         // (three hours when it ends soon) then often skips the next day's run, so FGCD looks more often.
-        if self.storage.get("local:claimFrequency").is_null() {
-            self.store("local:claimFrequency", json!(UPSTREAM.claim_frequency));
-        }
+        self.store_if_unset("local:claimFrequency", json!(UPSTREAM.claim_frequency));
         let installed = installed_event(self.storage.get(INSTALLED_KEY).as_str(), &UPSTREAM.version);
-        for (key, value) in version_values(installed.as_ref(), &UPSTREAM.version) {
-            self.store(key, value);
-        }
 
         let is_scheduled = self.trigger == Trigger::Scheduled;
         if is_scheduled {
@@ -143,6 +163,23 @@ impl Host {
         }
         let message = self.message.take().or(self.trigger.first_message(self.product.is_some()));
         json!({ "installed": installed, "message": message, "alarms": self.fired, "startup": is_scheduled })
+    }
+
+    /// Upstream has done what it does after an install or an update. A run that is cut off before that leaves it to the next.
+    fn note_version(&mut self) {
+        let installed = installed_event(self.storage.get(INSTALLED_KEY).as_str(), &UPSTREAM.version);
+        for (key, value) in version_values(installed.as_ref(), &UPSTREAM.version) {
+            if key == WELCOME_KEY {
+                self.store_if_unset(key, value);
+            } else {
+                self.store(key, value);
+            }
+        }
+    }
+
+    /// Not over what the user picked in the main window a moment ago.
+    fn store_if_unset(&mut self, key: &str, value: Value) {
+        self.update(key, |storage| Some(storage.get(key).clone()).filter(|stored| !stored.is_null()).unwrap_or(value));
     }
 
     /// The background's `fetch`: a hidden page of that very host makes the request, so it carries the store's
@@ -230,6 +267,13 @@ impl Host {
         n
     }
 
+    /// A page has taken the request, and gives it its own time from now on.
+    pub fn restart_call(&mut self, n: u64) {
+        if let Some(call) = self.open_calls.get_mut(&n) {
+            call.deadline = Instant::now() + CALL_TIMEOUT;
+        }
+    }
+
     pub fn settle_call(&mut self, n: u64, result: Result<Value, String>) {
         if let Some(call) = self.open_calls.remove(&n) {
             if let Some(host) = call.host.filter(|_| result.is_ok()) {
@@ -269,18 +313,22 @@ fn installed_event(stored: Option<&str>, version: &str) -> Option<Value> {
     }
 }
 
+/// Whether the background says that the welcome is due after the user, in a window opened during the first run, answered it.
+fn is_answered_welcome(storage: &Storage, key: &str, value: &Value) -> bool {
+    key == WELCOME_KEY && *value == true && *storage.get(key) == false
+}
+
 /// Stored in this order. Until there is a version, the main window shows the welcome card by itself (`page_values` in
-/// src/window.rs); upstream stores that it is due only a little later, and a window opened in between would not show it.
+/// src/window.rs), so one opened in between shows it as well.
 fn version_values(installed: Option<&Value>, version: &str) -> Vec<(&'static str, Value)> {
     let is_new = installed.is_some_and(|event| event["reason"] == "install");
-    let welcome = is_new.then_some(("local:welcomePending", json!(true)));
+    let welcome = is_new.then_some((WELCOME_KEY, json!(true)));
     welcome.into_iter().chain([(INSTALLED_KEY, json!(version))]).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::Storage;
 
     #[test]
     fn a_window_opened_at_any_moment_of_the_first_start_shows_the_welcome() {
@@ -295,6 +343,19 @@ mod tests {
             let values = version_values(installed_event(Some(stored), "2.0").as_ref(), "2.0");
             assert_eq!(values, [(INSTALLED_KEY, json!("2.0"))], "nobody new, so no welcome");
         }
+    }
+
+    /// U33.2
+    #[test]
+    fn a_welcome_the_user_answered_does_not_come_back() {
+        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-welcome-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        assert!(!is_answered_welcome(&storage, WELCOME_KEY, &json!(true)));
+        storage.set(WELCOME_KEY, json!(false)).unwrap();
+        assert!(is_answered_welcome(&storage, WELCOME_KEY, &json!(true)));
+        assert!(!is_answered_welcome(&storage, "local:active", &json!(true)));
+        let welcome = include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/welcome.ts");
+        assert!(welcome.contains(&format!("\"{}\"", WELCOME_KEY.strip_prefix("local:").unwrap())));
     }
 
     #[test]
