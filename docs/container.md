@@ -100,7 +100,8 @@ the handling of file permissions. It exists for Intel/AMD and ARM and has the MI
 
 **The price:** we depend on somebody else's project. If it ends, we build those parts ourselves.
 
-**Not known:** whether the gift box and its menu show up on that desktop. If not, a small panel has to be added.
+**Added to it:** a bar at the bottom (tint2), where the gift box and its menu show as on any Linux desktop, and two rules for its window
+manager. FGCD's window stands at the right, so a sign-in or a captcha opens beside it. Without them the sign-in window came up behind it.
 
 ### 4. A login that cannot be left out
 
@@ -155,7 +156,8 @@ waits for a service's own `kill` program before (`services.d/app/kill`), so the 
 
 FGCD has never claimed on Epic on Linux, in a container or not. Its real claim on Linux was a free add-on on Steam.
 
-- Epic's sign-in page asked "Verify you are human" once of two times on Ubuntu. Nobody tried to pass it.
+- Epic's sign-in page asked "Verify you are human" once of two times on Ubuntu, and the one time it was opened in the container
+  (Dec 26 2026, from a home connection). Nobody tried to pass it.
 - [free-games-claimer](https://github.com/vogler/free-games-claimer), a similar project, advises against its own Docker image for Epic because
   of captchas. It uses another browser engine, so this says little about FGCD.
 - [One report](https://www.gigazine.net/gsc_news/en/20260601-cloudflare-turnstile) says that Cloudflare's check goes round in circles in browsers

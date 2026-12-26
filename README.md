@@ -38,13 +38,13 @@ AppIndicator for it. Without the gift box, start FGCD again to get its window ba
 
 ### On a server at home, with Docker
 
-FGCD also runs in a container on a home server or NAS, with an Intel, AMD or 64-bit ARM processor. You use it through a page in your
-browser.
+FGCD also runs in a container on a home server or NAS, with an Intel, AMD or 64-bit ARM processor and about 1 GB of free memory. You use
+it through a page in your browser. **This is new:** no real game has been claimed with it yet, and Epic may not let you sign in there.
 
 1. Save [compose.yaml](container/compose.yaml) in an empty folder on the server. Open it and set a password and your time zone.
 2. Run `docker compose up -d` in that folder. The first time it builds FGCD, which takes a while.
 3. Open `https://<your server's address>:5800`. Your browser warns you, because the certificate is the container's own. Go on, and
-   sign in with the name `fgcd` and your password.
+   sign in with the name `fgcd` and your password. If there is no page, `docker compose logs` says why.
 4. Sign in to your stores in FGCD's window, as described [below](#use). Then you can close the page.
 
 A server's screen is never looked at, so let FGCD write to you: `FGCD_NOTIFY_URLS` in `compose.yaml` takes addresses for ntfy, Discord,
