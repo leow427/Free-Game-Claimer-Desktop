@@ -24,10 +24,11 @@ it only when a captcha or a store needs them; and when updates reach them. What 
 
 - [ ] **Sign-ins that last.** In the installed app the owner signed in to Epic at 22:06 and to Steam at 22:36 on Dec 23 2026.
   Check both daily for a week and after a restart of the Mac. For Steam a fix is described in plan.md, in case it has forgotten
-  the user. Epic's still held on Dec 25 at 19:21. IndieGala's, from Dec 23, was gone on Dec 25 at 01:19; why is not known.
-- [ ] **Sign in to IndieGala again** (**owner**). Since Dec 26 2026 it refuses the owner's account in Safari and Chrome as well, so this is
-  for IndieGala's support, not for FGCD ([plan.md](plan.md#indiegala-refuses-the-sign-in-dec-26-2026)). Once a private window of an
-  ordinary browser lets the owner in, sign in in FGCD.
+  the user. Epic's still held on Dec 25 at 19:21. IndieGala's, from Dec 23, was gone on Dec 25 at 01:19, most likely
+  through its IP check ([plan.md](plan.md#indiegala-refuses-the-sign-in-dec-26-2026)).
+- [ ] **Sign in to IndieGala again** (**owner**). Since Dec 26 2026 it refuses the owner's account in Safari and Chrome as well, and the
+  codes it emails do not help. Its support was asked the same day ([plan.md](plan.md#indiegala-refuses-the-sign-in-dec-26-2026)). Once a
+  private window of an ordinary browser lets the owner in, sign in in FGCD, on the connection its runs use.
 - [ ] **See Epic's sign-in renewed without the user.** The first real try, on Dec 23 2026 at 19:13, failed after its 60 s
   ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
@@ -160,6 +161,8 @@ Solved, but each cost time and could again.
   name. `fgcd claim` or `fgcd signin` run by hand from another build can still leave a wrong one: give it an `FGCD_DATA_DIR`.
 - A store that refuses a sign-in in FGCD may refuse it everywhere. Try it first in a new private window of an ordinary browser, with
   the same details pasted: a browser that is still signed in proves nothing about a new sign-in.
+- IndieGala can hold back a sign-in when the internet address changes, as when a VPN goes on or off, and emails a code. An email
+  "Someone is trying to access your Indiegala Profile" can come from FGCD's own run: compare its time with `attempts.jsonl`.
 - A cookie without an expiry date is gone when FGCD's process ends. That is what "Remember me" changes.
 - WebKit writes a new cookie 1 to 5 s late. Give a sign-in a few seconds before closing its window.
 
