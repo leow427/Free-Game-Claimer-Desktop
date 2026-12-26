@@ -16,14 +16,21 @@ export class Visitor {
         const proxy = { server: `http://127.0.0.1:${app.server.port}`, bypass: "127.0.0.1" };
         // Its own sandbox needs rights a container does not have.
         visitor.browser = await chromium.launch({ chromiumSandbox: false, proxy });
-        const context = await visitor.browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, ...kind });
-        context.setDefaultTimeout(20_000);
-        visitor.page = await context.newPage();
+        visitor.context = await visitor.browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, ...kind });
+        visitor.context.setDefaultTimeout(20_000);
         visitor.complaints = [];
-        visitor.page.on("pageerror", ({ message }) => visitor.complaints.push(message));
-        await visitor.page.goto(ADDRESS);
+        await visitor.comeBack();
         return visitor;
     }
+
+    /** After `goAway` the login still counts. */
+    async comeBack() {
+        this.page = await this.context.newPage();
+        this.page.on("pageerror", ({ message }) => this.complaints.push(message));
+        await this.page.goto(ADDRESS);
+    }
+
+    goAway = () => this.page.close();
 
     async signIn(password = process.env.WEB_AUTHENTICATION_PASSWORD) {
         await this.page.getByLabel("Password").fill(password);

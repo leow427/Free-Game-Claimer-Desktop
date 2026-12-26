@@ -766,6 +766,8 @@ impl Tray {
                 // It has yet to hear what the menu shows.
                 self.shown = None;
             }
+            // The next tick tries again: nobody clicked.
+            Err(error) if container::is_inside() => eprintln!("fgcd: the page did not start: {error}"),
             Err(_) if self.is_moved => self.tell_moved(true),
             Err(error) => notify::show(TITLE, &format!("The window did not open: {error}.")),
         }

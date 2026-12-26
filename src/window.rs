@@ -5,7 +5,7 @@
 //! standard input is a `Word`, and the end of standard input closes the window. In the container it has no window: the page is then
 //! in the user's browsers (src/web.rs), as often as they open it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -84,14 +84,17 @@ type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
 
 pub enum WindowEvent {
     Call(Value, Reply),
-    /// A page wants the script with what it starts with.
+    /// A page in a browser wants the script with what it starts with.
+    #[cfg(unix)]
     Start(Sender<String>),
     Loaded(Page),
     Tray(State),
+    #[cfg(unix)]
     Menu(View),
     Say(String),
     Report,
     /// See `Word::Finished`.
+    #[cfg(unix)]
     Finished,
 }
 
@@ -99,8 +102,6 @@ pub enum WindowEvent {
 pub struct Page {
     /// Comes with its writes too (page/window-storage.ts). Empty in FGCD's window, the only page there.
     id: String,
-    /// Its number for its last write that is done.
-    last_write: u64,
     tell: Tell,
 }
 
@@ -108,7 +109,7 @@ type Tell = Box<dyn Fn(&str, &[Value]) -> bool + Send>;
 
 impl Page {
     pub fn new(id: String, tell: impl Fn(&str, &[Value]) -> bool + Send + 'static) -> Page {
-        Page { id, last_write: 0, tell: Box::new(tell) }
+        Page { id, tell: Box::new(tell) }
     }
 
     /// Calls that function of `__fgcd` in the page. False: the page is gone.
@@ -204,10 +205,9 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
     std::process::exit(code)
 }
 
-/// In the container: the page for the user's browsers, on a socket for the container's web server. `storage`: None while its file
-/// cannot be read, which only the page can then tell the user.
+/// In the container: the page for the user's browsers, on a socket for the container's web server.
 #[cfg(unix)]
-pub fn serve(storage: Option<Storage>, log_path: PathBuf) -> ! {
+pub fn serve(storage: Storage, log_path: PathBuf) -> ! {
     let socket = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("the container has a folder for it")).join("fgcd.sock");
     // Of the process before this one.
     let _ = std::fs::remove_file(&socket);
@@ -228,10 +228,7 @@ pub fn serve(storage: Option<Storage>, log_path: PathBuf) -> ! {
         std::process::exit(0);
     });
     std::thread::spawn(move || crate::web::serve(&listener, &events));
-    let is_blind = storage.is_none();
-    let mut main = MainWindow::new(None, storage.unwrap_or_else(Storage::none), log_path, State::default());
-    main.is_blind = is_blind;
-    main.run(&received);
+    MainWindow::new(None, storage, log_path, State::default()).run(&received);
     std::process::exit(1)
 }
 
@@ -355,10 +352,9 @@ struct MainWindow {
     unsaid: Option<String>,
     /// The form was asked for before the page could show it.
     is_report_asked: bool,
-    /// Clicks on a card's Claim, answered when no claim run is going (any more).
-    claims: Vec<Reply>,
-    /// The container's page only, as all below: storage.json could not be read.
-    is_blind: bool,
+    /// By a page's id: its number for its last write that is done, also one from before it could be told anything.
+    last_writes: HashMap<String, u64>,
+    /// The container's page only, as all below.
     menu: View,
     desktop: Vec<container::StoreWindow>,
     looked_at_desktop: Option<Instant>,
@@ -378,8 +374,7 @@ impl MainWindow {
             next_check: String::new(),
             unsaid: None,
             is_report_asked: false,
-            claims: Vec::new(),
-            is_blind: false,
+            last_writes: HashMap::new(),
             menu: View::default(),
             desktop: Vec::new(),
             looked_at_desktop: None,
@@ -411,14 +406,12 @@ impl MainWindow {
             match received.recv_timeout(if is_watched { REFRESH_INTERVAL } else { UNWATCHED_INTERVAL }) {
                 Ok(WindowEvent::Call(call, reply)) => {
                     let result = self.answer(&call);
-                    if call["op"] == "claimListedGame" && result.is_ok() {
-                        self.claims.push(reply);
-                    } else {
-                        reply(result);
-                    }
+                    reply(result);
                 }
+                #[cfg(unix)]
                 Ok(WindowEvent::Start(reply)) => {
-                    let _ = self.storage.refresh();
+                    // The other pages would never hear of what this page starts with.
+                    self.show_changes();
                     let _ = reply.send(self.start_script(&store_window::random_hex()));
                 }
                 Ok(WindowEvent::Loaded(page)) => {
@@ -439,22 +432,19 @@ impl MainWindow {
                 Ok(WindowEvent::Tray(state)) => {
                     self.state = state;
                     self.show_state();
-                    if !self.state.is_claiming {
-                        // Upstream's card then frees its button; one that was claimed has none any more.
-                        self.claims.drain(..).for_each(|reply| reply(Err("the run is over".into())));
-                    }
                 }
-                Ok(WindowEvent::Menu(menu)) => {
-                    // The tray starts this process anew, which then reads the file.
-                    if self.is_blind && !menu.is_unreadable {
-                        return;
-                    }
-                    self.menu = menu;
-                }
+                #[cfg(unix)]
+                Ok(WindowEvent::Menu(menu)) => self.menu = menu,
+                #[cfg(unix)]
                 Ok(WindowEvent::Finished) => {
                     if self.pages.is_empty() {
                         let _ = tell_tray("unseen");
                     }
+                }
+                // The user has left the container's page since their click.
+                Ok(WindowEvent::Say(text)) if self.app.is_none() && self.pages.is_empty() => {
+                    notify::show_answer(TITLE, &text);
+                    self.unsaid = Some(text);
                 }
                 Ok(WindowEvent::Say(text)) => self.say(&text),
                 Ok(WindowEvent::Report) => self.open_report(),
@@ -476,7 +466,8 @@ impl MainWindow {
 
     fn tell_page(&mut self, changes: &Map<String, Value>) {
         if !changes.is_empty() {
-            self.pages.retain(|page| page.tell("storageChanged", &[json!(changes), json!(page.last_write)]));
+            let last_writes = &self.last_writes;
+            self.pages.retain(|page| page.tell("storageChanged", &[json!(changes), json!(last_writes.get(&page.id).unwrap_or(&0))]));
         }
     }
 
@@ -509,6 +500,9 @@ impl MainWindow {
             let logins = login_values(&self.storage, self.state.signing_in.as_deref());
             let values = logins.chain([is_claiming, starts_at_login]).collect();
             self.tell_page(&values);
+            if !self.state.is_claiming {
+                self.tell("runEnded", &[]);
+            }
         }
     }
 
@@ -577,8 +571,8 @@ impl MainWindow {
 
     /// Ends a write of the page's. The page has shown its value already, so it hears what is stored: the write may have failed.
     fn end_write<T>(&mut self, call: &Value, key: &str, result: std::io::Result<T>) -> Result<T, String> {
-        if let (Some(page), Some(n)) = (self.pages.iter_mut().find(|page| page.id == call["page"]), call["n"].as_u64()) {
-            page.last_write = n;
+        if let (Some(page), Some(n)) = (call["page"].as_str(), call["n"].as_u64()) {
+            self.last_writes.insert(page.into(), n);
         }
         self.known_keys.insert(key.into());
         let stored = page_values(&self.storage).remove(key).unwrap_or_default();
@@ -943,6 +937,98 @@ mod tests {
         run.set("local:counter", json!(1)).unwrap();
         assert_eq!(finished_run(&window.refresh().unwrap()).unwrap(), "Check finished: claimed Some Game.");
         assert_eq!(finished_run(&window.refresh().unwrap()), None, "once");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// The container's page as its own process has it: where what happens goes.
+    fn served(storage: Storage) -> Sender<WindowEvent> {
+        let (events, received) = mpsc::channel();
+        let main = MainWindow::new(None, storage, PathBuf::new(), State::default());
+        std::thread::spawn(move || main.run(&received));
+        events
+    }
+
+    /// The page in one more browser: what it hears.
+    fn visited(events: &Sender<WindowEvent>, id: &str) -> Receiver<(String, Value)> {
+        let (heard, hears) = mpsc::channel();
+        let page = Page::new(id.into(), move |name, args| heard.send((name.into(), json!(args))).is_ok());
+        events.send(WindowEvent::Loaded(page)).unwrap();
+        hears
+    }
+
+    fn asked(events: &Sender<WindowEvent>, call: Value) -> Result<Value, String> {
+        let (reply, replied) = mpsc::channel();
+        events.send(WindowEvent::Call(call, Box::new(move |result| drop(reply.send(result))))).unwrap();
+        replied.recv_timeout(Duration::from_secs(5)).expect("an answer at once")
+    }
+
+    /// What the page has heard by now of `name`.
+    fn heard(events: &Sender<WindowEvent>, hears: &Receiver<(String, Value)>, name: &str) -> Vec<Value> {
+        // Answered after all that came before it.
+        asked(events, json!({ "op": "mayNotify" })).unwrap();
+        hears.try_iter().filter(|(told, _)| told == name).map(|(_, args)| args).collect()
+    }
+
+    #[test]
+    fn a_click_on_a_cards_claim_is_answered_at_once_and_its_end_is_told() {
+        let events = served(storage());
+        let hears = visited(&events, "a");
+        heard(&events, &hears, "runEnded");
+        let store = &UPSTREAM.stores[0].platform;
+        let claim = json!({ "op": "claimListedGame", "platform": store, "link": "https://store.epicgames.com/en-US/p/a" });
+        // The web server in between waits a minute, and a claim may take longer.
+        assert_eq!(asked(&events, claim), Ok(Value::Null));
+        events.send(WindowEvent::Tray(State { is_busy: true, is_claiming: true, ..State::default() })).unwrap();
+        assert!(heard(&events, &hears, "runEnded").is_empty(), "it is going");
+        events.send(WindowEvent::Tray(State::default())).unwrap();
+        assert_eq!(heard(&events, &hears, "runEnded").len(), 1);
+        // It may have ended while the page was away.
+        assert_eq!(heard(&events, &visited(&events, "a"), "runEnded").len(), 1);
+    }
+
+    #[test]
+    fn a_write_from_before_the_page_has_loaded_is_counted_too() {
+        let events = served(storage());
+        asked(&events, json!({ "op": "storageSet", "key": "local:active", "value": false, "page": "a", "n": 3 })).unwrap();
+        let hears = visited(&events, "a");
+        let told = heard(&events, &hears, "storageChanged");
+        assert!(!told.is_empty() && told.iter().all(|args| args[1] == 3), "{told:?}");
+        assert!(heard(&events, &visited(&events, "b"), "storageChanged").iter().all(|args| args[1] == 0), "another page counts its own");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_page_that_starts_takes_no_news_from_another() {
+        let (directory, window, mut run) = window_and_run("start");
+        let events = served(window);
+        let hears = visited(&events, "a");
+        heard(&events, &hears, "notice");
+        run.set(LAST_RUN_KEY, json!({ "at": 1, "summary": "claimed Some Game" })).unwrap();
+        let (reply, script) = mpsc::channel();
+        events.send(WindowEvent::Start(reply)).unwrap();
+        script.recv().unwrap();
+        assert_eq!(heard(&events, &hears, "notice"), [json!(["Check finished: claimed Some Game."])]);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_change_is_not_called_saved_while_the_file_cannot_be_read() {
+        let (directory, ..) = window_and_run("unread");
+        let path = directory.join("storage.json");
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(&path, "{ damaged").unwrap();
+        let events = served(Storage::open_or_wait(path.clone()));
+        let hears = visited(&events, "a");
+        let write = json!({ "op": "storageSet", "key": "local:active", "value": false, "page": "a", "n": 1 });
+        assert!(asked(&events, write.clone()).is_err());
+        assert!(heard(&events, &hears, "notice")[0][0].as_str().unwrap().starts_with("Your change was not saved: "));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ damaged");
+        // Once it can be read, all is well again.
+        std::fs::write(&path, r#"{ "local:counter": 7 }"#).unwrap();
+        assert!(asked(&events, write).is_ok());
+        let told = heard(&events, &hears, "storageChanged");
+        assert!(told.iter().any(|args| args[0]["local:counter"] == 7), "{told:?}");
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

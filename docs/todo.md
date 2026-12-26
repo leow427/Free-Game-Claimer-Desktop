@@ -225,5 +225,7 @@ Solved, but each cost time and could again.
 - Tests that search source text must not count on `\n`: Windows checks files out with `\r\n`.
 - On a Linux test machine, start FGCD as the desktop does (`systemd-run --user --scope`), not as a systemd service. When FGCD restarts
   itself after an update, systemd ends the new one together with the service of the old one.
+- Chrome sends no `Sec-Fetch-Site` when a page opens a web socket, only `Origin`. Cookies do not tell ports apart, so without a look at that one
+  every page on the same server could have opened the container's desktop.
 - An nginx `location` with an `error_page` of its own takes over none of the server's. The container's page answered 401 in place of leading to
   the login, because it had one for "FGCD is starting".

@@ -105,7 +105,7 @@ fn main() {
         },
         // The tray's, which it talks to over its standard input and output.
         #[cfg(unix)]
-        Some("window") if args.len() == 1 && container::is_inside() => window::serve(Storage::open(data_dir.join("storage.json")).ok(), log_path),
+        Some("window") if args.len() == 1 && container::is_inside() => window::serve(Storage::open_or_wait(data_dir.join("storage.json")), log_path),
         Some("window") if args.len() == 1 => window::run(context, open_storage(), log_path),
         // Any other build has nothing to replace, and would take the installed one's place.
         Some("update") if (args.len() == 1 || is_from(&args[1..])) && update::is_installed() => {

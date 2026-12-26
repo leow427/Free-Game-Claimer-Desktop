@@ -32,6 +32,12 @@ async function request(permissions: Permissions): Promise<boolean> {
     throw new Error("the user turned notifications off in the system's settings");
 }
 
+// Clicks on a card's Claim. Upstream's background never answers one that worked, and a message that failed frees the card's button.
+// So the button stays as clicked until no run is going any more; a card that was claimed has none by then.
+const claims: (() => void)[] = [];
+// Called by Rust.
+export const runEnded = (): void => claims.splice(0).forEach((free) => free());
+
 // The messages the popup sends its background. None runs in this window: Rust has the tray start a claim run where upstream
 // would start one. A claim run that is going on has a background of its own, which hears none of them.
 async function sendMessage({ action, data }: Message): Promise<unknown> {
@@ -40,7 +46,10 @@ async function sendMessage({ action, data }: Message): Promise<unknown> {
         case "retryEpicClaim":
             return call(action);
         case "claimListedGame":
-            return call(action, { platform: data.platform, link: data.link });
+            return Promise.all([
+                call(action, { platform: data.platform, link: data.link }),
+                new Promise((_, free) => claims.push(() => free(new Error("the run is over")))),
+            ]);
         case "updateFrequency":
         case "updateActive": {
             // Upstream's own alarm rules, loaded only here: they come with all of background.ts.

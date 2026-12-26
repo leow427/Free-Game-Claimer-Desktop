@@ -83,6 +83,13 @@ page_and_window() {
     for path in /call /events?test /websockify /index.html; do
         is "$path is closed to another website" "$(visit -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: same-site' -H 'Sec-Fetch-Dest: empty' "$page$path")" 403
     done
+    local socket=(--http1.1 -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13'
+        -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Protocol: binary')
+    # As Chrome asks for one.
+    is "the page has its web socket" "$(visit "${socket[@]}" -m 2 -H "Origin: $page" "$page/websockify")" 101
+    is "also behind a proxy without HTTPS" "$(visit "${socket[@]}" -m 2 -H "Origin: http://$at:5800" "$page/websockify")" 101
+    is "a page at another port has none" "$(visit "${socket[@]}" -m 2 -H "Origin: https://$at:8080" "$page/websockify")" 403
+    is "nor one without an address" "$(visit "${socket[@]}" -m 2 -H 'Origin: null' "$page/websockify")" 403
     is "another website cannot frame the page" "$(visit -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: cross-site' -H 'Sec-Fetch-Dest: iframe' "$page/index.html")" 403
     is "a link to the page works" "$(visit -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: cross-site' -H 'Sec-Fetch-Dest: document' "$page/")" 200
     is "no window is open for nothing" "$(windows a)" 0

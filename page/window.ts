@@ -1,5 +1,6 @@
 // The main window: upstream's popup, unchanged, with what a browser gives a popup supplied by FGCD.
 import { call } from "./host";
+import { runEnded } from "./window-browser";
 import { isWebPage, openLink } from "./window-links";
 import { notice } from "./window-notice";
 import { openProblemReport } from "./window-report";
@@ -15,7 +16,7 @@ import "./window.css";
 const nextCheck = (text: string) => document.documentElement.style.setProperty("--fgcd-next-check", JSON.stringify(text));
 
 // What Rust calls. The container's page adds to it (page/web.ts).
-Object.assign(globalThis, { __fgcd: { storageChanged, notice, nextCheck, report: () => openProblemReport() } });
+Object.assign(globalThis, { __fgcd: { storageChanged, notice, nextCheck, runEnded, report: () => openProblemReport() } });
 
 // Every link leaves the window.
 document.addEventListener("click", async (event) => {

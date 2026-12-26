@@ -99,7 +99,8 @@ page and the picture are behind the login. The server tells an open page what is
   a sign-in or a captcha, says so in its title. "Hide" puts it away without closing it.
 - **Which site it is:** the panel's header says it, since there is no address bar. FGCD puts it there, not the page in the window.
 - **Pasting** goes from the user's own clipboard to the window. A phone gets a button for its keyboard.
-- **Another website** can lead to the page and do nothing more with the user's login (`container/rootfs/etc/fgcd/page.conf`).
+- **Another website** can lead to the page and do nothing more with the user's login (`container/rootfs/etc/fgcd/page.conf`). A reverse proxy
+  has to pass the browser's `Host` on, or no store's window comes up.
 - **If the page is ever wrong,** the whole desktop is still at `/index.html`.
 
 ### 3. A ready-made base

@@ -4,6 +4,7 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { Visitor } from "../browser.mjs";
 import { HOUR, epicGame, rested } from "../made-up.mjs";
 import { ACCOUNT } from "../sign-in.mjs";
@@ -11,6 +12,9 @@ import { until } from "../user.mjs";
 
 const RUN_MS = 3 * 60_000;
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+
+/** As a run leaves it in storage. */
+const listed = (title) => ({ title, platform: "Epic Games", link: `https://store.epicgames.com/en-US/p/${epicGame(title).slug}`, img: "" });
 
 /** One after another: the page shows the container's one screen, with every window on it. */
 const onPage = (name, kind, play) => ({
@@ -25,7 +29,8 @@ const onPage = (name, kind, play) => ({
             await play({ store, app, user: app.user, visitor });
             deepEqual(visitor.complaints, []);
         } catch (error) {
-            await visitor.picture(`failed at ${name}`);
+            // Without one the error still counts.
+            await visitor.picture(`failed at ${name}`).catch(() => {});
             throw error;
         } finally {
             await visitor.leave();
@@ -59,7 +64,7 @@ export const cases = [
         await visitor.clickAt(await user.place(window, "Password"));
         await user.holds(window, "Password", "");
         // As a password manager's user does it.
-        await visitor.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+        await visitor.context.grantPermissions(["clipboard-read", "clipboard-write"]);
         await visitor.page.evaluate((text) => navigator.clipboard.writeText(text), ACCOUNT.password);
         await visitor.button("Paste").click();
         await user.holds(window, "Password", ACCOUNT.password);
@@ -99,6 +104,29 @@ export const cases = [
         await visitor.panel(false);
         deepEqual(store.orders, ["amber-tide"]);
     }),
+    onPage("a claim from a game's card that comes to nothing", { storage: { ...rested(), "local:epicGames": [listed("Cinder Vale")] } }, async ({ store, app, user, visitor }) => {
+        store.games = [epicGame("Cinder Vale", { captchaMs: 24 * HOUR })];
+        await visitor.signIn();
+        await visitor.button("Free Games").click();
+        await visitor.button("Claim").click();
+        await visitor.panel(true, RUN_MS);
+        await visitor.reads("Started");
+        await visitor.button("Close window").click();
+        await visitor.reads("a captcha needs you: Cinder Vale", RUN_MS);
+        // The card has its button back.
+        await visitor.button("Claim").click();
+        await visitor.panel(true, RUN_MS);
+
+        await visitor.goAway();
+        // FGCD notices within some seconds that nobody is there.
+        await wait(7_000);
+        process.kill([...user.processes].find(({ name }) => name === "claim").pid, "SIGKILL");
+        await until("the end of the claim run", () => ![...user.processes].some(({ name }) => name === "claim"));
+        await wait(3_000);
+        await visitor.comeBack();
+        await visitor.reads("The claim run stopped unexpectedly.");
+        deepEqual(store.orders, []);
+    }),
     onPage("a game that waits, on a phone", PHONE, async ({ store, app, user, visitor }) => {
         store.games = [epicGame("Hollow Tower", { captchaMs: 24 * HOUR, endsInDays: 1 })];
         const waiting = { title: "Hollow Tower", quiet_attempts: 3, last_attempt_at: Date.now() - HOUR, ends_at: Date.now() + 24 * HOUR };
@@ -137,6 +165,12 @@ export const cases = [
         equal(app.stored()["local:epicLoggedIn"], true);
     }),
     onPage("a window the user closes, and a bug report", {}, async ({ store, user, visitor }) => {
+        // As Safari does it: a tab opens only straight from the click.
+        await visitor.page.addInitScript(() => {
+            const open = window.open;
+            window.open = (...what) => (window.event ? open.apply(window, what) : null);
+        });
+        await visitor.context.route("https://github.com/**", (route) => route.fulfill({ body: "" }));
         await visitor.signIn();
         await visitor.button("Open Epic Games").click();
         await visitor.panel();
@@ -148,6 +182,9 @@ export const cases = [
         await visitor.button("Report a bug").first().click();
         await visitor.page.getByLabel("What happened?").fill("The lantern went out.");
         await visitor.picture("a bug report on the page");
+        const [tab] = await Promise.all([visitor.page.waitForEvent("popup"), visitor.button("Report on GitHub instead").click()]);
+        await tab.waitForURL(/^https:\/\/github\.com\/leow427\/Free-Game-Claimer-Desktop\/issues\/new\?.*lantern/);
+        await tab.close();
         await visitor.button("Send report").click();
         await visitor.reads("Sent. Thank you for the report.");
         equal(store.reports.length, 1);

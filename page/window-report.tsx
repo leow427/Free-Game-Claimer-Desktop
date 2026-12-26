@@ -123,7 +123,7 @@ function ReportForm() {
         setStatus((status) => (status === "sent" ? status : "idle"));
     };
 
-    const reportOnGitHub = async () => openLink((await make(draft)).issue);
+    const reportOnGitHub = () => openLink(make(draft).then(({ issue }) => issue));
 
     return (
         <dialog ref={dialog} className="health-dialog report-dialog" aria-labelledby="report-title" aria-describedby="report-goes-to" onClose={closed}>
