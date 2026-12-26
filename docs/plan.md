@@ -574,12 +574,14 @@ had moved its time or started it, and there was no captcha.
   the ones before it were lost within about a day.
 - **IndieGala:** signed out, so its new freebie was left. The sign-in from Dec 23 worked on Dec 24 at 01:16 and was gone on Dec 25 at
   01:19. In between, two scheduled runs got a server error from its freebies page (502 and 500), which answered normally without a
-  sign-in. Whether the two belong together is not known. A new sign-in is refused since, and not only in FGCD: see
+  sign-in. Whether the two belong together is not known. A new sign-in to that account is refused since, and not only in FGCD: see
   "IndieGala refuses the sign-in".
 
 Whether the display was locked was not noted.
 
 ## IndieGala refuses the sign-in (Dec 26 2026)
+
+**Solved the same evening with a new account** ([below](#what-worked-a-new-account-with-a-password)). The old one was not let in again.
 
 After the sign-in from Dec 23 was gone, IndieGala answered the owner's email and password in FGCD's window on the Mac with "Invalid
 username or password." The same account was in use in Safari and on a phone, so FGCD looked like the cause. **It is not:** a new
@@ -600,17 +602,38 @@ sign-in is refused in ordinary browsers too. All tries were on Dec 26, on the sa
   IndieGala: a scheduled run on Dec 24 at 01:15, and its sign-in window on Dec 25 at 10:16 and on Dec 26 at 11:38 and 12:30. The empty
   copy set off none. The owner entered the codes several times, on the usual connection and over a VPN: still not signed in.
 - **Why the sign-in from Dec 23 was lost, most likely:** it was made from another address than the one FGCD's runs come from, and
-  the first run after it set off the check. The run still spun the wheel; by Dec 25 at 01:19 the sign-in was gone.
+  the first run after it set off the check. The run still spun the wheel; by Dec 25 at 01:19 the sign-in was gone. The emails agree:
+  those sent during that sign-in, from 22:36 to 22:40, name another address than the one sent for the run at 01:15.
 - **Not known:** why IndieGala refuses the password, and why its code does not help. It may be the account, the IP check, or
   IndieGala's sign-in as a whole. A mistyped password is unlikely: Google's way in, which needs none of IndieGala, failed as well.
-  New test accounts got the same message on Dec 24, which speaks against something in the owner's account alone. IndieGala had a data
-  breach and made its members set new passwords in December 2026; whether that is the reason is not confirmed. The owner's question
-  is with IndieGala's support since Dec 26.
+  New test accounts, under variants of the owner's address, got the same message on Dec 24. The new account under a different address
+  works on the same Mac, in the same app. IndieGala had a data breach and made its members set new passwords in December 2026, and
+  members on its forum report the same since: codes that do not help and a password that is refused. Whether that is the reason is not
+  confirmed. The owner's question is with IndieGala's support since Dec 26.
 - **Safari and the phone** may only have been signed in from before. When they last signed in anew is not known.
 - **Not said by the page:** its sign-in script has messages of its own for a wrong captcha, a blocked account and an expired password.
   None of them was seen.
 
 The debug copy read only the code and the message on the page, never a field, and is deleted.
+
+### What worked: a new account with a password
+
+The owner made an account under a different email address, with IndieGala's Google button.
+
+- **Google's button does not sign in to FGCD's window:** it led back to the home page, signed out, twice (20:30). Chrome did the same
+  with the old account.
+- **An account made with Google has no password, and IndieGala's settings page cannot give it one.** It answers "Error [e510] - Current
+  password is wrong" and has no field for a current password. Others with a Google account
+  [met](https://forums.indiegala.com/threads/getting-e510-error-when-changing-account-details.25969/)
+  [the same](https://forums.indiegala.com/threads/getting-there-was-an-error-when-trying-to-log-into-client-and-e510-error-when-trying-to-change-account-details.26131/).
+- **Then the owner got in,** and FGCD's window recorded the sign-in at 20:38. The advice was "Reset your password" on the login page,
+  then the email and that password. Whether it was done exactly so was not noted.
+- **Claim now at 20:40 claimed all 8 listed freebies in one run,** within a minute, in the installed 0.1.1. IndieGala answered each one
+  as newly added; no captcha showed. The wheel offered no spin, and why is not known. The library was not looked at.
+- **FGCD's record of claimed freebies had to go first.** Upstream keeps it by the freebie's address (`local:indieGalaClaimed`), whichever
+  account claimed it. The new account would have got only the one freebie the old account did not have.
+
+**Not known yet:** whether this sign-in lasts. The last one was lost after its first scheduled run.
 
 ## Bug reports (Dec 24 2026)
 
