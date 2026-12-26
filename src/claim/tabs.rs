@@ -24,6 +24,8 @@ pub const LAST_EPIC_CHECKOUT_KEY: &str = "fgcd:lastEpicCheckout";
 /// The webview says nothing of a page that fails to load, so a request tab that takes this long is given up. Short,
 /// so that upstream's retries, 60 s in all, get a fresh one.
 const REQUEST_TAB_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a request tab stays without a request: upstream asks a host several things, each after the answer before it.
+const REQUEST_TAB_SPARE_TIME: Duration = Duration::from_secs(3);
 
 pub struct Tab {
     pub window: WebviewWindow,
@@ -33,6 +35,8 @@ pub struct Tab {
     pub is_shown: bool,
     /// The host it makes the background's requests to; such a tab is no tab to upstream.
     pub fetches_for: Option<String>,
+    /// When the last call to it was settled; until then, when it opened.
+    pub settled_at: Instant,
     /// Epic's sign-in page, opened to renew the sign-in; no tab to upstream either.
     pub is_renewal: bool,
     /// Loaded again, after a renewal or by itself, and its new page is yet to be told to claim.
@@ -152,6 +156,7 @@ impl Host {
             page: Page::awaited(url),
             is_shown,
             fetches_for,
+            settled_at: Instant::now(),
             is_renewal: false,
             reload: None,
             mailbox: Mailbox::default(),
@@ -240,10 +245,21 @@ impl Host {
         }
     }
 
-    pub fn close_stuck_request_tabs(&mut self) {
-        let stuck: Vec<u64> = self.tabs.iter().filter(|(_, tab)| tab.is_stuck()).map(|(id, _)| *id).collect();
-        stuck.into_iter().for_each(|id| self.close_tab(id));
+    /// Each is a webview of its own, so none stays that is stuck or has nothing left to do.
+    pub fn close_spent_request_tabs(&mut self) {
+        let now = Instant::now();
+        let is_unused = |id: u64, tab: &Tab| {
+            let has_call = self.open_calls.values().any(|call| call.tab == id);
+            tab.fetches_for.is_some() && is_spare(has_call, tab.settled_at, now)
+        };
+        let spent: Vec<u64> = self.tabs.iter().filter(|(id, tab)| tab.is_stuck() || is_unused(**id, tab)).map(|(id, _)| *id).collect();
+        spent.into_iter().for_each(|id| self.close_tab(id));
     }
+}
+
+/// Whether a request tab has had no call for long enough to be closed.
+fn is_spare(has_call: bool, settled_at: Instant, now: Instant) -> bool {
+    !has_call && now - settled_at >= REQUEST_TAB_SPARE_TIME
 }
 
 /// The tab that has lost its window `label`: each comes with its window's label. None if FGCD closed that window itself, with
@@ -259,6 +275,21 @@ pub fn tab_id(call: &Value) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_tab_is_closed_once_it_had_no_call_for_a_while() {
+        let opened = Instant::now();
+        let moment = Duration::from_millis(1);
+        assert!(!is_spare(true, opened, opened + REQUEST_TAB_SPARE_TIME * 20), "its first call takes long");
+        let settled = opened + REQUEST_TAB_SPARE_TIME * 20;
+        assert!(!is_spare(false, settled, settled), "just answered");
+        assert!(!is_spare(false, settled, settled + REQUEST_TAB_SPARE_TIME - moment));
+        assert!(is_spare(false, settled, settled + REQUEST_TAB_SPARE_TIME));
+        assert!(!is_spare(true, settled, settled + REQUEST_TAB_SPARE_TIME), "asked again meanwhile");
+        let again = settled + REQUEST_TAB_SPARE_TIME;
+        assert!(!is_spare(false, again, again + REQUEST_TAB_SPARE_TIME - moment), "the wait starts anew");
+        assert!(is_spare(false, again, again + REQUEST_TAB_SPARE_TIME));
+    }
 
     #[test]
     fn only_a_window_fgcd_did_not_close_takes_its_tab_along() {

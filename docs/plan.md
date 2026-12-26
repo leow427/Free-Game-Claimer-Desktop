@@ -213,8 +213,8 @@ handle `page/handle.ts` installs in each store page; the address is read in the 
 `src/pages.rs` holds the fixed list of what each store's page may send and which storage keys it may read or write.
 Unsent messages survive a navigation in `sessionStorage`. The background's requests are made by a hidden page on
 the same store host (`/robots.txt`), limited to upstream's hosts, so they carry that store's cookies and need no
-CORS exception. A webview has no `declarativeNetRequest`; `browser.declarativeNetRequest` is a stand-in that does nothing,
-since the one rule upstream sets is for the Origin these requests already have.
+CORS exception. Such a page is closed once it has had no request for 3 s. A webview has no `declarativeNetRequest`;
+`browser.declarativeNetRequest` is a stand-in that does nothing, since the one rule upstream sets is for the Origin these requests already have.
 
 A run ends when upstream reports idle (no run in progress, no open message or call for 6 s) and no store page is
 open, 5 minutes after that idle point with store pages still open (15 if one is shown), or after 2 hours. `webview.lock` keeps every claim run and sign-in window to one process per data store;

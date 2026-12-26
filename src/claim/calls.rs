@@ -276,6 +276,9 @@ impl Host {
 
     pub fn settle_call(&mut self, n: u64, result: Result<Value, String>) {
         if let Some(call) = self.open_calls.remove(&n) {
+            if let Some(tab) = self.tabs.get_mut(&call.tab) {
+                tab.settled_at = Instant::now();
+            }
             if let Some(host) = call.host.filter(|_| result.is_ok()) {
                 self.asked_hosts.insert(host, true);
             }

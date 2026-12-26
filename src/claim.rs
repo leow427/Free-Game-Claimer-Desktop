@@ -294,7 +294,7 @@ impl Host {
             }
             self.announce_changes();
             self.expire_calls();
-            self.close_stuck_request_tabs();
+            self.close_spent_request_tabs();
             self.probe_renewal();
             self.expire_renewal();
             self.exchange_with_pages();
