@@ -46,7 +46,8 @@ pub struct State {
     pub is_claiming: bool,
     /// The store whose sign-in window is open, by its id.
     pub signing_in: Option<String>,
-    pub starts_at_login: bool,
+    /// None where there is no such thing (src/autostart.rs).
+    pub starts_at_login: Option<bool>,
 }
 
 const WINDOW: &str = "main";
@@ -664,9 +665,9 @@ mod tests {
         let page = include_str!("../dist/window.js");
         assert!(page.contains(&format!("\"{STARTS_AT_LOGIN_KEY}\"")) && page.contains("__fgcdStartsAtLogin"));
         let storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
-        for starts_at_login in [true, false] {
+        for (starts_at_login, shown) in [(Some(true), json!(true)), (Some(false), json!(false)), (None, Value::Null)] {
             let state = State { starts_at_login, ..State::default() };
-            assert_eq!(first_values(&storage, &state)[STARTS_AT_LOGIN_KEY], starts_at_login, "from the first moment on");
+            assert_eq!(first_values(&storage, &state)[STARTS_AT_LOGIN_KEY], shown, "from the first moment on");
         }
     }
 
@@ -697,7 +698,7 @@ mod tests {
 
     #[test]
     fn the_trays_words_arrive_as_one_line_each() {
-        for word in [Word::Show, Word::Report, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: true }), Word::Say("a\nb".into()), Word::Finished] {
+        for word in [Word::Show, Word::Report, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: Some(true) }), Word::Say("a\nb".into()), Word::Finished] {
             let line = serde_json::to_string(&word).unwrap();
             assert!(!line.contains('\n'));
             assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);

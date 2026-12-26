@@ -62,6 +62,7 @@ page_and_window() {
 
     if until_true 40 has_window a; then ok "FGCD's window is on the desktop"; else bad "FGCD's window is on the desktop: $(titles a)"; fi
     is "FGCD does not run as root" "$(inside a stat -c %u "/proc/$(inside a pgrep -xo fgcd)")" 1000
+    is "FGCD does not wait for a login to start" "$(inside a ls /config/xdg/config/autostart 2>&1 | grep -c desktop)" 0
     # Only a build that updates itself knows this command (src/main.rs).
     is "FGCD does not update itself" "$(as_app a fgcd update 2>&1 | head -1)" "fgcd: unexpected arguments"
 
