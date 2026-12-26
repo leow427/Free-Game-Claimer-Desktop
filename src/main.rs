@@ -74,6 +74,8 @@ fn main() {
     notify::prepare();
     match args.first().map(String::as_str) {
         first if first.is_none_or(|first| [autostart::LOGIN_FLAG, tray::UPDATED_FLAG].contains(&first)) && args.len() < 2 => {
+            #[cfg(target_os = "windows")]
+            update::hand_over();
             if first == Some(tray::UPDATED_FLAG) {
                 wait_for_lock(&data_dir, "tray.lock");
             }

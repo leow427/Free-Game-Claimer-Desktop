@@ -893,5 +893,10 @@ they reach a state nobody meant, and says what became of each. What was decided 
   counts. On macOS, Cmd+Q in a claim run's or a store's window closes that window like Cmd+W, instead of ending the process.
 - **Lists that two processes change** are changed by what was added and removed, never written back whole.
 - **Upstream hears of an install or an update until it has dealt with it.** Its version is stored after that, not before.
+- **The old version waits beside the new one until that has answered `fgcd version`,** on all three systems, and comes back if it
+  does not. Only the look-up and the download have a limit for the whole of them; putting the new version in place is not ended
+  halfway. One gap is left: after a power cut while Windows' installer writes, somebody has to start `fgcd-old.exe`, which repairs
+  `fgcd.exe` and goes on as that. On macOS it is a power cut before a new version that does not start has been asked.
 
-Tested without a window only, but for one new case of the fake store: a code whose page never comes.
+Tested without a window only, but for two things on GitHub's machines: a code whose page never comes, as a new case of the fake
+store, and on Windows a damaged `fgcd.exe` that the old program puts right, as a part of `updates.yml`.

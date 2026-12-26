@@ -12,4 +12,5 @@
 ; What an update left of the version before (src/update/windows.rs), if FGCD was not started since.
 !macro NSIS_HOOK_PREUNINSTALL
   Delete "$INSTDIR\fgcd-old.exe"
+  Delete "$INSTDIR\fgcd-copy.exe"
 !macroend

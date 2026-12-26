@@ -24,10 +24,8 @@ which are suspicions. Most are rare or small; the table below has the ones that 
 
 Worked through on Dec 26 2026. Each finding has one of these words behind its number:
 
-- *Fixed* (64). FGCD's own, and the code no longer does what the entry says. F1.6 is the one suspicion among them.
+- *Fixed* (68). FGCD's own, and the code no longer does what the entry says. F1.6 is the one suspicion among them.
 - *Guarded* (8). The flaw is in upstream's code and still there; FGCD now keeps the harm away from outside.
-- *Fixed, not merged* (4): F38.1, F40.1, F41.1 and F45.1. They change how FGCD updates itself and how a release is made, which is
-  the owner's to decide. They have a pull request of their own.
 - *Left* (17), for the reasons below.
 - *Upstream's* (34). Only its developer can change them. None has been reported yet: that needs the owner's word.
 
@@ -54,7 +52,7 @@ Of F11.1 one part is left: a game claimed on another device, which FGCD does not
 
 ## What to look at first
 
-Ordered by what it cost the user. All are fixed or guarded, but for number 5, half of number 9 (F40.1) and U24.1 in number 2.
+Ordered by what it cost the user. All are fixed or guarded, but for U24.1 in number 2.
 
 | | What goes wrong | Where |
 |---|---|---|
@@ -511,7 +509,7 @@ name.
 waiting for the day → asking → downloading → putting it in place → none newer · no answer · busy · updated · could not be
 installed
 
-- **F38.1** *Fixed, not merged.* The 25-minute limit ends the process in the middle of "putting it in place"
+- **F38.1** *Fixed.* The 25-minute limit ends the process in the middle of "putting it in place"
   (`src/update.rs:77-81`): no line in the log, and on Windows no restore of the old program. The new program is asked for its
   version without a limit (`src/update.rs:71-74`).
 - **F38.2** *Fixed.* The time of the look is saved before the start (`src/tray.rs:487-489`). A start that fails, or Quit during
@@ -536,7 +534,7 @@ same version → new one in place, known | not known → leaving → handed off 
 **The app's place on macOS.** Implicit, on disk, done by the updater plugin. old app → new one unpacked beside it → swapped → old
 one deleted
 
-- **F40.1** *Fixed, not merged.* The new app is not asked anything before the old one is deleted (`src/update/macos.rs:17-22`).
+- **F40.1** *Fixed.* The new app is not asked anything before the old one is deleted (`src/update/macos.rs:17-22`).
   That the check is for Windows and Linux only is documented.
 
 #### F41
@@ -544,7 +542,7 @@ one deleted
 
 at rest → made way → copying → stand-in → installing → new, not asked yet → new
 
-- **F41.1** *Fixed, not merged.* The program is renamed first and copied back after. Cut off in between, by a power cut or a
+- **F41.1** *Fixed.* The program is renamed first and copied back after. Cut off in between, by a power cut or a
   shutdown, there is no whole `fgcd.exe`, and only a running FGCD could put it right. Copying to `fgcd-old.exe` first would
   leave a whole one at every step, if Windows lets the running file be replaced that way.
 - **F41.2?** *Left.* After "it does not start" the old program comes back, but Windows goes on listing the new version. From the
@@ -573,7 +571,7 @@ being written → fresh → older than a source
 #### F45
 **The files of a release** (`target/release-files/`). installers → signed → Mac files → notarized → complete → published
 
-- **F45.1** *Fixed, not merged.* The folder is never emptied (`scripts/installer-files.sh:28`). A second run for the same
+- **F45.1** *Fixed.* The folder is never emptied (`scripts/installer-files.sh:28`). A second run for the same
   version that stops halfway leaves new installers beside the first run's signatures, and the command that publishes takes them
   by name.
 
@@ -902,7 +900,7 @@ parent and its child, and are gone with either.
 
 ## Where docs and comments differed from the code
 
-FGCD's own are corrected, or true by now, but for `docs/releasing.md:28`, which waits with F38.1. The last two are upstream's.
+FGCD's own are corrected, or true by now. The last two are upstream's.
 
 | Where | It says | The code |
 |---|---|---|
