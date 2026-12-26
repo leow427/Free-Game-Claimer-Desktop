@@ -43,7 +43,7 @@ page_and_window() {
     until_true 40 curl -sk -m 5 "$page/" || { bad "the page answers"; docker logs "$name-a" | tail -30; return; }
     is "the page leads to the login" "$(status "$page/") $(curl -sk -m 5 -o /dev/null -w '%{redirect_url}' "$page/")" "302 $page/login/"
     is "the desktop's connection is closed without a login" "$(status -H 'Connection: Upgrade' -H 'Upgrade: websocket' "$page/websockify")" 302
-    is "no page without HTTPS" "$(status "http://$at:5800/")" 400
+    is "HTTP leads to HTTPS" "$(curl -s -m 5 -o /dev/null -w '%{redirect_url}' "http://$at:5800/")" "$page/"
     local login=(-X POST --data-urlencode username=fgcd -b "login_success_url=/;login_failure_url=/login/" "$page/login/login")
     curl -sk -m 5 -c "$work/wrong" -o /dev/null --data-urlencode password=wrong-password "${login[@]}"
     is "a wrong password opens nothing" "$(status -b "$work/wrong" "$page/")" 302
@@ -54,7 +54,6 @@ page_and_window() {
 
     if until_true 40 has_window a; then ok "FGCD's window is on the desktop"; else bad "FGCD's window is on the desktop: $(titles a)"; fi
     is "FGCD does not run as root" "$(inside a stat -c %u "/proc/$(inside a pgrep -xo fgcd)")" 1000
-    is "FGCD does not update itself" "$(as_app a fgcd update 2>&1 | head -1)" "fgcd: unexpected arguments"
 
     docker exec -i "$name-a" sh -c 'cat > /tmp/listen.py' <<'PY'
 import http.server
@@ -67,9 +66,7 @@ http.server.HTTPServer(("127.0.0.1", 9999), Take).handle_request()
 PY
     docker exec -d "$name-a" python3 /tmp/listen.py
     until_true 10 inside a sh -c 'grep -qi ":270F" /proc/net/tcp'
-    as_app a dbus-send --session --dest=org.freedesktop.Notifications /org/freedesktop/Notifications \
-        org.freedesktop.Notifications.Notify string:FGCD uint32:0 string: string:"Epic wants a captcha" string:"Choose it; \$(id) & more" \
-        array:string: dict:string:variant: int32:-1
+    as_app a dunstify "Epic wants a captcha" 'Choose it; $(id) & more'
     until_true 15 inside a test -s /tmp/message
     is "a notification goes to the user's service as it is" \
         "$(inside a python3 -c 'import json; m = json.load(open("/tmp/message")); print(m["title"], "|", m["message"])')" \

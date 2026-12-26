@@ -27,8 +27,11 @@ jobs:
           persist-credentials: false
       - run: docker build -f container/Dockerfile -t fgcd .
       - run: container/test.sh fgcd
+      # Whatever the test before said: one run should tell all there is to know.
       - run: docker build -f container/Dockerfile --target play -t fgcd-play .
+        if: "!cancelled()"
       - name: Play the fake store in it
+        if: "!cancelled()"
         run: container/play.sh fgcd-play
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

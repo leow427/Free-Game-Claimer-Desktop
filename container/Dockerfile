@@ -46,7 +46,7 @@ COPY container/rootfs/ /
 # KEEP_APP_RUNNING: "Quit" in the gift box's menu starts FGCD anew.
 ENV SECURE_CONNECTION=1 WEB_AUTHENTICATION=1 WEB_AUTHENTICATION_USERNAME=fgcd VNC_LISTENING_PORT=-1 \
     KEEP_APP_RUNNING=1
-RUN set-cont-env APP_NAME "Free Game Claimer Desktop" && set-cont-env SERVICES_GRACETIME 70000
+RUN set-cont-env APP_NAME "Free Game Claimer Desktop"
 LABEL org.opencontainers.image.title="Free Game Claimer Desktop" \
     org.opencontainers.image.source="https://github.com/leow427/Free-Game-Claimer-Desktop" \
     org.opencontainers.image.licenses="GPL-3.0-only"
