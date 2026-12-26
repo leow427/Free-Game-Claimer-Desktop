@@ -94,6 +94,19 @@ export const cases = [
         },
     },
     {
+        name: "pages at once: a page that lists does not hold up its games",
+        async play({ store, app, server }) {
+            store.freebies = [freebie("Paper Harbor", { claimMs: 6000 }), freebie("Tin Orchard", { claimMs: 6000 })];
+            // Upstream then opens the store's own page, which hands over the list and waits until the games' pages were opened.
+            store.freebiesRefused = 1;
+            deepEqual((await app.run()).claimed, ["Paper Harbor", "Tin Orchard"]);
+            deepEqual(store.orders, ["paper-harbor", "tin-orchard"]);
+            const [list, first, second] = ["", "paper-harbor", "tin-orchard"].map((slug) => pageOf(server, slug));
+            ok(first.from - list.from < 30_000, `the first game's page came ${first.from - list.from} ms after the list's`);
+            ok(!isOpenWith(first, second), "the games' pages were open beside each other");
+        },
+    },
+    {
         name: "pages at once: a page that stays holds up the others only once",
         isSlow: true,
         async play({ store, app, server }) {

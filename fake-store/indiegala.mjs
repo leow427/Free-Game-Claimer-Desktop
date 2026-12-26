@@ -41,7 +41,7 @@ const home = (store, body) => page("IndieGala", `<ul id="main-menu-user"><li cla
 <script>if (${store.signedIn.has("indiegala")}) document.querySelector("#main-menu-user").innerHTML = '<li class="logged"><a href="/library">Library</a></li>';</script>`);
 
 /** `store`: { freebies: [{ slug, title, uuid, claimMs }], signedIn: a Set of store ids, library: a Set of slugs, orders }. `claimMs`: how long
- * the store takes to add it, which may be Infinity. */
+ * the store takes to add it, which may be Infinity. `freebiesRefused`: how many requests for the list it refuses at first. */
 export function indieGala(store) {
     return {
         "www.indiegalacdn.com": () => image,
@@ -51,7 +51,11 @@ export function indieGala(store) {
             return url.pathname === "/" ? { html: home(store, "<h1>Game bundles</h1>") } : null;
         },
         async [HOST]({ method, url, headers }) {
-            if (url.pathname === "/") return { html: list(store) };
+            if (url.pathname === "/") {
+                if (!(store.freebiesRefused > 0)) return { html: list(store) };
+                store.freebiesRefused -= 1;
+                return { status: 403, html: "Forbidden" };
+            }
             const [, uuid, slug] = url.pathname.match(/^\/developers\/ajax\/add-to-library\/([0-9a-f-]{36})\/([^/]+)\/freebies$/) ?? [];
             const game = store.freebies.find((game) => game.slug === (slug ?? url.pathname.slice(1)));
             if (!game) return null;
