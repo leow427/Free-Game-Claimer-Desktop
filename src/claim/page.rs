@@ -12,8 +12,9 @@ const LOAD_TIMEOUT: Duration = Duration::from_secs(45);
 enum Presence {
     Awaited,
     Here,
-    /// About to be replaced by the next page.
-    Left,
+    /// Its window is closed, and the next page comes in a new one. `last_word` is the page and number of the message
+    /// that it waited with.
+    Left { last_word: (String, u64) },
 }
 
 pub struct Page {
@@ -31,13 +32,17 @@ impl Page {
     }
 
     pub fn start(&mut self, url: Url) {
+        if self.is_left() {
+            return;
+        }
         *self = Page { presence: Presence::Here, ..Page::awaited(url) };
     }
 
-    /// WebView2 now and then leaves out that a page has started. One that was left may also finish only now.
-    /// shortcut: a start left out after `leave` is not made up for and the tab is given up, tell the two pages apart if
-    /// that is ever seen.
+    /// WebView2 now and then leaves out that a page has started.
     pub fn finish(&mut self, url: Url) {
+        if self.is_left() {
+            return;
+        }
         self.url = url;
         self.is_loaded = true;
         if self.presence == Presence::Awaited {
@@ -45,8 +50,18 @@ impl Page {
         }
     }
 
-    pub fn leave(&mut self) {
-        self.presence = Presence::Left;
+    pub fn leave(&mut self, last_word: (String, u64)) {
+        self.presence = Presence::Left { last_word };
+    }
+
+    pub fn is_left(&self) -> bool {
+        matches!(self.presence, Presence::Left { .. })
+    }
+
+    /// Whether the answer to message `id` of `page` is what this page, closed since, waited for before it closed its tab.
+    /// An answer to an earlier message is not.
+    pub fn is_over_with(&self, page: &str, id: u64) -> bool {
+        matches!(&self.presence, Presence::Left { last_word } if last_word.0 == page && last_word.1 == id)
     }
 
     /// A page can be asked; wry drops an evaluation made before one has come.
@@ -89,11 +104,27 @@ mod tests {
     fn a_page_that_was_left_does_not_count_as_the_next_one() {
         let mut page = Page::awaited(url("a"));
         page.start(url("a"));
-        page.leave();
-        page.finish(url("a"));
-        assert!(!page.is_here(), "the old one finished late");
+        page.leave(("a".into(), 1));
+        page.finish(url("late"));
+        assert!(!page.is_here() && !page.is_complete(), "the old one finished late");
+        page.start(url("late"));
+        assert!(!page.is_here() && page.is_left(), "the old one started late");
+        assert_eq!(page.url, url("a"));
+        let mut next = Page::awaited(url("a"));
+        assert!(!next.is_here() && !next.is_left());
+        next.start(url("a"));
+        assert!(next.is_here() && !next.is_complete());
+    }
+
+    #[test]
+    fn only_the_answer_a_closed_page_waited_for_ends_its_tab() {
+        let mut page = Page::awaited(url("a"));
         page.start(url("a"));
-        assert!(page.is_here() && !page.is_complete());
+        assert!(!page.is_over_with("a", 2), "it closes its tab itself");
+        page.leave(("a".into(), 2));
+        assert!(page.is_over_with("a", 2));
+        assert!(!page.is_over_with("a", 1), "an earlier message, answered late");
+        assert!(!page.is_over_with("b", 2), "another page's");
     }
 
     #[test]

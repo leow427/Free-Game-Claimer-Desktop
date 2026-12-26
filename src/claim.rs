@@ -385,8 +385,9 @@ impl Host {
                 if label == BACKGROUND_WINDOW {
                     self.failure.get_or_insert("upstream's background page is gone".into());
                 }
-                // Closed by the user, its page crashed, or `close_tab` closed it a moment ago and now finds nothing.
-                if let Some(id) = label.strip_prefix("tab-").and_then(|id| id.parse().ok()) {
+                // Closed by the user, or its page crashed.
+                let tabs = self.tabs.iter().map(|(id, tab)| (*id, tab.window.label(), &tab.page));
+                if let Some(id) = tabs::tab_without_window(tabs, &label) {
                     if has_crashed {
                         self.note_crash(id);
                     }
@@ -471,6 +472,10 @@ impl Host {
         let Some((tab, page, id)) = call["key"].as_u64().and_then(|key| self.open_messages.remove(&key)) else {
             return;
         };
+        // Upstream has noted what the page said. Its window is closed, so it can no longer ask to close its tab.
+        if self.tabs.get(&tab).is_some_and(|tab| tab.page.is_over_with(&page, id)) {
+            return self.close_tab(tab);
+        }
         let answer = match call["error"].as_str() {
             Some(error) => json!({ "page": page, "id": id, "error": error }),
             None => json!({ "page": page, "id": id, "value": call["value"] }),

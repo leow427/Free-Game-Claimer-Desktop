@@ -27,7 +27,7 @@ pub struct PageMessage {
     host: String,
     message: Value,
     sender: Value,
-    answer_to: (u64, String, u64),
+    pub answer_to: (u64, String, u64),
 }
 
 impl Host {
@@ -65,7 +65,7 @@ impl Host {
         match event {
             PageEvent::Started(url) => {
                 // An order on its way (`reload`) goes to whichever page comes.
-                let is_order_lost = tab.reload.is_none() && tab.claim.as_ref().is_some_and(|claim| claim.is_order_lost(&url));
+                let is_order_lost = !tab.page.is_left() && tab.reload.is_none() && tab.claim.as_ref().is_some_and(|claim| claim.is_order_lost(&url));
                 tab.page.start(url);
                 if is_order_lost {
                     self.order_again(id);

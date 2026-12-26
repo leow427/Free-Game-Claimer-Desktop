@@ -1,4 +1,4 @@
-//! The tabs upstream's background opens: each is a window of its own, with the same id.
+//! The tabs upstream's background opens: each is a window of its own, and upstream knows both by the tab's id.
 
 use std::time::{Duration, Instant};
 
@@ -81,7 +81,7 @@ pub struct Reload {
 impl Host {
     pub fn create_tab(&mut self, address: &str) -> Result<Value, String> {
         // Upstream also opens its own website, after an install.
-        let host = store_host(address).ok_or("FGCD opens only the stores' pages")?;
+        let (title, scripts) = self.store_page(address)?;
         let key = epic_product_key(address);
         if self.trigger == Trigger::Scheduled
             && let Some(key) = &key
@@ -90,19 +90,25 @@ impl Host {
         }
         // Only Epic's checkout may need the user, and it is slowed while hidden.
         let is_shown = self.trigger != Trigger::Scheduled && key.is_some();
-        let scripts: Vec<Value> = UPSTREAM
-            .scripts
-            .iter()
-            .filter(|script| !script.is_runtime || self.registered.iter().any(|registered| registered["id"] == script.id.as_str()))
-            .map(|script| script.registration())
-            .collect();
-        let id = self.open_window(address, &format!("Free Game Claimer Desktop: {host}"), is_shown, &scripts, None)?;
+        let id = self.open_window(address, &title, is_shown, &scripts, None)?;
         // Before upstream's message, which a page that does not load never gets.
         let tab = self.tabs.get_mut(&id).expect("the tab is open");
         if listed::is_claim_page(&self.storage, &tab.opened_url) {
             tab.claim = Some(Claim::new(&self.storage, &tab.opened_url));
         }
         self.describe_tab(&json!({ "tabId": id }))
+    }
+
+    /// The title of a window for a store's page, and the scripts that may run in it.
+    pub fn store_page(&self, address: &str) -> Result<(String, Vec<Value>), String> {
+        let host = store_host(address).ok_or("FGCD opens only the stores' pages")?;
+        let scripts = UPSTREAM
+            .scripts
+            .iter()
+            .filter(|script| !script.is_runtime || self.registered.iter().any(|registered| registered["id"] == script.id.as_str()))
+            .map(|script| script.registration())
+            .collect();
+        Ok((format!("Free Game Claimer Desktop: {host}"), scripts))
     }
 
     /// Whether a scheduled run may open this Epic game's page now, or why not.
@@ -139,26 +145,7 @@ impl Host {
     ) -> Result<u64, String> {
         let url = Url::parse(address).map_err(|error| error.to_string())?;
         let id = self.next_number();
-        let events = self.events.clone();
-        let on_event = move |event| {
-            let _ = events.send(HostEvent::Page(id, event));
-        };
-        let popups = self.events.clone();
-        let on_popup = move |url, _| {
-            let _ = popups.send(HostEvent::Popup(id, url));
-            NewWindowResponse::Deny
-        };
-        let options = store_window::Options {
-            label: &format!("tab-{id}"),
-            title,
-            url: url.clone(),
-            is_visible: is_shown,
-            is_dry_run: self.trigger == Trigger::DryRun,
-            asks_sign_in: false,
-            handle: &self.handle,
-            scripts,
-        };
-        let window = store_window::open(&self.app, options, on_popup, on_event).map_err(|error| error.to_string())?;
+        let window = self.build_window(id, url.clone(), title, is_shown, scripts)?;
         let tab = Tab {
             window,
             opened_url: url.clone(),
@@ -172,6 +159,31 @@ impl Host {
         };
         self.tabs.insert(id, tab);
         Ok(id)
+    }
+
+    /// A window for tab `id`. Its label is its own: the window the tab had before may not be gone yet.
+    pub fn build_window(&mut self, id: u64, url: Url, title: &str, is_shown: bool, scripts: &[Value]) -> Result<WebviewWindow, String> {
+        let label = format!("tab-{}", self.next_number());
+        let events = self.events.clone();
+        let on_event = move |event| {
+            let _ = events.send(HostEvent::Page(id, event));
+        };
+        let popups = self.events.clone();
+        let on_popup = move |url, _| {
+            let _ = popups.send(HostEvent::Popup(id, url));
+            NewWindowResponse::Deny
+        };
+        let options = store_window::Options {
+            label: &label,
+            title,
+            url,
+            is_visible: is_shown,
+            is_dry_run: self.trigger == Trigger::DryRun,
+            asks_sign_in: false,
+            handle: &self.handle,
+            scripts,
+        };
+        store_window::open(&self.app, options, on_popup, on_event).map_err(|error| error.to_string())
     }
 
     pub fn describe_tab(&self, call: &Value) -> Result<Value, String> {
@@ -234,6 +246,34 @@ impl Host {
     }
 }
 
+/// The tab that has lost its window `label`: each comes with its window's label. None if FGCD closed that window itself, with
+/// its tab or for a renewal.
+pub fn tab_without_window<'a>(tabs: impl IntoIterator<Item = (u64, &'a str, &'a Page)>, label: &str) -> Option<u64> {
+    tabs.into_iter().find(|(_, window, page)| *window == label && !page.is_left()).map(|(id, ..)| id)
+}
+
 pub fn tab_id(call: &Value) -> u64 {
     call["tabId"].as_u64().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_window_fgcd_did_not_close_takes_its_tab_along() {
+        let url: Url = "https://store.epicgames.com/p/a".parse().unwrap();
+        let (mut page, other) = (Page::awaited(url.clone()), Page::awaited(url.clone()));
+        page.start(url.clone());
+        let gone = |label: &str, window: &str, page: &Page| tab_without_window([(1, window, page), (3, "tab-4", &other)], label);
+        assert_eq!(gone("tab-2", "tab-2", &page), Some(1), "closed by the user, or crashed");
+        assert_eq!(gone("tab-4", "tab-2", &page), Some(3));
+        assert_eq!(gone("tab-1", "tab-2", &page), None, "a tab's number is not its window's");
+        page.leave(("a".into(), 1));
+        assert_eq!(gone("tab-2", "tab-2", &page), None, "closed for the renewal");
+        assert_eq!(gone("tab-4", "tab-2", &page), Some(3), "the sign-in page's window");
+        let next = Page::awaited(url);
+        assert_eq!(gone("tab-2", "tab-5", &next), None, "the old window's end is told only now");
+        assert_eq!(gone("tab-5", "tab-5", &next), Some(1));
+    }
 }
