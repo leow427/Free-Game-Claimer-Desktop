@@ -84,6 +84,8 @@ Both are set up since Dec 23 2026. On a new Mac, do the first step again and cop
        --target "$(git rev-parse HEAD)" --title "FGCD <version>" --notes-file docs/release-notes/<version>.md
    ```
 
+6. Put the website online, whose "What's new" (`site/index.html`) names the version: `cf deploy ./site`.
+
 Installed copies read the release without signing in to GitHub, so updates work only once the repository is public.
 
 ## The installers for Windows and Linux

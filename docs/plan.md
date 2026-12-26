@@ -377,8 +377,9 @@ static host can serve the folder as it is. Its look is the app icon's. Its fonts
 nobody but the host and GitHub.
 
 The download links come from GitHub's list of releases, pre-releases too, by the endings `.dmg`, `-setup.exe` and `_amd64.deb`.
-A release needs no change to the page as long as `scripts/release-files.sh` keeps them. Without
-such a file, or an answer from GitHub, a link leads to the releases page.
+They need no change for a release as long as `scripts/release-files.sh` keeps them. Without
+such a file, or an answer from GitHub, a link leads to the releases page. "What's new" names the version and is written by hand, so
+it goes online once the release is out.
 
 It is at [fgcd.leowalsh.dev](https://fgcd.leowalsh.dev), on the owner's Cloudflare account. `cf deploy ./site` puts the folder there, by
 hand after a change; `cloudflare.config.ts` names the address and `site/_headers` has the security headers. The page may connect
