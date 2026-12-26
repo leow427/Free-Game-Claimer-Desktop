@@ -17,6 +17,7 @@ unchanged inside FGCD's webview. Rust is the program around it.
 | Glue: stand-ins for the extension framework's imports and for the `browser` API, in FGCD's hidden background page, its main window and in store pages; the bridge from each to Rust; the bundling of upstream's scripts | TypeScript, FGCD's | `page/`, `scripts/bundle.mjs`, `package.json` | Adapts only. It holds no store logic and stays as small as it can. `dist/` is its build output and is not committed. |
 | Main window | TypeScript, upstream's popup | `popup/`, `components/`, `hooks/` in `upstream/wxt-dev-wxt/entrypoints/`, run on Preact | Never edit. FGCD's stand-ins are `page/window*.ts`; its texts that differ are in `page/window-texts.ts`, its colours and layout that differ in `page/window.css`; the process around it is `src/window.rs`. |
 | Fake store | JavaScript, and for each system's way in Objective-C, C or PowerShell, FGCD's | `fake-store/` | Plays all stores, and a user at the windows, for tests of the whole app. Never part of the app, and nothing in the app leads to it. |
+| Container | Dockerfile and shell scripts, FGCD's | `container/` | The desktop around FGCD on a server, behind a login ([docs/container.md](docs/container.md)). FGCD in it is the ordinary one: what it should do differently there is not done by changing its behaviour for everybody. |
 
 If a task seems to need store logic written in Rust, stop and ask: that is a change of plan, not
 an implementation detail.

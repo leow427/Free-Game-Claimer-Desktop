@@ -183,6 +183,23 @@ it runs. When a store changes its pages, its file in `fake-store/` has to follow
 - Where the desktop puts a notification or the menu's icon: the test user gets the notification and the menu themselves, and on
   Windows stands in for the taskbar.
 
+## The container
+
+`container/` holds the image for servers; [container.md](container.md) says why it is built as it is. GitHub builds and tests it for every
+pull request, on Intel and on ARM (`.github/workflows/container.yml`). On a computer with Docker, from the repository's folder with
+its submodule:
+
+```bash
+docker build -f container/Dockerfile -t fgcd .
+container/test.sh fgcd                                                # the login, HTTPS, the window, messages, stop and start again
+docker build -f container/Dockerfile --target play -t fgcd-play .
+container/play.sh fgcd-play                                           # the fake store on the image's own desktop, nothing on your screen
+container/play.sh fgcd-play 1 "a captcha"                             # what comes after the image goes to the fake store
+```
+
+Neither test has a network, so no real store sees them. The second image is the first with the fake store and its tools added, and is
+for tests only.
+
 ## Trying a build without touching your session
 
 An unbundled binary's WebKit session is kept under its process name, so a copy under another

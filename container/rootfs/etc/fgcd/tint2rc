@@ -1,0 +1,39 @@
+# The bar at the bottom: a button for each window, so that a covered one is found, and the gift box.
+rounded = 0
+border_width = 0
+background_color = #20242b 100
+
+rounded = 4
+border_width = 0
+background_color = #3a414d 100
+
+panel_items = TSC
+panel_position = bottom center horizontal
+panel_size = 100% 40
+panel_padding = 8 4 8
+panel_background_id = 1
+panel_layer = top
+wm_menu = 0
+strut_policy = follow_size
+
+taskbar_mode = single_desktop
+taskbar_padding = 0 0 6
+task_text = 1
+task_icon = 1
+task_centered = 0
+task_maximum_size = 260 32
+task_padding = 8 4 8
+task_font = Noto Sans 10
+task_font_color = #d7dce4 100
+task_active_background_id = 2
+mouse_left = toggle_iconify
+mouse_middle = none
+mouse_right = none
+
+systray_padding = 8 4 8
+systray_icon_size = 28
+
+time1_format = %H:%M
+time1_font = Noto Sans 10
+clock_font_color = #d7dce4 100
+clock_padding = 8 0
