@@ -93,7 +93,9 @@ store, which lets you look around in a store with FGCD's sign-in. If you quit wh
 - **Epic Games:** FGCD usually claims one game at a check, because Epic asks for more captchas when claims come close
   together. Claim now takes them all.
 - **Prime Gaming** needs Amazon Prime. No Epic account? Untick Epic under Prime Gaming in the window.
-- **IndieGala:** signing in also turns on its daily Wheel of Fortune. You can untick it in the window.
+- **IndieGala:** sign in with your email and password. Its Google button brought us back to the home page, signed out. It may email
+  you a code when your internet address changes, as when a VPN goes on or off. If it refuses you in an ordinary browser too, FGCD
+  is not the cause. Signing in also turns on its daily Wheel of Fortune. You can untick it in the window.
 
 ### When a game needs you
 
