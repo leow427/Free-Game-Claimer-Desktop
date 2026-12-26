@@ -6,8 +6,8 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use tauri::Url;
 
-use super::game::{Claim, NOT_REACHED, Next, Report};
-use super::{codes, link};
+use super::game::{Claim, NOT_REACHED, Next, OTHER_ATTEMPTS_KEYS, Report};
+use super::{codes, link, listed};
 use super::options::Trigger;
 use super::renewal::{EPIC_LOGIN_KEY, reported_sign_in};
 use super::tabs::{EPIC_ATTEMPTS_KEY, LAST_EPIC_CHECKOUT_KEY, Reload};
@@ -27,7 +27,7 @@ pub struct PageMessage {
     host: String,
     message: Value,
     sender: Value,
-    answer_to: (u64, String, u64),
+    pub answer_to: (u64, String, u64),
 }
 
 impl Host {
@@ -65,7 +65,7 @@ impl Host {
         match event {
             PageEvent::Started(url) => {
                 // An order on its way (`reload`) goes to whichever page comes.
-                let is_order_lost = tab.reload.is_none() && tab.claim.as_ref().is_some_and(|claim| claim.is_order_lost(&url));
+                let is_order_lost = !tab.page.is_left() && tab.reload.is_none() && tab.claim.as_ref().is_some_and(|claim| claim.is_order_lost(&url));
                 tab.page.start(url);
                 if is_order_lost {
                     self.order_again(id);
@@ -313,9 +313,7 @@ impl Host {
         let others_left = claim.other_attempts_left(result, opened_url, &self.storage);
         let attempts_left = attempts_left.into_iter().filter_map(|(key, attempts)| Some((key, attempts?)));
         for (key, attempts) in attempts_left.chain(others_left) {
-            if let Err(error) = self.store_for_page(key, attempts) {
-                let _ = writeln!(std::io::stderr(), "fgcd: could not save {key}: {error}");
-            }
+            self.save_attempts(key, attempts);
         }
         if let Some(page) = link_page {
             self.store(link::LINK_PAGE_KEY, page);
@@ -334,5 +332,31 @@ impl Host {
             self.save_pending();
         }
         self.results.push((claim.title, result));
+    }
+
+    fn save_attempts(&mut self, key: &str, attempts: Value) {
+        if let Err(error) = self.store_for_page(key, attempts) {
+            let _ = writeln!(std::io::stderr(), "fgcd: could not save {key}: {error}");
+        }
+    }
+
+    /// At the end of a run. One that is cut off never opened the page that waited for its turn, nor those upstream was yet to
+    /// ask for: it notes the attempts at all of a store's games before it opens the first, except Epic's and GOG's.
+    pub fn forget_unopened(&mut self) {
+        for (address, _) in std::mem::take(&mut self.tabs_to_open) {
+            let url = Url::parse(&address).ok().filter(|url| listed::is_claim_page(&self.storage, url));
+            if let Some(url) = url {
+                self.end_claim(Claim::new(&self.storage, &url), &url);
+            }
+        }
+        if self.failure.is_none() {
+            return;
+        }
+        for key in OTHER_ATTEMPTS_KEYS.map(|(_, key)| key).into_iter().chain([STEAM_ATTEMPTS_KEY]) {
+            let left = listed::without_unopened(self.storage.get(key), self.started_at, &self.opened);
+            if left != *self.storage.get(key) {
+                self.save_attempts(key, left);
+            }
+        }
     }
 }

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::game::Claim;
+use super::page::Page;
 use super::store_pages::PageMessage;
 use super::tabs::{Reload, Tab};
 use super::{CALL_TIMEOUT, Host, HostEvent};
@@ -43,9 +44,13 @@ impl Host {
         match self.open_window(url.as_str(), "FGCD", false, &scripts, None) {
             Ok(window) => {
                 self.tabs.get_mut(&window).expect("the tab is open").is_renewal = true;
-                // Signed out, it would invite the user to sign in there, in a page that is about to be loaded again.
-                if let Some(tab) = self.tabs.get(&kept.tab).filter(|tab| tab.is_shown) {
-                    let _ = tab.window.hide();
+                // The page only waits for its answer, and Epic's two pages at once are the most memory FGCD ever takes. Not
+                // sent to an empty page instead: WebKit may keep the one before it.
+                if let Some(tab) = self.tabs.get_mut(&kept.tab) {
+                    let (_, page, id) = &kept.answer_to;
+                    tab.page.leave((page.clone(), *id));
+                    tab.mailbox.leave_page();
+                    let _ = tab.window.destroy();
                 }
                 self.renewal = Some(Renewal { window, since: Instant::now(), probed_at: None, tracker: Tracker::default(), kept });
             }
@@ -90,11 +95,16 @@ impl Host {
             claim.opened_at = before.opened_at;
         }
         tab.claim = Some(claim);
-        tab.page.leave();
-        tab.mailbox.leave_page();
-        let _ = tab.window.navigate(tab.opened_url.clone());
-        if tab.is_shown {
-            let _ = tab.window.show();
+        let (url, is_shown) = (tab.opened_url.clone(), tab.is_shown);
+        let window = self
+            .store_page(url.as_str())
+            .and_then(|(title, scripts)| self.build_window(id, url.clone(), &title, is_shown, &scripts));
+        match (window, self.tabs.get_mut(&id)) {
+            (Ok(window), Some(tab)) => {
+                tab.window = window;
+                tab.page = Page::awaited(url);
+            }
+            _ => self.close_tab(id),
         }
     }
 

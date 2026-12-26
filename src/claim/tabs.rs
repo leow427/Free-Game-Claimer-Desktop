@@ -1,4 +1,4 @@
-//! The tabs upstream's background opens: each is a window of its own, with the same id.
+//! The tabs upstream's background opens: each is a window of its own, and upstream knows both by the tab's id.
 
 use std::time::{Duration, Instant};
 
@@ -13,6 +13,7 @@ use super::page::Page;
 use super::summary::HELD;
 use super::{Host, HostEvent, listed};
 use crate::attempts::{Event, now_ms};
+use crate::extension::respond;
 use crate::flow::QuietTry;
 use crate::store_window;
 use crate::upstream::{UPSTREAM, epic_product_key, store_host};
@@ -24,6 +25,13 @@ pub const LAST_EPIC_CHECKOUT_KEY: &str = "fgcd:lastEpicCheckout";
 /// The webview says nothing of a page that fails to load, so a request tab that takes this long is given up. Short,
 /// so that upstream's retries, 60 s in all, get a fresh one.
 const REQUEST_TAB_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a request tab stays after an answer: upstream asks a host several things, some 5 s apart.
+const REQUEST_TAB_SPARE_TIME: Duration = Duration::from_secs(7);
+/// The same after a request that failed: a little longer than upstream ever waits before it asks again, so that a store in
+/// trouble does not get a page load with each retry.
+const RETRY_SPARE_TIME: Duration = Duration::from_secs(12);
+/// How long an open page keeps upstream's next one waiting: as long as upstream itself gives a page to load.
+const HOLD_UP_LIMIT: Duration = Duration::from_secs(60);
 
 pub struct Tab {
     pub window: WebviewWindow,
@@ -33,6 +41,10 @@ pub struct Tab {
     pub is_shown: bool,
     /// The host it makes the background's requests to; such a tab is no tab to upstream.
     pub fetches_for: Option<String>,
+    /// Stays when a renewal gives the tab a new window.
+    opened_at: Instant,
+    /// How long it stays for the next request, if it is a request tab.
+    pub kept_until: Instant,
     /// Epic's sign-in page, opened to renew the sign-in; no tab to upstream either.
     pub is_renewal: bool,
     /// Loaded again, after a renewal or by itself, and its new page is yet to be told to claim.
@@ -48,7 +60,11 @@ impl Tab {
 
     /// The run waits for it. The background no longer does.
     pub fn is_waited_for(&self) -> bool {
-        self.is_upstreams() && !self.claim.as_ref().is_some_and(Claim::is_over)
+        is_waited_for(self.is_upstreams(), self.claim.as_ref())
+    }
+
+    fn holds_up_next(&self, has_open_message: bool) -> bool {
+        holds_up_next(self.is_upstreams(), self.claim.as_ref(), has_open_message, self.opened_at.elapsed())
     }
 
     /// A request tab that landed on another site.
@@ -79,9 +95,21 @@ pub struct Reload {
 }
 
 impl Host {
-    pub fn create_tab(&mut self, address: &str) -> Result<Value, String> {
+    /// Upstream waits only for Epic's pages to close before it asks for the next one, and each page is a webview of its own.
+    pub fn open_next_tab(&mut self) {
+        let has_open_message = |id: u64| self.open_messages.values().any(|(tab, ..)| *tab == id);
+        if self.tabs.iter().any(|(id, tab)| tab.holds_up_next(has_open_message(*id))) {
+            return;
+        }
+        if let Some((address, responder)) = self.tabs_to_open.pop_front() {
+            let result = self.create_tab(&address);
+            respond(responder, result);
+        }
+    }
+
+    fn create_tab(&mut self, address: &str) -> Result<Value, String> {
         // Upstream also opens its own website, after an install.
-        let host = store_host(address).ok_or("FGCD opens only the stores' pages")?;
+        let (title, scripts) = self.store_page(address)?;
         let key = epic_product_key(address);
         if self.trigger == Trigger::Scheduled
             && let Some(key) = &key
@@ -90,19 +118,26 @@ impl Host {
         }
         // Only Epic's checkout may need the user, and it is slowed while hidden.
         let is_shown = self.trigger != Trigger::Scheduled && key.is_some();
-        let scripts: Vec<Value> = UPSTREAM
+        let id = self.open_window(address, &title, is_shown, &scripts, None)?;
+        // Before upstream's message, which a page that does not load never gets.
+        let tab = self.tabs.get_mut(&id).expect("the tab is open");
+        self.opened.push(tab.opened_url.clone());
+        if listed::is_claim_page(&self.storage, &tab.opened_url) {
+            tab.claim = Some(Claim::new(&self.storage, &tab.opened_url));
+        }
+        self.describe_tab(&json!({ "tabId": id }))
+    }
+
+    /// The title of a window for a store's page, and the scripts that may run in it.
+    pub fn store_page(&self, address: &str) -> Result<(String, Vec<Value>), String> {
+        let host = store_host(address).ok_or("FGCD opens only the stores' pages")?;
+        let scripts = UPSTREAM
             .scripts
             .iter()
             .filter(|script| !script.is_runtime || self.registered.iter().any(|registered| registered["id"] == script.id.as_str()))
             .map(|script| script.registration())
             .collect();
-        let id = self.open_window(address, &format!("Free Game Claimer Desktop: {host}"), is_shown, &scripts, None)?;
-        // Before upstream's message, which a page that does not load never gets.
-        let tab = self.tabs.get_mut(&id).expect("the tab is open");
-        if listed::is_claim_page(&self.storage, &tab.opened_url) {
-            tab.claim = Some(Claim::new(&self.storage, &tab.opened_url));
-        }
-        self.describe_tab(&json!({ "tabId": id }))
+        Ok((format!("Free Game Claimer Desktop: {host}"), scripts))
     }
 
     /// Whether a scheduled run may open this Epic game's page now, or why not.
@@ -139,6 +174,27 @@ impl Host {
     ) -> Result<u64, String> {
         let url = Url::parse(address).map_err(|error| error.to_string())?;
         let id = self.next_number();
+        let window = self.build_window(id, url.clone(), title, is_shown, scripts)?;
+        let tab = Tab {
+            window,
+            opened_url: url.clone(),
+            page: Page::awaited(url),
+            is_shown,
+            fetches_for,
+            opened_at: Instant::now(),
+            kept_until: Instant::now() + REQUEST_TAB_SPARE_TIME,
+            is_renewal: false,
+            reload: None,
+            mailbox: Mailbox::default(),
+            claim: None,
+        };
+        self.tabs.insert(id, tab);
+        Ok(id)
+    }
+
+    /// A window for tab `id`. Its label is its own: the window the tab had before may not be gone yet.
+    pub fn build_window(&mut self, id: u64, url: Url, title: &str, is_shown: bool, scripts: &[Value]) -> Result<WebviewWindow, String> {
+        let label = format!("tab-{}", self.next_number());
         let events = self.events.clone();
         let on_event = move |event| {
             let _ = events.send(HostEvent::Page(id, event));
@@ -149,29 +205,16 @@ impl Host {
             NewWindowResponse::Deny
         };
         let options = store_window::Options {
-            label: &format!("tab-{id}"),
+            label: &label,
             title,
-            url: url.clone(),
+            url,
             is_visible: is_shown,
             is_dry_run: self.trigger == Trigger::DryRun,
             asks_sign_in: false,
             handle: &self.handle,
             scripts,
         };
-        let window = store_window::open(&self.app, options, on_popup, on_event).map_err(|error| error.to_string())?;
-        let tab = Tab {
-            window,
-            opened_url: url.clone(),
-            page: Page::awaited(url),
-            is_shown,
-            fetches_for,
-            is_renewal: false,
-            reload: None,
-            mailbox: Mailbox::default(),
-            claim: None,
-        };
-        self.tabs.insert(id, tab);
-        Ok(id)
+        store_window::open(&self.app, options, on_popup, on_event).map_err(|error| error.to_string())
     }
 
     pub fn describe_tab(&self, call: &Value) -> Result<Value, String> {
@@ -228,12 +271,130 @@ impl Host {
         }
     }
 
-    pub fn close_stuck_request_tabs(&mut self) {
-        let stuck: Vec<u64> = self.tabs.iter().filter(|(_, tab)| tab.is_stuck()).map(|(id, _)| *id).collect();
-        stuck.into_iter().for_each(|id| self.close_tab(id));
+    /// Each is a webview of its own, so none stays that is stuck or has nothing left to do.
+    pub fn close_spent_request_tabs(&mut self) {
+        let now = Instant::now();
+        let is_unused = |id: u64, tab: &Tab| {
+            let has_call = self.open_calls.values().any(|call| call.tab == id);
+            tab.fetches_for.is_some() && is_spare(has_call, tab.kept_until, now)
+        };
+        let spent: Vec<u64> = self.tabs.iter().filter(|(id, tab)| tab.is_stuck() || is_unused(**id, tab)).map(|(id, _)| *id).collect();
+        spent.into_iter().for_each(|id| self.close_tab(id));
     }
+}
+
+fn is_waited_for(is_upstreams: bool, claim: Option<&Claim>) -> bool {
+    is_upstreams && !claim.is_some_and(Claim::is_over)
+}
+
+/// Whether upstream's next page waits for this tab, whose page may hang. `has_open_message`: the page waits for the
+/// background's answer. One that claims nothing may have asked for the next page that way, as one that lists a store's games
+/// does, and closes only after that has opened. A claim's page asks for none.
+fn holds_up_next(is_upstreams: bool, claim: Option<&Claim>, has_open_message: bool, open_for: Duration) -> bool {
+    let may_be_opener = claim.is_none() && has_open_message;
+    is_waited_for(is_upstreams, claim) && !may_be_opener && open_for < HOLD_UP_LIMIT
+}
+
+/// `Tab::kept_until` once a call to it was settled at `now`. Another one that failed before may still be asked again.
+pub fn kept_until(before: Instant, result: &Result<Value, String>, now: Instant) -> Instant {
+    let has_failed = result.as_ref().map_or(true, |answer| answer["status"].as_u64().is_some_and(|status| status >= 400));
+    before.max(now + if has_failed { RETRY_SPARE_TIME } else { REQUEST_TAB_SPARE_TIME })
+}
+
+/// Whether a request tab has had no call for long enough to be closed.
+fn is_spare(has_call: bool, kept_until: Instant, now: Instant) -> bool {
+    !has_call && now >= kept_until
+}
+
+/// The tab that has lost its window `label`: each comes with its window's label. None if FGCD closed that window itself, with
+/// its tab or for a renewal.
+pub fn tab_without_window<'a>(tabs: impl IntoIterator<Item = (u64, &'a str, &'a Page)>, label: &str) -> Option<u64> {
+    tabs.into_iter().find(|(_, window, page)| *window == label && !page.is_left()).map(|(id, ..)| id)
 }
 
 pub fn tab_id(call: &Value) -> u64 {
     call["tabId"].as_u64().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::game::Report;
+    use super::*;
+    use crate::storage::Storage;
+
+    #[test]
+    fn a_request_tab_is_closed_once_it_had_no_call_for_a_while() {
+        let opened = Instant::now();
+        let moment = Duration::from_millis(1);
+        assert!(!is_spare(true, opened, opened + REQUEST_TAB_SPARE_TIME * 20), "its first call takes long");
+        let answer = Ok(json!({ "status": 200 }));
+        let settled = opened + REQUEST_TAB_SPARE_TIME * 20;
+        let until = kept_until(opened, &answer, settled);
+        assert!(!is_spare(false, until, settled), "just answered");
+        assert!(!is_spare(false, until, settled + REQUEST_TAB_SPARE_TIME - moment));
+        assert!(is_spare(false, until, settled + REQUEST_TAB_SPARE_TIME));
+        assert!(!is_spare(true, until, settled + REQUEST_TAB_SPARE_TIME), "asked again meanwhile");
+        let again = settled + REQUEST_TAB_SPARE_TIME;
+        let until = kept_until(until, &answer, again);
+        assert!(!is_spare(false, until, again + REQUEST_TAB_SPARE_TIME - moment), "the wait starts anew");
+        assert!(is_spare(false, until, again + REQUEST_TAB_SPARE_TIME));
+    }
+
+    #[test]
+    fn a_request_tab_waits_for_upstream_to_ask_again() {
+        /// The longest of the waits, in milliseconds, that upstream's code has between the two.
+        fn longest(code: &str, from: &str, to: char) -> Duration {
+            let waits = code.split_once(from).unwrap().1.split_once(to).unwrap().0;
+            Duration::from_millis(waits.split(',').map(|wait| wait.trim().replace('_', "").parse().unwrap()).max().unwrap())
+        }
+        let retries = longest(include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/network.ts"), "RETRY_DELAYS_MS = [", ']');
+        let keys = include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/steamKeyFlow.ts");
+        let look_ups = longest(keys, "GIFT_LOOKUP_INTERVAL_MS = ", ';');
+        // A hidden page's timer may come a second late.
+        let late = Duration::from_secs(1);
+        let now = Instant::now();
+        let refused = |status: u16| Ok(json!({ "status": status }));
+        for failed in [refused(429), refused(503), Err("the page did not answer".into())] {
+            let until = kept_until(now, &failed, now);
+            assert!(until > now + retries + late, "{failed:?}");
+            assert_eq!(kept_until(until, &refused(200), now), until, "another request, answered meanwhile");
+        }
+        assert!(kept_until(now, &refused(200), now) > now + look_ups + late);
+    }
+
+    #[test]
+    fn a_page_of_upstreams_holds_up_the_next_until_it_is_done_or_a_minute_old() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        let mut claim = Claim::new(&storage, &"https://luna.amazon.com/claims/a-windows/dp/1".parse().unwrap());
+        let young = Duration::from_secs(5);
+        let moment = Duration::from_millis(1);
+        assert!(holds_up_next(true, None, false, young), "a page that lists or the wheel's, before it said anything");
+        assert!(!holds_up_next(true, None, true, young), "it may wait for the very page that is next");
+        assert!(holds_up_next(true, Some(&claim), true, young), "Steam's, while its game is added");
+        assert!(holds_up_next(true, Some(&claim), false, young));
+        assert!(holds_up_next(true, Some(&claim), false, HOLD_UP_LIMIT - moment));
+        assert!(!holds_up_next(true, Some(&claim), false, HOLD_UP_LIMIT));
+        assert!(!holds_up_next(false, None, false, young), "a request page, or the renewal's sign-in page");
+        claim.follow(&Report::read(&json!({ "action": "pendingRedemption", "data": { "add": { "code": "", "platform": "Windows" } } })));
+        assert!(claim.is_over());
+        assert!(!holds_up_next(true, Some(&claim), false, young), "left open for the user");
+    }
+
+    #[test]
+    fn only_a_window_fgcd_did_not_close_takes_its_tab_along() {
+        let url: Url = "https://store.epicgames.com/p/a".parse().unwrap();
+        let (mut page, other) = (Page::awaited(url.clone()), Page::awaited(url.clone()));
+        page.start(url.clone());
+        let gone = |label: &str, window: &str, page: &Page| tab_without_window([(1, window, page), (3, "tab-4", &other)], label);
+        assert_eq!(gone("tab-2", "tab-2", &page), Some(1), "closed by the user, or crashed");
+        assert_eq!(gone("tab-4", "tab-2", &page), Some(3));
+        assert_eq!(gone("tab-1", "tab-2", &page), None, "a tab's number is not its window's");
+        page.leave(("a".into(), 1));
+        assert_eq!(gone("tab-2", "tab-2", &page), None, "closed for the renewal");
+        assert_eq!(gone("tab-4", "tab-2", &page), Some(3), "the sign-in page's window");
+        let next = Page::awaited(url);
+        assert_eq!(gone("tab-2", "tab-5", &next), None, "the old window's end is told only now");
+        assert_eq!(gone("tab-5", "tab-5", &next), Some(1));
+    }
 }

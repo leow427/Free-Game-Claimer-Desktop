@@ -11,15 +11,17 @@ It all happens in the claim run's host, `src/claim/renewal.rs`. Upstream sees on
 1. A claim tab's script finds the store signed out and sends `epicClaimSignedOut`, then waits for the answer before it asks
    to close its tab. The first time in a run, the host keeps that message back: no answer, not passed on, not followed.
 2. The host opens Epic's sign-in address (`signin::sign_in_url`) in a hidden window, in every kind of run. Only Epic's content
-   scripts run in it, popups are refused, and it is no tab to upstream. A claim window that is shown is hidden meanwhile: its
-   signed-out page would invite the user to sign in there, and the renewal's end would cut that off.
+   scripts run in it, popups are refused, and it is no tab to upstream. Once it is open, the host closes the claim
+   tab's window, shown or not: Epic's two pages at once were FGCD's memory peak, and the claim page only waits for its answer.
+   To upstream the tab stays open. If the sign-in window does not open, the claim page stays and the message is passed on at once.
 3. **Renewed** means: that very window reports `local:epicLoggedIn` as `true`, which upstream's script does on the store page
    that Epic's sign-in page leads back to. `false` is ignored, since the page may still move on. The host then closes the
-   window, loads the claim tab's `opened_url` in the claim tab again, and sends that page `claimGames` once it has
-   loaded and its script listens, as upstream does with a new tab. A claim window that was hidden is shown again.
-4. **Not renewed** means: 60 s have passed, or either window is gone. The host closes the hidden window and passes the kept
-   message on, as it would have at once before. The claim window stays hidden, and upstream closes its tab at once. Upstream
-   then records "signed out", forgets the attempt and stops, and the tray asks the user to sign in.
+   window, opens a new one for the claim tab with its `opened_url`, and sends that page `claimGames` once it has
+   loaded and its script listens, as upstream does with a new tab. It is shown if the one before it was.
+4. **Not renewed** means: 60 s have passed, the sign-in window is gone, or the claim tab was closed. The host closes the
+   sign-in window and passes the kept message on, as it would have at once before. Upstream records "signed out" and forgets
+   the attempt. Its answer closes the claim tab: the page would have asked for that next, but is gone. Upstream then stops, and
+   the tray asks the user to sign in.
 5. Not at all before a claim run has once started with Epic signed in (`fgcd:epicWasSignedIn`) or claimed a game there: a new
    user who starts a claim before signing in would wait a minute for nothing. Until Dec 24 2026 only their first claim was
    spared that.
@@ -30,9 +32,13 @@ few hours: the user is asked, once, as now.
 
 ## Details that matter
 
-- **The reload.** A reply that was asked of the old page must not count for the new one, and `claimGames` must not go to the old
-  page: its script takes the message and ignores it. A page that does not take it within `CALL_TIMEOUT` is closed. The claim
-  counts as not told (`is_told`) until the new page took it, so such a game reads "not tried, its page did not load or answer".
+- **The closed window.** It goes a moment after the host closed it. What it still says of its page counts for nothing, and its
+  end or a crash that crosses with it neither ends the renewal nor closes the tab. So each window has a label of its own, and
+  a tab is found by the label of the window it has now. Only the answer to the kept message closes the tab, not one to an
+  earlier message of the page.
+- **The new page.** A reply that was asked of the old page must not count for the new one. A page that does not take
+  `claimGames` within `CALL_TIMEOUT` is closed. The claim counts as not told (`is_told`) until the new page took it, so such a
+  game reads "not tried, its page did not load or answer".
 - **The hidden window's page** may only set `local:epicLoggedIn`. Its messages are refused.
 - **The tray** shows "Signed out, choose Sign in" and its "!" for that while nothing runs, and during a run only once the badge
   is "!", which upstream sets when a claim tells a problem. Before that the run may be about to renew the sign-in.

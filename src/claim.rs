@@ -25,7 +25,7 @@ mod store_pages;
 mod summary;
 mod tabs;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -64,7 +64,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(65);
 /// page shown to the user stays longer.
 const TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const SHOWN_TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-/// More than any honest run: an Epic tab takes at most 15 minutes and there are a few.
+/// More than any honest run: an Epic tab takes at most 15 minutes and there are a few, and any other tab holds up the next
+/// for at most a minute.
 const RUN_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// What a browser says when a page has no listener for a message; upstream then sends it again.
@@ -198,6 +199,11 @@ struct Host {
     events: Sender<HostEvent>,
     handle: Handle,
     tabs: HashMap<u64, Tab>,
+    /// The addresses upstream asked to open, in its order. It waits for each answer without a time limit.
+    tabs_to_open: VecDeque<(String, UriSchemeResponder)>,
+    /// Those it got a tab for in this run, which began at `started_at`.
+    opened: Vec<Url>,
+    started_at: u64,
     open_calls: HashMap<u64, OpenCall>,
     /// The hosts asked for the background, and whether they ever answered.
     asked_hosts: HashMap<String, bool>,
@@ -248,6 +254,9 @@ impl Host {
             events,
             handle: Handle::new(),
             tabs: HashMap::new(),
+            tabs_to_open: VecDeque::new(),
+            opened: Vec::new(),
+            started_at: now_ms(),
             open_calls: HashMap::new(),
             asked_hosts: HashMap::new(),
             open_messages: HashMap::new(),
@@ -294,9 +303,11 @@ impl Host {
             }
             self.announce_changes();
             self.expire_calls();
-            self.close_stuck_request_tabs();
+            self.close_spent_request_tabs();
             self.probe_renewal();
             self.expire_renewal();
+            // After all that closes a tab, and before `is_over`, which counts the open ones.
+            self.open_next_tab();
             self.exchange_with_pages();
             if let Some(reason) = overdue(self.background_state.is_started, started.elapsed()) {
                 self.failure = Some(reason.into());
@@ -342,6 +353,7 @@ impl Host {
     fn finish(mut self) -> i32 {
         let open: Vec<u64> = self.tabs.keys().copied().collect();
         open.into_iter().for_each(|id| self.close_tab(id));
+        self.forget_unopened();
         // The first run counts for upstream's interval even when the user started it, as one its alarms start does.
         let is_counted = *self.storage.get(LAST_OPENED_KEY) != self.last_opened;
         let fired = std::mem::take(&mut self.fired);
@@ -385,8 +397,9 @@ impl Host {
                 if label == BACKGROUND_WINDOW {
                     self.failure.get_or_insert("upstream's background page is gone".into());
                 }
-                // Closed by the user, its page crashed, or `close_tab` closed it a moment ago and now finds nothing.
-                if let Some(id) = label.strip_prefix("tab-").and_then(|id| id.parse().ok()) {
+                // Closed by the user, or its page crashed.
+                let tabs = self.tabs.iter().map(|(id, tab)| (*id, tab.window.label(), &tab.page));
+                if let Some(id) = tabs::tab_without_window(tabs, &label) {
                     if has_crashed {
                         self.note_crash(id);
                     }
@@ -471,6 +484,10 @@ impl Host {
         let Some((tab, page, id)) = call["key"].as_u64().and_then(|key| self.open_messages.remove(&key)) else {
             return;
         };
+        // Upstream has noted what the page said. Its window is closed, so it can no longer ask to close its tab.
+        if self.tabs.get(&tab).is_some_and(|tab| tab.page.is_over_with(&page, id)) {
+            return self.close_tab(tab);
+        }
         let answer = match call["error"].as_str() {
             Some(error) => json!({ "page": page, "id": id, "error": error }),
             None => json!({ "page": page, "id": id, "value": call["value"] }),
