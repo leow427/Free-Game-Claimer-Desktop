@@ -1,7 +1,7 @@
-# FGCD in a container (draft)
+# FGCD in a container
 
-**A draft, written Dec 25 2026.** Nothing here is built or tested. "Decided" is the owner's word, "How it is built" is the proposal of
-Dec 26 2026, which the owner has not confirmed yet. What FGCD is and how it claims is in [plan.md](plan.md).
+The files are in `container/`. "Decided" is the owner's word. "For the owner to review" has the questions that came up while it was
+built, with the answer it was built with. What FGCD is and how it claims is in [plan.md](plan.md).
 
 ## What we want
 
@@ -14,13 +14,13 @@ meanwhile. It is also the way people with a server expect to install things.
 ## Decided
 
 - The full version is the goal, not a trial image alone (the owner, Dec 25 2026).
-- It is tested on the owner's Mac first (the owner, Dec 25 2026).
-- What we do and why is understood and agreed on before anything is installed or built (the owner, Dec 25 2026).
+- It is tested on a home server of the owner's, not on the Mac (the owner, Dec 26 2026).
+- It is planned to meet as few captchas as possible, and so that Epic and the other stores most likely work (the owner, Dec 26 2026).
 - It is for a server or NAS at home. A rented server is at the user's own risk: it may work, but we neither test nor promise it
   (the owner, Dec 25 2026). Why: at home the stores see the connection the user always has, and the page with the sign-ins stays inside the
   home network. A rented server has neither. The README has to say so, and has to warn against opening the page to the internet.
 
-## How it is built (proposed Dec 26 2026)
+## How it is built (Dec 26 2026)
 
 FGCD's own code stays as it is, as far as we know now. Everything new is in a folder `container/`.
 
@@ -33,12 +33,27 @@ FGCD's own code stays as it is, as far as we know now. Everything new is in a fo
 | Data | One folder, `/config` | An update keeps the sign-ins |
 | Messages | A small notification program (dunst) passes FGCD's notifications to [Apprise](https://github.com/caronc/apprise), if the user gives it an address | No change in FGCD, and ntfy, Discord, Telegram, Gotify and email work with one setting |
 | Scheduled runs | Windows stay hidden, as on a computer | Looked at again only if Epic stalls |
-| Main window | Opens again when closed | Otherwise the page would be empty |
+| Closed windows | A bar at the bottom has a button for each window and the gift box, whose menu opens FGCD's window again | As on a computer, and FGCD's texts about the gift box stay true. It also finds a window that another one covers |
+| Links | A small window shows the address and copies it | There is no browser in the container |
 | Stopping | A claim that is going on gets up to a minute | It takes about 12 s |
 | If Epic refuses | The container still comes, for the other stores, and the README says so | Steam, GOG, Prime Gaming and IndieGala are worth it |
 
-**To find out while building:** whether the gift box's menu shows on that desktop, how much memory it takes, and what a link that
-wants to open in a browser should do there.
+## Few captchas, and stores that work
+
+What makes a store ask, as far as FGCD's own log and other projects show, and what the container does about it. Nothing here disguises
+anything (AGENTS.md): it is an ordinary browser engine on an ordinary desktop, used from the user's own home.
+
+| What helps | How |
+|---|---|
+| Epic checkouts far apart: 8 of 11 within 3 hours of another met a captcha, 0 of 2 later ones | FGCD's scheduled runs do that already. The README advises against Claim now for several Epic games |
+| The connection the user always has | For servers at home. No VPN, no rented server. IndieGala seems to sign out a visit from another address, and here signing in and claiming use the same one |
+| The same returning visitor | The sign-ins and the browser's data are in `/config` and outlive updates |
+| One FGCD for each account | The README says to turn a store off in the other one, or both claim the same game at once |
+| A browser engine that lacks nothing | Graphics (computed, or by the server's card with `/dev/dri`), video, fonts and emoji are installed. A bare image leaves them out, and a check that draws something then fails or loops |
+| A new browser engine | Ubuntu 24.04 gets WebKitGTK's newest versions. An image has to be built anew for them |
+| The user's true time zone and language | `TZ` and `LANG`. A container is in UTC unless told otherwise |
+| Somebody to solve the captcha that comes all the same | A message to the phone, then the page |
+
 
 ## The idea in one picture
 

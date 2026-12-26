@@ -14,7 +14,7 @@ RUN npm run bundle
 # The same system as the last stage, so that FGCD meets the libraries it was built with.
 FROM ubuntu:24.04 AS app
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev
+    ca-certificates build-essential pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libdbus-1-dev
 COPY --from=rust:1.99-slim-bookworm /usr/local/rustup /usr/local/rustup
 COPY --from=rust:1.99-slim-bookworm /usr/local/cargo /usr/local/cargo
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
