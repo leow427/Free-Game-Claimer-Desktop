@@ -1,7 +1,7 @@
 # FGCD in a container (draft)
 
-**A draft to talk about, written Dec 25 2026.** Nothing here is built or tested, and nothing is decided except what "Decided"
-says. A decision moves there with its reason. What FGCD is and how it claims is in [plan.md](plan.md).
+**A draft, written Dec 25 2026.** Nothing here is built or tested. "Decided" is the owner's word, "How it is built" is the proposal of
+Dec 26 2026, which the owner has not confirmed yet. What FGCD is and how it claims is in [plan.md](plan.md).
 
 ## What we want
 
@@ -19,6 +19,26 @@ meanwhile. It is also the way people with a server expect to install things.
 - It is for a server or NAS at home. A rented server is at the user's own risk: it may work, but we neither test nor promise it
   (the owner, Dec 25 2026). Why: at home the stores see the connection the user always has, and the page with the sign-ins stays inside the
   home network. A rented server has neither. The README has to say so, and has to warn against opening the page to the internet.
+
+## How it is built (proposed Dec 26 2026)
+
+FGCD's own code stays as it is, as far as we know now. Everything new is in a folder `container/`.
+
+| Question | Choice | Why |
+|---|---|---|
+| Form | One Docker image for Intel/AMD and ARM, and one compose file | Works in Docker, Podman, Portainer, Unraid, Synology and TrueNAS |
+| Base | `jlesage/baseimage-gui`, Ubuntu 24.04, a fixed version | About 100 MB. FGCD is tested on Ubuntu 24.04 already, and it gets the browser engine's fixes. LinuxServer's Selkies base does the same but is built for whole desktops, with `sudo` without a password: too much beside store sign-ins |
+| FGCD in it | Built from this repository, not from the `.deb` | FGCD's own updates are off by that |
+| Login | No start without a password. HTTPS only, reachable in the home network. The base's second way in, VNC without a password, is off | A server is used from another computer |
+| Data | One folder, `/config` | An update keeps the sign-ins |
+| Messages | A small notification program (dunst) passes FGCD's notifications to [Apprise](https://github.com/caronc/apprise), if the user gives it an address | No change in FGCD, and ntfy, Discord, Telegram, Gotify and email work with one setting |
+| Scheduled runs | Windows stay hidden, as on a computer | Looked at again only if Epic stalls |
+| Main window | Opens again when closed | Otherwise the page would be empty |
+| Stopping | A claim that is going on gets up to a minute | It takes about 12 s |
+| If Epic refuses | The container still comes, for the other stores, and the README says so | Steam, GOG, Prime Gaming and IndieGala are worth it |
+
+**To find out while building:** whether the gift box's menu shows on that desktop, how much memory it takes, and what a link that
+wants to open in a browser should do there.
 
 ## The idea in one picture
 
@@ -70,7 +90,7 @@ the handling of file permissions. It exists for Intel/AMD and ARM and has the MI
 
 ### 4. A login that cannot be left out
 
-**What:** the container refuses to start without a password, uses HTTPS, and at first answers only on the computer it runs on.
+**What:** the container refuses to start without a password, uses HTTPS, and answers in the home network.
 
 **Why:** FGCD had no door to the network until now. Whoever opens this page is signed in to the user's stores, Amazon included. The base has no
 login unless one is set, so we have to insist on it.
@@ -88,8 +108,8 @@ all of it in one place already.
 
 ### 6. Messages to the phone
 
-**What:** when a captcha waits or a store has signed the user out, a message goes to a service of the user's choice, at first
-[ntfy](https://ntfy.sh). Off until the user sets it up.
+**What:** when a captcha waits or a store has signed the user out, a message goes to a service of the user's choice, such as
+[ntfy](https://ntfy.sh) or Discord. Off until the user sets it up.
 
 **Why:** FGCD's notifications appear on its desktop, which nobody looks at here. Without this a sign-out goes unnoticed and
 FGCD claims nothing for weeks.
@@ -125,31 +145,21 @@ FGCD has never claimed on Epic on Linux, in a container or not. Its real claim o
   with FGCD's Linux engine. The one it names hides its graphics details, which FGCD does not.
 
 Reading more does not answer this. A sign-in by hand and a dry run do, and a dry run stops before the order. Hence Epic is
-tried as soon as the container starts at all, before the parts 4 to 8.
+tried as soon as the container starts and has its login, before the parts 6 to 8.
 
 **If Epic refuses:** the rule in AGENTS.md stays, no work-around for a bot check. Then the container is for Steam, GOG, IndieGala and Prime
-Gaming, or we drop it.
+Gaming, and the README says so.
 
 ## The order
 
-1. A container app on the Mac. Containers are Linux, so a Mac needs a small Linux machine in the background. Colima does that without a window.
-2. FGCD starts in the container and its window shows in the browser (parts 1 to 3 and 5).
-3. Epic: a sign-in by hand and a dry run. Then we talk again.
-4. The rest: the login, the messages, updates, stopping (parts 4 and 6 to 8).
-5. Tests: the fake store in the container on GitHub, for Intel/AMD and ARM. On the Mac restarts, sign-ins that last and a scheduled run.
-6. A file to copy, a section in the README, and what was decided and tested in plan.md.
-7. Publishing the image. That is a release, so the owner is asked first.
+1. Colima and Docker's command line on the owner's Mac. Containers are Linux, so a Mac needs a small Linux machine in the background.
+2. The image: FGCD starts in it, and its window shows in the browser behind the login (parts 1 to 5).
+3. Epic: the owner signs in by hand, then a dry run. The result goes into plan.md, whatever it is.
+4. The rest: messages, the window that comes back, stopping, restarts (parts 6 to 8).
+5. Tests on GitHub, on Intel/AMD and on ARM: no start without a password, nothing readable without the login, sign-ins kept over a
+   restart, and the fake store played inside the image.
+6. The compose file and a section in the README, then a pull request.
+7. Publishing the image on GitHub's registry, with a rebuild every week for the browser engine's fixes. That is a release, so the owner is asked first.
 
 **What the Mac cannot show:** it tests the ARM image, while most servers need the one for Intel/AMD. It also uses a home connection, so
 it says nothing about rented servers, which stores may trust less.
-
-## To talk about
-
-1. **If Epic refuses, is it still worth it?**
-2. **Is a picture of a desktop in the browser good enough to use?** It is little work, but clumsy on a phone.
-3. **How strict is the login?** Suggested: no start without a password. Part 4 also says that the page answers only on the computer it
-   runs on at first. A home server is mostly used from another computer, so that may have to become the home network.
-4. **Who sends the messages, a helper or FGCD itself?** And is ntfy enough at first?
-5. **Are the windows of a scheduled run shown on the virtual desktop?** On a computer they are not, so that they disturb nobody, and a
-   hidden page is slowed (measured on macOS only). In a container they would disturb nobody. But a page would then say "visible" while nobody
-   looks, which plan.md calls close to a work-around for bot checks. Suggested: hidden as everywhere, unless the try on Epic stalls.
