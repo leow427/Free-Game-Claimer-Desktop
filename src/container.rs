@@ -1,5 +1,5 @@
 //! FGCD in its container (docs/container.md). Its main window is a web page there (src/web.rs), and the stores' windows are on a
-//! desktop that nobody looks at: this finds them, so that the page can show the one that needs the user (page/web-desktop.tsx).
+//! desktop that nobody looks at: this finds them, so that the page can show the one that needs the user (page/web-news.ts).
 
 use std::process::Command;
 

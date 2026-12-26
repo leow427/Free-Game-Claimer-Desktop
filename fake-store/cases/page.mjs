@@ -51,16 +51,23 @@ export const cases = [
         const window = await user.window("Sign in to Epic Games");
         await user.reads(window, "Password");
         await visitor.picture("a sign-in");
+        // A person too waits for the cursor and for their own words: a click can overtake keys that the window has yet to take.
         await visitor.clickAt(await user.place(window, "Email Address"));
+        await user.holds(window, "Email Address", "");
         await visitor.page.keyboard.type(ACCOUNT.email, { delay: 20 });
+        await user.holds(window, "Email Address", ACCOUNT.email);
         await visitor.clickAt(await user.place(window, "Password"));
+        await user.holds(window, "Password", "");
         // As a password manager's user does it.
         await visitor.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
         await visitor.page.evaluate((text) => navigator.clipboard.writeText(text), ACCOUNT.password);
         await visitor.button("Paste").click();
+        await user.holds(window, "Password", ACCOUNT.password);
         await visitor.clickAt(await user.place(window, "Continue"));
         await visitor.panel(false, 60_000);
-        await visitor.reads("Nothing needs you");
+        await visitor.page.locator("li", { hasText: "Epic Games" }).getByText("Signed in", { exact: true }).first().waitFor();
+        // The other store that is on from the start.
+        await visitor.reads("Sign in to IndieGala");
         equal(app.stored()["local:epicLoggedIn"], true);
 
         await visitor.button("Claim now").click();
@@ -118,9 +125,11 @@ export const cases = [
         await user.reads(window, "Password");
         for (const [field, text] of [["Email Address", ACCOUNT.email], ["Password", ACCOUNT.password]]) {
             await visitor.clickAt(await user.place(window, field));
+            await user.holds(window, field, "");
             await visitor.button("Keyboard").tap();
             // As a phone's keyboard gives it to the page: letter by letter, and no keys.
             for (const letter of text) await visitor.page.keyboard.insertText(letter);
+            await user.holds(window, field, text);
         }
         await visitor.picture("a sign-in on a phone");
         await visitor.clickAt(await user.place(window, "Continue"));

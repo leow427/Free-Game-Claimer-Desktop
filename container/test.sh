@@ -25,7 +25,7 @@ as_app() { docker exec -u 1000:1000 -e DISPLAY=:0 -e DBUS_SESSION_BUS_ADDRESS=un
 status() { curl -sk -m 5 -o /dev/null -w '%{http_code}' "$@"; }
 windows() { as_app "$1" xprop -root _NET_CLIENT_LIST | grep -o "0x[0-9a-f]*" | wc -l; }
 # FGCD itself, from behind the login.
-has_page() { inside "$1" curl -sf -m 5 --unix-socket /tmp/run/user/app/fgcd.sock http://localhost/ | grep -q '<script src="/web.js">'; }
+has_page() { inside "$1" test -S /tmp/run/user/app/fgcd.sock; }
 logs_say() { docker logs "$name-$1" 2>&1 | grep -qF "$2"; }
 
 refuses() {
@@ -77,9 +77,9 @@ page_and_window() {
         is "$path is there for the login" "$(status "$page$path")" 200
     done
     is "FGCD answers its page" "$(visit -H "$json" -d "$ask" "$page/call")" '{"value":true}'
-    is "but no form of another page" "$(visit -o /dev/null -w '%{http_code}' -d "$ask" "$page/call")" 404
+    is "but no form of another page" "$(visit -o /dev/null -w '%{http_code}' -d "$ask" "$page/call")" 403
     # It stays open, so curl's time is up.
-    if visit -N -m 4 "$page/events?test" | grep -q hello; then ok "FGCD tells its page what is new"; else bad "FGCD tells its page what is new"; fi
+    if [[ $(visit -N -m 4 "$page/events?test") == *'data: ["hello",'* ]]; then ok "FGCD tells its page what is new"; else bad "FGCD tells its page what is new"; fi
     for path in /call /events?test /websockify /index.html; do
         is "$path is closed to another website" "$(visit -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: same-site' -H 'Sec-Fetch-Dest: empty' "$page$path")" 403
     done

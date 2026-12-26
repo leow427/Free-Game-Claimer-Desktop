@@ -12,9 +12,10 @@ export class Visitor {
     /** With the page of `app` in front of them, still at its login. `kind`: what Playwright's newContext takes, such as a phone's screen. */
     static async arrive(app, kind) {
         const visitor = new Visitor();
-        // The page itself sends a bug report. Its own sandbox needs rights a container does not have.
-        const args = [`--host-resolver-rules=MAP formspree.io 127.0.0.1:${app.server.port}`];
-        visitor.browser = await chromium.launch({ chromiumSandbox: false, args });
+        // The page itself sends a bug report, so whatever is not the page's goes to the fake store's proxy.
+        const proxy = { server: `http://127.0.0.1:${app.server.port}`, bypass: "127.0.0.1" };
+        // Its own sandbox needs rights a container does not have.
+        visitor.browser = await chromium.launch({ chromiumSandbox: false, proxy });
         const context = await visitor.browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, ...kind });
         context.setDefaultTimeout(20_000);
         visitor.page = await context.newPage();
@@ -49,7 +50,7 @@ export class Visitor {
         mkdirSync(pictures, { recursive: true });
         // What slides or fades has come to rest.
         await this.page.waitForTimeout(800);
-        await this.page.screenshot({ path: join(pictures, `${name.replaceAll(" ", "-")}.png`) });
+        await this.page.screenshot({ path: join(pictures, `${name.replaceAll(/\W+/g, "-")}.png`) });
     }
 
     leave = () => this.browser.close();

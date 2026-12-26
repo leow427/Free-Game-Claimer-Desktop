@@ -89,6 +89,8 @@ Claim now and scheduled runs include it from then on.
   signs in), and one in a scheduled run. Windows has both. It needs a new test machine first: the owner had the old ones cleared.
 - [ ] **The container at the real stores** ([container.md](container.md)): the owner signs in to Epic by hand on its page, then a dry run,
   then a claim (**owner**). It is a Linux test machine too, so it can answer the items around this one.
+- [ ] **The container's page on a real phone** (**owner**): the keyboard, scrolling with two fingers and the edges of the screen in a store's window.
+  The fake store plays a phone's size and its taps, not its keyboard.
 - [ ] **Publish the container's image** (**owner** decides), built anew every week for the browser engine's fixes. Until then the compose
   file builds it on the user's server.
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in FGCD's window and the form the other time. If
@@ -223,3 +225,5 @@ Solved, but each cost time and could again.
 - Tests that search source text must not count on `\n`: Windows checks files out with `\r\n`.
 - On a Linux test machine, start FGCD as the desktop does (`systemd-run --user --scope`), not as a systemd service. When FGCD restarts
   itself after an update, systemd ends the new one together with the service of the old one.
+- An nginx `location` with an `error_page` of its own takes over none of the server's. The container's page answered 401 in place of leading to
+  the login, because it had one for "FGCD is starting".
