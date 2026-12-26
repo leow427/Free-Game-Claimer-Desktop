@@ -38,7 +38,8 @@ RUN add-pkg \
     libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libdbus-1-3 \
     libgl1-mesa-dri libegl1 libgles2 gstreamer1.0-plugins-good gstreamer1.0-gl gstreamer1.0-libav \
     fonts-liberation fonts-noto-core fonts-noto-color-emoji adwaita-icon-theme \
-    tint2 dunst apprise yad xclip procps
+    tint2 dunst apprise yad xclip procps x11-utils locales \
+    && localedef -i en_US -f UTF-8 en_US.UTF-8
 COPY --from=app /usr/bin/fgcd /usr/bin/fgcd
 COPY container/rootfs/ /
 # The stores' sign-ins are behind this page, so it has a login and HTTPS, and VNC, the base's second way in, is off.

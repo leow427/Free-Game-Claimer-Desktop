@@ -49,9 +49,9 @@ anything (AGENTS.md): it is an ordinary browser engine on an ordinary desktop, u
 | The connection the user always has | For servers at home. No VPN, no rented server. IndieGala seems to sign out a visit from another address, and here signing in and claiming use the same one |
 | The same returning visitor | The sign-ins and the browser's data are in `/config` and outlive updates |
 | One FGCD for each account | The README says to turn a store off in the other one, or both claim the same game at once |
-| A browser engine that lacks nothing | Graphics (computed, or by the server's card with `/dev/dri`), video, fonts and emoji are installed. A bare image leaves them out, and a check that draws something then fails or loops |
+| A browser engine that lacks nothing | English as its language, which FGCD is tested with; the base has none. Graphics (computed, or by the server's card with `/dev/dri`), video, fonts and emoji are installed. A bare image leaves them out, and a check that draws something then fails or loops |
 | A new browser engine | Ubuntu 24.04 gets WebKitGTK's newest versions. An image has to be built anew for them |
-| The user's true time zone and language | `TZ` and `LANG`. A container is in UTC unless told otherwise |
+| The user's true time zone | `TZ`. A container is in UTC unless told otherwise |
 | Somebody to solve the captcha that comes all the same | A message to the phone, then the page |
 
 ## The idea in one picture

@@ -1,12 +1,12 @@
 #!/bin/bash
-# What has to hold for the image, seen from outside: container/test.sh <image>. It needs Docker and curl, opens no page of a store
+# What has to hold for the image, seen from outside: container/test.sh <image>. It needs Linux with Docker and curl, opens no page of a store
 # and removes its containers and folders again. The parts run at the same time, so it takes about a minute.
 set -uo pipefail
 image=${1:?which image}
 password=correct-horse-battery
 name=fgcd-test-$$
 work=$(mktemp -d)
-trap 'docker rm -f "$name-a" "$name-b" > /dev/null 2>&1; docker run --rm -v "$work:/work" --entrypoint rm "$image" -rf /work/a /work/b; rm -rf "$work"' EXIT
+trap 'docker rm -f "$name-a" "$name-b" > /dev/null 2>&1; docker network rm "$name" > /dev/null; docker run --rm -v "$work:/work" --entrypoint rm "$image" -rf /work/a /work/b; rm -rf "$work"' EXIT
 
 ok() { echo "ok      $1"; }
 bad() { echo "FAILED  $1"; touch "$work/failed"; }
@@ -14,17 +14,17 @@ is() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: expected '$3', got '$2'";
 # until_true <seconds> <command...>
 until_true() { local end=$((SECONDS + $1)); shift; until "$@" > /dev/null 2>&1; do [ $SECONDS -lt $end ] || return 1; sleep 0.5; done; }
 
-# No network for a test copy: it must not ask the real stores for anything. Its page is asked for from inside.
+# A network that ends at this computer: a test copy must not ask the real stores for anything.
+docker network create --internal "$name" > /dev/null || exit 1
 start() {
     local own=$1; shift
-    docker run -d --name "$name-$own" --network none -v "$work/$own:/config" -e "WEB_AUTHENTICATION_PASSWORD=$password" "$@" "$image" > /dev/null
+    docker run -d --name "$name-$own" --network "$name" -v "$work/$own:/config" -e "WEB_AUTHENTICATION_PASSWORD=$password" "$@" "$image" > /dev/null
 }
 inside() { docker exec "$name-$1" "${@:2}"; }
 as_app() { docker exec -u 1000:1000 -e DISPLAY=:0 -e DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus.base "$name-$1" "${@:2}"; }
-status() { inside a curl -sk -o /dev/null -w '%{http_code}' "$@"; }
+status() { curl -sk -m 5 -o /dev/null -w '%{http_code}' "$@"; }
 titles() { as_app "$1" sh -c 'for id in $(xprop -root _NET_CLIENT_LIST | grep -o "0x[0-9a-f]*"); do xprop -id "$id" WM_NAME; done'; }
 has_window() { titles "$1" | grep -q '"Free Game Claimer Desktop"'; }
-answers() { [ "$(status https://localhost:5800/)" = 302 ]; }
 
 refuses() {
     local why=$1 out; shift
@@ -37,15 +37,18 @@ refuses() {
 
 page_and_window() {
     start a -e FGCD_NOTIFY_URLS=json://127.0.0.1:9999
-    until_true 40 answers || { bad "the page answers"; docker logs "$name-a" | tail -30; return; }
-    is "the page leads to the login" "$(status https://localhost:5800/)" 302
-    is "the desktop's connection is closed without a login" "$(status -H 'Connection: Upgrade' -H 'Upgrade: websocket' https://localhost:5800/websockify)" 302
-    is "no page without HTTPS" "$(status http://localhost:5800/)" 400
-    local login=(-X POST --data-urlencode username=fgcd -b "login_success_url=/;login_failure_url=/login/" https://localhost:5800/login/login)
-    inside a curl -sk -c /tmp/wrong -o /dev/null --data-urlencode password=wrong-password "${login[@]}"
-    is "a wrong password opens nothing" "$(status -b /tmp/wrong https://localhost:5800/)" 302
-    inside a curl -sk -c /tmp/right -o /dev/null --data-urlencode "password=$password" "${login[@]}"
-    is "the right one opens the page" "$(status -b /tmp/right https://localhost:5800/)" 200
+    local at page
+    at=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name-a")
+    page=https://$at:5800
+    until_true 40 curl -sk -m 5 "$page/" || { bad "the page answers"; docker logs "$name-a" | tail -30; return; }
+    is "the page leads to the login" "$(status "$page/") $(curl -sk -m 5 -o /dev/null -w '%{redirect_url}' "$page/")" "302 $page/login/"
+    is "the desktop's connection is closed without a login" "$(status -H 'Connection: Upgrade' -H 'Upgrade: websocket' "$page/websockify")" 302
+    is "no page without HTTPS" "$(status "http://$at:5800/")" 400
+    local login=(-X POST --data-urlencode username=fgcd -b "login_success_url=/;login_failure_url=/login/" "$page/login/login")
+    curl -sk -m 5 -c "$work/wrong" -o /dev/null --data-urlencode password=wrong-password "${login[@]}"
+    is "a wrong password opens nothing" "$(status -b "$work/wrong" "$page/")" 302
+    curl -sk -m 5 -c "$work/right" -o /dev/null --data-urlencode "password=$password" "${login[@]}"
+    is "the right one opens the page" "$(status -b "$work/right" "$page/")" 200
     # Local addresses of listening sockets that others can reach.
     is "nothing else listens" "$(inside a sh -c "cat /proc/net/tcp /proc/net/tcp6 | awk '\$4 == \"0A\" && \$2 !~ /^0100007F|^0B00007F/ { sub(/.*:/, \"\", \$2); print \$2 }' | sort -u | xargs")" 16A8
 
@@ -53,7 +56,7 @@ page_and_window() {
     is "FGCD does not run as root" "$(inside a stat -c %u "/proc/$(inside a pgrep -xo fgcd)")" 1000
     is "FGCD does not update itself" "$(as_app a fgcd update 2>&1 | head -1)" "fgcd: unexpected arguments"
 
-    inside a sh -c 'cat > /tmp/listen.py' <<'PY'
+    docker exec -i "$name-a" sh -c 'cat > /tmp/listen.py' <<'PY'
 import http.server
 class Take(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
