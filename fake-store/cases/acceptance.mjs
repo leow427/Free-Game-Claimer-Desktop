@@ -74,6 +74,19 @@ export const cases = [
         },
     },
     {
+        name: "pages at once: a store in trouble is asked again from the same page",
+        async play({ store, app, server }) {
+            store.freebies = [freebie("Paper Harbor")];
+            // As often as upstream asks again, each time after a longer wait.
+            store.freebiesBusy = 3;
+            deepEqual((await app.run()).claimed, ["Paper Harbor"]);
+            const asked = server.requests.filter(({ host }) => host === "freebies.indiegala.com");
+            const lists = asked.filter(({ path }) => path === "/");
+            equal(lists.length, 4);
+            equal(asked.filter(({ path, at }) => path === "/robots.txt" && at < lists.at(-1).at).length, 1, "pages loaded to ask from");
+        },
+    },
+    {
         name: "pages at once: every store, Claim now",
         isSlow: true,
         async play({ store, app, server }) {

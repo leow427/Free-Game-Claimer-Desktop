@@ -41,7 +41,8 @@ const home = (store, body) => page("IndieGala", `<ul id="main-menu-user"><li cla
 <script>if (${store.signedIn.has("indiegala")}) document.querySelector("#main-menu-user").innerHTML = '<li class="logged"><a href="/library">Library</a></li>';</script>`);
 
 /** `store`: { freebies: [{ slug, title, uuid, claimMs }], signedIn: a Set of store ids, library: a Set of slugs, orders }. `claimMs`: how long
- * the store takes to add it, which may be Infinity. `freebiesRefused`: how many requests for the list it refuses at first. */
+ * the store takes to add it, which may be Infinity. `freebiesRefused`: how many requests for the list it refuses at first; `freebiesBusy`: how many
+ * it is too busy to answer, before those. */
 export function indieGala(store) {
     return {
         "www.indiegalacdn.com": () => image,
@@ -52,6 +53,10 @@ export function indieGala(store) {
         },
         async [HOST]({ method, url, headers }) {
             if (url.pathname === "/") {
+                if (store.freebiesBusy > 0) {
+                    store.freebiesBusy -= 1;
+                    return { status: 503, html: "Service Unavailable" };
+                }
                 if (!(store.freebiesRefused > 0)) return { html: list(store) };
                 store.freebiesRefused -= 1;
                 return { status: 403, html: "Forbidden" };
