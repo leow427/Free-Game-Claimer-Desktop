@@ -54,7 +54,6 @@ anything (AGENTS.md): it is an ordinary browser engine on an ordinary desktop, u
 | The user's true time zone and language | `TZ` and `LANG`. A container is in UTC unless told otherwise |
 | Somebody to solve the captcha that comes all the same | A message to the phone, then the page |
 
-
 ## The idea in one picture
 
 ```
@@ -159,22 +158,28 @@ FGCD has never claimed on Epic on Linux, in a container or not. Its real claim o
 - [One report](https://www.gigazine.net/gsc_news/en/20260601-cloudflare-turnstile) says that Cloudflare's check goes round in circles in browsers
   with FGCD's Linux engine. The one it names hides its graphics details, which FGCD does not.
 
-Reading more does not answer this. A sign-in by hand and a dry run do, and a dry run stops before the order. Hence Epic is
-tried as soon as the container starts and has its login, before the parts 6 to 8.
+Reading more does not answer this. A sign-in by hand and a dry run do, and a dry run stops before the order.
 
 **If Epic refuses:** the rule in AGENTS.md stays, no work-around for a bot check. Then the container is for Steam, GOG, IndieGala and Prime
 Gaming, and the README says so.
 
-## The order
+## For the owner to review
 
-1. Colima and Docker's command line on the owner's Mac. Containers are Linux, so a Mac needs a small Linux machine in the background.
-2. The image: FGCD starts in it, and its window shows in the browser behind the login (parts 1 to 5).
-3. Epic: the owner signs in by hand, then a dry run. The result goes into plan.md, whatever it is.
-4. The rest: messages, the window that comes back, stopping, restarts (parts 6 to 8).
-5. Tests on GitHub, on Intel/AMD and on ARM: no start without a password, nothing readable without the login, sign-ins kept over a
-   restart, and the fake store played inside the image.
-6. The compose file and a section in the README, then a pull request.
-7. Publishing the image on GitHub's registry, with a rebuild every week for the browser engine's fixes. That is a release, so the owner is asked first.
+Questions that came up while building, each with the answer it was built with. All of them can still be changed.
 
-**What the Mac cannot show:** it tests the ARM image, while most servers need the one for Intel/AMD. It also uses a home connection, so
-it says nothing about rented servers, which stores may trust less.
+1. **Can the login or HTTPS be switched off?** No, and the password needs at least 8 characters. Somebody with a reverse proxy of
+   their own may ask for it. They can still put the proxy in front of the HTTPS page.
+2. **Which messages service?** All that Apprise knows, with one setting. That adds Python to the image.
+3. **What does a link do, without a browser?** A small window shows its address and copies it.
+4. **What does Quit do?** FGCD starts again, since a server's FGCD is meant to run. `docker compose stop` ends it.
+5. **Start at login** is still in FGCD's window and does nothing in a container. Hiding it needs a change in FGCD itself.
+6. **Do scheduled runs show their windows?** No, they stay hidden, as on a computer.
+7. **What if Epic refuses the container?** It still comes, for the other stores, and the README says so.
+8. **May FGCD run on a computer and a server for the same account?** The README advises against it.
+9. **Where does the image come from?** For now the compose file builds it on the user's server from the source. A finished image on
+   GitHub's registry, built anew every week for the browser engine's fixes, is a release and waits for the owner's word.
+
+## What is left
+
+1. Epic: the owner signs in by hand, then a dry run. The result goes into plan.md, whatever it is.
+2. Publishing the image, with the owner's word.

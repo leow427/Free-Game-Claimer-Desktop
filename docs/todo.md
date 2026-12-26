@@ -89,6 +89,10 @@ Claim now and scheduled runs include it from then on.
 
 - [ ] **Linux beyond Steam's add-on** ([plan.md](plan.md#the-first-claims-on-windows-and-linux-dec-24-2026)): a claim on Epic (**owner**
   signs in), and one in a scheduled run. Windows has both. It needs a new test machine first: the owner had the old ones cleared.
+- [ ] **The container at the real stores** ([container.md](container.md)): the owner signs in to Epic by hand on its page, then a dry run,
+  then a claim (**owner**). It is a Linux test machine too, so it can answer the items around this one.
+- [ ] **Publish the container's image** (**owner** decides), built anew every week for the browser engine's fixes. Until then the compose
+  file builds it on the user's server.
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in FGCD's window and the form the other time. If
   it cannot be passed there, Epic does not work on Linux.
 - [ ] **A sign-in window behind the main window on Linux desktops other than GNOME.** Openbox leaves it there, seen in the fake store's

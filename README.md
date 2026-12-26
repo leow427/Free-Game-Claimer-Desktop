@@ -36,6 +36,32 @@ Only get FGCD from this page. If you'd rather not trust a download, you can [bui
 On Linux the gift box needs a desktop that shows such icons, as Ubuntu's does. GNOME on Fedora or Debian needs the extension
 AppIndicator for it. Without the gift box, start FGCD again to get its window back. Quit is only in the gift box's menu.
 
+### On a server at home, with Docker
+
+FGCD also runs in a container on a home server or NAS, with an Intel, AMD or 64-bit ARM processor. You use it through a page in your
+browser.
+
+1. Save [compose.yaml](container/compose.yaml) in an empty folder on the server. Open it and set a password and your time zone.
+2. Run `docker compose up -d` in that folder. The first time it builds FGCD, which takes a while.
+3. Open `https://<your server's address>:5800`. Your browser warns you, because the certificate is the container's own. Go on, and
+   sign in with the name `fgcd` and your password.
+4. Sign in to your stores in FGCD's window, as described [below](#use). Then you can close the page.
+
+A server's screen is never looked at, so let FGCD write to you: `FGCD_NOTIFY_URLS` in `compose.yaml` takes addresses for ntfy, Discord,
+Telegram, email and [many more](https://github.com/caronc/apprise/wiki). When a captcha waits, open the page and solve it there.
+
+**To meet few captchas:**
+
+- Run it at home, on the connection you use the stores with, and not through a VPN. On a rented server it may work, at your own risk.
+- Use FGCD in one place only. If it also runs on your computer, turn off the same stores there.
+- Leave the claiming to FGCD. It keeps Epic's claims hours apart; Claim now takes all games at once, and Epic then asks for captchas.
+- Set your own time zone, and tick "Remember me" when you sign in.
+
+**Keep the page inside your home network.** Whoever gets in is signed in to your stores. The same goes for the folder `data`, so
+leave it out of backups that others can read.
+
+**To update,** run `docker compose build --pull --no-cache && docker compose up -d`. Your sign-ins stay. FGCD doesn't update itself there.
+
 ## Use
 
 1. **Open FGCD.** Its window shows your settings, this week's free games and what was claimed. FGCD itself is the gift box in

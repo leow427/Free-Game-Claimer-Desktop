@@ -8,7 +8,7 @@ shift
 name=fgcd-play-$$
 to=$(cd "$(dirname "$0")/.." && pwd)/target/container-play
 trap 'docker rm -f "$name" > /dev/null 2>&1' EXIT
-docker run --name "$name" --network none -e WEB_AUTHENTICATION_PASSWORD=nobody-looks-here -e "PLAY=$*" "$image" |
+docker run --name "$name" --network none -e WEB_AUTHENTICATION_PASSWORD=nobody-looks-here -e "PLAY=$(printf '%s\n' "$@")" "$image" |
     tee /dev/stderr | grep "played, exit code 0$" > /dev/null && code=0 || code=1
 mkdir -p "$to"
 for made in fake-store-failed fake-store-pictures; do docker cp -q "$name:/fgcd/target/$made" "$to" 2> /dev/null || true; done
