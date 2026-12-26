@@ -574,9 +574,37 @@ had moved its time or started it, and there was no captcha.
   the ones before it were lost within about a day.
 - **IndieGala:** signed out, so its new freebie was left. The sign-in from Dec 23 worked on Dec 24 at 01:16 and was gone on Dec 25 at
   01:19. In between, two scheduled runs got a server error from its freebies page (502 and 500), which answered normally without a
-  sign-in. Whether the two belong together is not known.
+  sign-in. Whether the two belong together is not known. A new sign-in is refused since, and not only in FGCD: see
+  "IndieGala refuses the sign-in".
 
 Whether the display was locked was not noted.
+
+## IndieGala refuses the sign-in (Dec 26 2026)
+
+After the sign-in from Dec 23 was gone, IndieGala answered the owner's email and password in FGCD's window on the Mac with "Invalid
+username or password." The same account was in use in Safari and on a phone, so FGCD looked like the cause. **It is not:** a new
+sign-in is refused in ordinary browsers too. All tries were on Dec 26, on the same Mac, by the owner by hand:
+
+| Where | Result |
+|---|---|
+| The installed app | refused |
+| A debug copy under a name of its own, 0 cookies at its start, twice | refused both times, `invalid_username_password`, code `e250` |
+| Chrome, email and password | refused |
+| Chrome, "Sign in with Google" | back on the home page, not signed in |
+| Safari, a new private window | refused |
+
+- **Not the cause:** cookies left in FGCD's store, FGCD's scripts and the webview. So FGCD does not clear a store's cookies before a
+  sign-in: it would not have helped.
+- **Not known:** why IndieGala refuses. It may be the account, the internet address, which was the same in Safari and Chrome, or
+  IndieGala's sign-in as a whole. A mistyped password is unlikely: Google's way in, which needs none of IndieGala, failed as well.
+  New test accounts got the same message on Dec 24, which speaks against something in the owner's account alone. A new sign-in over
+  another connection, such as a phone's mobile data, would tell the address from the rest. IndieGala had a data breach and made its
+  members set new passwords in December 2026; whether that is the reason is not confirmed.
+- **Safari and the phone** may only have been signed in from before. When they last signed in anew is not known.
+- **Not a check in the page:** its sign-in script has messages of its own for a wrong captcha, a new address with an unlock code, a
+  blocked account and an expired password. None of them came.
+
+The debug copy read only the code and the message on the page, never a field, and is deleted.
 
 ## Bug reports (Dec 24 2026)
 

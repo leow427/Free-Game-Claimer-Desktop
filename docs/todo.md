@@ -25,6 +25,9 @@ it only when a captcha or a store needs them; and when updates reach them. What 
 - [ ] **Sign-ins that last.** In the installed app the owner signed in to Epic at 22:06 and to Steam at 22:36 on Dec 23 2026.
   Check both daily for a week and after a restart of the Mac. For Steam a fix is described in plan.md, in case it has forgotten
   the user. Epic's still held on Dec 25 at 19:21. IndieGala's, from Dec 23, was gone on Dec 25 at 01:19; why is not known.
+- [ ] **Sign in to IndieGala again** (**owner**). Since Dec 26 2026 it refuses the owner's account in Safari and Chrome as well, so this is
+  for IndieGala's support, not for FGCD ([plan.md](plan.md#indiegala-refuses-the-sign-in-dec-26-2026)). Once a private window of an
+  ordinary browser lets the owner in, sign in in FGCD.
 - [ ] **See Epic's sign-in renewed without the user.** The first real try, on Dec 23 2026 at 19:13, failed after its 60 s
   ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
@@ -155,6 +158,8 @@ Solved, but each cost time and could again.
   Windows and Linux. Another name means signed out. A test copy without `FGCD_DATA_DIR` on Windows or Linux opens the real ones.
   `storage.json` is shared by all of them, so the tray forgets every "signed in" at its start when `fgcd:sessionsOf` is not its own
   name. `fgcd claim` or `fgcd signin` run by hand from another build can still leave a wrong one: give it an `FGCD_DATA_DIR`.
+- A store that refuses a sign-in in FGCD may refuse it everywhere. Try it first in a new private window of an ordinary browser, with
+  the same details pasted: a browser that is still signed in proves nothing about a new sign-in.
 - A cookie without an expiry date is gone when FGCD's process ends. That is what "Remember me" changes.
 - WebKit writes a new cookie 1 to 5 s late. Give a sign-in a few seconds before closing its window.
 
