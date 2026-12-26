@@ -237,7 +237,7 @@ struct Tray {
     tray: TrayIcon,
     data_dir: PathBuf,
     settings: Settings,
-    start_at_login: bool,
+    start_at_login: Option<bool>,
     child: Option<Running>,
     /// Another process has the stores' webview, which this tray did not start. Looked at in each tick without a child.
     is_held_elsewhere: bool,
@@ -636,7 +636,7 @@ impl Tray {
             }
             // The menu's, and the main window's switch.
             "login" | "login-on" | "login-off" => {
-                let on = if id == "login" { !self.start_at_login } else { id == "login-on" };
+                let on = if id == "login" { self.start_at_login == Some(false) } else { id == "login-on" };
                 match self.set_start_at_login(on) {
                     Ok(()) => self.save_settings(),
                     Err(error) => self.answer(&format!("Start at login was not changed: {error}.")),

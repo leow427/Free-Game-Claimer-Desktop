@@ -7,7 +7,7 @@ import { withWindowTexts } from "./window-texts";
 
 // From Rust, like the page's first values.
 declare const __fgcdGiftBox: string;
-declare const __fgcdStartsAtLogin: boolean;
+declare const __fgcdStartsAtLogin: boolean | null;
 declare const __fgcdClock: string | null;
 
 const hourCycle = __fgcdClock ?? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle;

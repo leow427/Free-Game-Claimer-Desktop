@@ -1,8 +1,14 @@
 // Upstream's texts that are not true of a desktop app, or that promise something on its author's behalf.
 type Entry = { message: string; placeholders?: Record<string, { content: string }> };
 
+// null: in a container, which the server starts.
+const start = (startsAtLogin: boolean | null): string => {
+    if (startsAtLogin === null) return "It runs whenever your server does.";
+    return startsAtLogin ? "It starts when you log in, which you can turn off below." : "Turn on Start at login below, or it stops when your computer restarts.";
+};
+
 // `giftBox`: FGCD's icon in the words of the user's system.
-const texts = (giftBox: string, startsAtLogin: boolean): Record<string, string> => ({
+const texts = (giftBox: string, startsAtLogin: boolean | null): Record<string, string> => ({
     accessRequestFailed: "FGCD could not use $SITE$.",
     autoClaimSwitch: "Claim automatically",
     claimNowButtonBusy: "Checking…",
@@ -55,9 +61,7 @@ const texts = (giftBox: string, startsAtLogin: boolean): Record<string, string> 
     // window.css keeps the line breaks. Short, so that both stores' Sign in show under it without scrolling.
     welcomeText: [
         "1. Choose Sign in next to your stores below, and tick \"Remember me\" if it's there. This app, FGCD, never sees your password.",
-        `2. That's all. FGCD claims free games by itself, also with this window closed. ${
-            startsAtLogin ? "It starts when you log in, which you can turn off below." : "Turn on Start at login below, or it stops when your computer restarts."
-        }`,
+        `2. That's all. FGCD claims free games by itself, also with this window closed. ${start(startsAtLogin)}`,
         `To open it again, click ${giftBox}.`,
     ].join("\n"),
     welcomeTitle: "First, sign in to your stores",
@@ -65,7 +69,7 @@ const texts = (giftBox: string, startsAtLogin: boolean): Record<string, string> 
     whatsNewTitle: "What's new",
 });
 
-export function withWindowTexts(catalog: Record<string, Entry>, giftBox: string, startsAtLogin: boolean): Record<string, Entry> {
+export function withWindowTexts(catalog: Record<string, Entry>, giftBox: string, startsAtLogin: boolean | null): Record<string, Entry> {
     const changed = Object.entries(texts(giftBox, startsAtLogin)).map(([key, message]) => {
         if (!catalog[key]) throw new Error(`upstream has no text ${key} any more`);
         return [key, { ...catalog[key], message }];

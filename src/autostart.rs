@@ -10,16 +10,22 @@ use crate::update::{is_installed, own_exe};
 pub const LOGIN_FLAG: &str = "--login";
 
 /// `id`: the app's bundle identifier, so a test build never touches the installed app's entry. An entry that starts
-/// something else, such as this app before it was moved, is not on.
-pub fn is_on(id: &str) -> bool {
-    own_exe().is_ok_and(|exe| platform::is_on(&exe, id))
+/// something else, such as this app before it was moved, is not on. None in the container, where nobody logs in: the server
+/// starts it.
+pub fn is_on(id: &str) -> Option<bool> {
+    (!is_in_container()).then(|| own_exe().is_ok_and(|exe| platform::is_on(&exe, id)))
+}
+
+/// Said by container/Dockerfile.
+fn is_in_container() -> bool {
+    std::env::var_os("FGCD_CONTAINER").is_some()
 }
 
 /// Whether this FGCD may turn itself on: the user's own, not a development build or a test copy, which nobody wants to meet
 /// again after a restart.
 pub fn is_by_default() -> bool {
     let is_users_own = if cfg!(target_os = "macos") { is_installed() } else { !cfg!(debug_assertions) };
-    is_users_own && std::env::var_os("FGCD_DATA_DIR").is_none()
+    is_users_own && !is_in_container() && std::env::var_os("FGCD_DATA_DIR").is_none()
 }
 
 pub fn set(on: bool, id: &str) -> io::Result<()> {
@@ -192,13 +198,13 @@ mod tests {
     #[test]
     #[ignore]
     fn on_then_off_leaves_nothing() {
-        assert!(!is_on("x.test"));
+        assert_eq!(is_on("x.test"), Some(false));
         set(true, "x.test").unwrap();
-        assert!(is_on("x.test"));
+        assert_eq!(is_on("x.test"), Some(true));
         // What the app wrote before it was moved.
         let path = platform::path("x.test").unwrap();
         std::fs::write(&path, platform::entry(Path::new("/elsewhere/fgcd"), "x.test")).unwrap();
-        assert!(!is_on("x.test"));
+        assert_eq!(is_on("x.test"), Some(false));
         set(false, "x.test").unwrap();
         assert!(!path.exists());
     }

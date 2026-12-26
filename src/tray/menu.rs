@@ -17,7 +17,8 @@ const MAX_STATUS_CHARS: usize = 90;
 /// What the tray itself knows.
 pub struct Own {
     pub automatic: bool,
-    pub start_at_login: bool,
+    /// None where there is no such thing (src/autostart.rs).
+    pub start_at_login: Option<bool>,
     /// The app is no longer where it was started, so none of its processes can be.
     pub is_moved: bool,
     /// Notifications are off.
@@ -48,7 +49,7 @@ pub struct View {
     /// See `codes`.
     pub codes: Vec<(String, String)>,
     pub automatic: bool,
-    pub start_at_login: bool,
+    pub start_at_login: Option<bool>,
 }
 
 pub fn unreadable_view(is_claiming: bool, is_damaged: bool) -> View {
@@ -229,10 +230,11 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
         }
         menu = menu.item(&codes.build()?);
     }
+    menu = menu.separator().item(&CheckMenuItemBuilder::with_id("automatic", "Claim automatically").checked(view.automatic).build(app)?);
+    if let Some(is_on) = view.start_at_login {
+        menu = menu.item(&CheckMenuItemBuilder::with_id("login", "Start at login").checked(is_on).build(app)?);
+    }
     menu.separator()
-        .item(&CheckMenuItemBuilder::with_id("automatic", "Claim automatically").checked(view.automatic).build(app)?)
-        .item(&CheckMenuItemBuilder::with_id("login", "Start at login").checked(view.start_at_login).build(app)?)
-        .separator()
         .text(REPORT, "Report a bug…")
         .text("quit", quit_label(view.is_claiming))
         .build()
@@ -246,7 +248,7 @@ mod tests {
 
     const HOUR_MS: u64 = 60 * 60 * 1000;
     const NOW: u64 = 1_800_000_000_000;
-    const OWN: Own = Own { automatic: true, start_at_login: false, is_moved: false, is_muted: false, is_online: true, now: NOW };
+    const OWN: Own = Own { automatic: true, start_at_login: Some(false), is_moved: false, is_muted: false, is_online: true, now: NOW };
     const NEXT: &str = "Next check within the hour";
 
     fn storage(values: &[(&str, Value)]) -> Storage {

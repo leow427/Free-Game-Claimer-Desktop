@@ -44,9 +44,9 @@ RUN add-pkg \
 COPY --from=app /usr/bin/fgcd /usr/bin/fgcd
 COPY container/rootfs/ /
 # The stores' sign-ins are behind this page, so it has a login and HTTPS, and VNC, the base's second way in, is off.
-# KEEP_APP_RUNNING: "Quit" in the gift box's menu starts FGCD anew.
+# KEEP_APP_RUNNING: "Quit" in the gift box's menu starts FGCD anew. FGCD_CONTAINER: no Start at login (src/autostart.rs).
 ENV SECURE_CONNECTION=1 WEB_AUTHENTICATION=1 WEB_AUTHENTICATION_USERNAME=fgcd VNC_LISTENING_PORT=-1 \
-    KEEP_APP_RUNNING=1
+    KEEP_APP_RUNNING=1 FGCD_CONTAINER=1
 RUN set-cont-env APP_NAME "Free Game Claimer Desktop"
 # FGCD's window stands at the right, beside a sign-in or a captcha and never on top of it, and what opens gets the keyboard.
 RUN sed-patch 's|^</applications>|  <application type="normal"><focus>yes</focus></application>\n  <application title="Free Game Claimer Desktop"><position force="yes"><x>-80</x><y>center</y></position><layer>below</layer></application>\n</applications>|' \

@@ -179,7 +179,7 @@ Questions that came up while building, each with the answer it was built with. A
 2. **Which messages service?** All that Apprise knows, with one setting. That adds Python to the image.
 3. **What does a link do, without a browser?** A small window shows its address and copies it.
 4. **What does Quit do?** FGCD starts again, since a server's FGCD is meant to run. `docker compose stop` ends it.
-5. **Start at login** is still in FGCD's window and does nothing in a container. Hiding it needs a change in FGCD itself.
+5. ~~**Start at login** does nothing in a container.~~ It is gone there, in the window and in the menu (the owner, Dec 26 2026).
 6. **Do scheduled runs show their windows?** No, they stay hidden, as on a computer.
 7. **What if Epic refuses the container?** It still comes, for the other stores, and the README says so.
 8. **May FGCD run on a computer and a server for the same account?** The README advises against it.
