@@ -42,7 +42,8 @@ FGCD also runs in a container on a home server or NAS, with an Intel, AMD or 64-
 it through a page in your browser. **This is new:** no real game has been claimed with it yet, and Epic may not let you sign in there.
 
 1. Save [compose.yaml](container/compose.yaml) in an empty folder on the server. Open it and set a password and your time zone.
-2. Run `docker compose up -d` in that folder. The first time it builds FGCD, which takes a while.
+2. Run `docker compose up -d` in that folder. The first time it builds FGCD, which takes a while and needs 2 GB of free memory and
+   about 10 GB of disk.
 3. Open `https://<your server's address>:5800`. Your browser warns you, because the certificate is the container's own. Go on, and
    sign in with the name `fgcd` and your password. If there is no page, `docker compose logs` says why.
 4. Sign in to your stores in FGCD's window, as described [below](#use). Then you can close the page.

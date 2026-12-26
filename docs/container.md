@@ -120,8 +120,8 @@ login unless one is set, so we have to insist on it.
 **Why:** a container is thrown away at each update. Without the folder every update would sign the user out. On Linux FGCD keeps
 all of it in one place already.
 
-**To know:** that folder is as good as being signed in, so it does not belong in a shared backup. Other users of the server cannot read
-the sign-ins in it (`UMASK`). What the user saves in FGCD's window, the list of claimed games, is in its `Downloads`.
+**To know:** that folder is as good as being signed in, so it does not belong in a shared backup. Other users of the server cannot look
+into it. What the user saves in FGCD's window, the list of claimed games, is in its `Downloads`.
 
 ### 6. Messages to the phone
 
@@ -189,7 +189,7 @@ Questions that came up while building, each with the answer it was built with. A
 
 10. **Which language?** English only, the one FGCD is tested with. Store pages in other languages are open for FGCD as a whole.
 11. **Where do the windows open?** FGCD's own at the right and always below the others, so that a sign-in or a captcha is never covered.
-12. **Who may read the data folder?** Only the user the container runs as. A backup program of another user needs `UMASK` changed.
+12. **Who may read the data folder?** Only the user the container runs as, and root. The container sees to that at each start.
 
 ## What is left
 

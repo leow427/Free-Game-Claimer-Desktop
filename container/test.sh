@@ -46,7 +46,7 @@ signed_in() {
 page_and_window() {
     # A login from before the name was changed.
     docker run --rm --entrypoint sh "$image" -c 'PATH=$PATH:/opt/base/bin htpasswd -nb earlier "$1"' sh "$password" > "$work/a/webauth-htpasswd"
-    start a -e FGCD_NOTIFY_URLS=json://127.0.0.1:9999
+    start a -e "FGCD_NOTIFY_URLS=json://127.0.0.1:9999 mistyped://a-topic"
     local at page
     at=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name-a")
     page=https://$at:5800
@@ -81,9 +81,7 @@ PY
     is "a notification goes to the user's service as it is" \
         "$(inside a python3 -c 'import json; m = json.load(open("/tmp/message")); print(m["title"], "|", m["message"])')" \
         'Epic wants a captcha | Choose it; $(id) & more'
-    # The listener took one message and is gone.
-    as_app a dunstify "Nobody hears this" "at all"
-    if until_true 15 logs_say a "did not take the message: Nobody hears this"; then ok "the log tells of a lost message"; else bad "the log tells of a lost message"; fi
+    if until_true 15 logs_say a "did not take the message: Epic wants a captcha"; then ok "the log tells of a mistyped address"; else bad "the log tells of a mistyped address"; fi
 
     is "other users of the server cannot look into the sign-ins" \
         "$(docker exec -u 4242:4242 "$name-a" sh -c 'ls /config/xdg/data/io.github.leow427.fgcd > /dev/null 2>&1 && echo open || echo closed')" closed
@@ -118,6 +116,7 @@ refuses "without HTTPS" -e "WEB_AUTHENTICATION_PASSWORD=$password" -e SECURE_CON
 refuses "with a word for the login that means nothing" -e "WEB_AUTHENTICATION_PASSWORD=$password" -e WEB_AUTHENTICATION=none &
 refuses "with a word for HTTPS that means nothing" -e "WEB_AUTHENTICATION_PASSWORD=$password" -e SECURE_CONNECTION=none &
 refuses "with VNC, which has no login" -e "WEB_AUTHENTICATION_PASSWORD=$password" -e VNC_LISTENING_PORT=5900 &
+refuses "with VNC by the back door" -e "WEB_AUTHENTICATION_PASSWORD=$password" -e XVNC_SERVER_CUSTOM_PARAMS=-rfbport=5900 &
 page_and_window &
 stop_and_start &
 wait
