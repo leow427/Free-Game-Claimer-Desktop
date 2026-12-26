@@ -922,6 +922,22 @@ captcha it is clear what to do and what follows, and nothing covers it. The main
 finished". On the bare Linux desktop of GitHub's machines (Openbox) a sign-in window opens behind the main window; on Ubuntu's it came
 to the front.
 
+## A container for servers (built Dec 26 2026)
+
+FGCD on a desktop of its own, shown as a web page behind a login. Why it is built as it is, and the questions for the owner, are in
+[container.md](container.md). FGCD's code is unchanged. Not published: the compose file builds the image from the source.
+
+- **Tested without a real store,** on a home server of the owner's (Intel, Ubuntu 26.04) and on GitHub's machines (Intel and ARM), by
+  `container/test.sh`: no start without a password or HTTPS, nothing without the login, one port only, messages passed on, a stop that
+  waits for a claim, and the same data after it.
+- **What a page sees of its browser engine,** asked with a page of our own: WebGL 1 and 2 that draw, H.264, VP9 and AAC, emoji, English,
+  the time zone from `TZ`, `navigator.webdriver` false. The user agent is WebKitGTK's own.
+- **At the real stores, signed out:** the first look listed 7 free games. Steam's front page opened. Epic's sign-in page showed "Verify you are
+  human", which nobody clicked.
+- **Needs** about 300 MB with FGCD's window open, 650 MB with Steam's page and 820 MB with Epic's. The image has 1.6 GB, unpacked.
+- **Not tried:** a sign-in, a dry run and a claim in it; a rented server; a server with a graphics card passed on; Podman and the NAS makers' own
+  programs.
+
 ## The states nobody meant (Dec 26 2026)
 
 [state-machines.md](state-machines.md) lists the 81 lifecycles in FGCD and the extension that no type names, with 127 places where
