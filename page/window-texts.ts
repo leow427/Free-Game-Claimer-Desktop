@@ -1,14 +1,19 @@
 // Upstream's texts that are not true of a desktop app, or that promise something on its author's behalf.
 type Entry = { message: string; placeholders?: Record<string, { content: string }> };
 
-// null: in a container, which the server starts.
-const start = (startsAtLogin: boolean | null): string => {
-    if (startsAtLogin === null) return "It runs whenever your server does.";
-    return startsAtLogin ? "It starts when you log in, which you can turn off below." : "Turn on Start at login below, or it stops when your computer restarts.";
+// `giftBox`: FGCD's icon in the words of the user's system. null: this is the container's page, which has none, and a server starts
+// FGCD.
+const welcome = (giftBox: string | null, startsAtLogin: boolean | null): string[] => {
+    const steps = (where: string, isClosed: string, start: string) => [
+        `1. Choose Sign in next to your stores ${where}, and tick "Remember me" if it's there. This app, FGCD, never sees your password.`,
+        `2. That's all. FGCD claims free games by itself, also with this ${isClosed} closed. ${start}`,
+    ];
+    if (giftBox === null) return steps("on this page", "page", "It runs whenever your server does.");
+    const start = startsAtLogin ? "It starts when you log in, which you can turn off below." : "Turn on Start at login below, or it stops when your computer restarts.";
+    return [...steps("below", "window", start), `To open it again, click ${giftBox}.`];
 };
 
-// `giftBox`: FGCD's icon in the words of the user's system.
-const texts = (giftBox: string, startsAtLogin: boolean | null): Record<string, string> => ({
+const texts = (giftBox: string | null, startsAtLogin: boolean | null): Record<string, string> => ({
     accessRequestFailed: "FGCD could not use $SITE$.",
     autoClaimSwitch: "Claim automatically",
     claimNowButtonBusy: "Checking…",
@@ -59,17 +64,13 @@ const texts = (giftBox: string, startsAtLogin: boolean | null): Record<string, s
     // Also shown during the look-up right after the install, which claims nothing.
     welcomeFirstClaimRunning: "FGCD is checking the stores…",
     // window.css keeps the line breaks. Short, so that both stores' Sign in show under it without scrolling.
-    welcomeText: [
-        "1. Choose Sign in next to your stores below, and tick \"Remember me\" if it's there. This app, FGCD, never sees your password.",
-        `2. That's all. FGCD claims free games by itself, also with this window closed. ${start(startsAtLogin)}`,
-        `To open it again, click ${giftBox}.`,
-    ].join("\n"),
+    welcomeText: welcome(giftBox, startsAtLogin).join("\n"),
     welcomeTitle: "First, sign in to your stores",
     // Upstream's has the extension's version, which is not FGCD's.
     whatsNewTitle: "What's new",
 });
 
-export function withWindowTexts(catalog: Record<string, Entry>, giftBox: string, startsAtLogin: boolean | null): Record<string, Entry> {
+export function withWindowTexts(catalog: Record<string, Entry>, giftBox: string | null, startsAtLogin: boolean | null): Record<string, Entry> {
     const changed = Object.entries(texts(giftBox, startsAtLogin)).map(([key, message]) => {
         if (!catalog[key]) throw new Error(`upstream has no text ${key} any more`);
         return [key, { ...catalog[key], message }];

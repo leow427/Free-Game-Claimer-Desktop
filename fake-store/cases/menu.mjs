@@ -9,6 +9,8 @@ import { until } from "../user.mjs";
 
 const MAIN = "Free Game Claimer Desktop";
 const RUN_MS = 3 * 60_000;
+// Neither a menu nor a window of FGCD's own there: cases/page.mjs.
+const isElsewhere = Boolean(process.env.FGCD_CONTAINER);
 
 /** The app as the user starts it, with its main window. */
 async function open(app, storage = rested()) {
@@ -45,6 +47,7 @@ async function solveFromMenu(store, app, title, ms) {
 export const cases = [
     {
         name: "claim from the menu",
+        isElsewhere,
         async play({ store, app }) {
             store.games = [epicGame("Juniper Road")];
             const { run, main } = await open(app);
@@ -64,6 +67,7 @@ export const cases = [
     },
     {
         name: "claim from the main window",
+        isElsewhere,
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];
             const { main } = await open(app);
@@ -77,6 +81,7 @@ export const cases = [
     },
     {
         name: "sign in from the menu, then claim",
+        isElsewhere,
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];
             store.signedIn.delete("epic");
@@ -101,6 +106,7 @@ export const cases = [
     },
     {
         name: "a captcha that waits for the user",
+        isElsewhere,
         async play({ store, app }) {
             // As a scheduled run leaves it.
             const waiting = { title: "Hollow Tower", quiet_attempts: 1, last_attempt_at: Date.now() - HOUR, ends_at: Date.now() + 24 * HOUR };
@@ -110,12 +116,14 @@ export const cases = [
     },
     {
         name: "a captcha in a scheduled run",
+        isElsewhere,
         // Upstream waits ten minutes for a hidden captcha to go away.
         isLong: true,
         play: ({ store, app }) => solveFromMenu(store, app, "Winter Signal", 15 * 60_000),
     },
     {
         name: "signed out in a scheduled run",
+        isElsewhere,
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];
             store.signedIn.delete("epic");
@@ -128,6 +136,7 @@ export const cases = [
     },
     {
         name: "report a bug from the menu",
+        isElsewhere,
         async play({ store, app }) {
             const { user } = app;
             const { main } = await open(app);
@@ -162,6 +171,7 @@ export const cases = [
     },
     {
         name: "quit during a claim run",
+        isElsewhere,
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];
             const { run } = await open(app);
@@ -177,7 +187,7 @@ export const cases = [
     {
         name: "starting the app again opens its window",
         // macOS itself tells the running one, and only of an app it knows, not of a test copy.
-        isElsewhere: process.platform === "darwin",
+        isElsewhere: isElsewhere || process.platform === "darwin",
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];
             // Never checked before, so it does that first, by itself.

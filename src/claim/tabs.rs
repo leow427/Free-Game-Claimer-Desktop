@@ -14,7 +14,7 @@ use super::summary::HELD;
 use super::{Host, HostEvent, listed};
 use crate::attempts::{Event, now_ms};
 use crate::flow::QuietTry;
-use crate::store_window;
+use crate::{container, store_window};
 use crate::upstream::{UPSTREAM, epic_product_key, store_host};
 
 /// When upstream last tried each Epic game, by its link.
@@ -96,7 +96,7 @@ impl Host {
             .filter(|script| !script.is_runtime || self.registered.iter().any(|registered| registered["id"] == script.id.as_str()))
             .map(|script| script.registration())
             .collect();
-        let id = self.open_window(address, &format!("Free Game Claimer Desktop: {host}"), is_shown, &scripts, None)?;
+        let id = self.open_window(address, &container::working_title(&host), is_shown, &scripts, None)?;
         // Before upstream's message, which a page that does not load never gets.
         let tab = self.tabs.get_mut(&id).expect("the tab is open");
         if listed::is_claim_page(&self.storage, &tab.opened_url) {

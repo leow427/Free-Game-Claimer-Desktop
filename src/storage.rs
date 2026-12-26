@@ -87,6 +87,11 @@ impl Storage {
         &self.values
     }
 
+    /// Empty, and keeps nothing: while the file cannot be read.
+    pub fn none() -> Storage {
+        Storage { path: None, values: Map::new(), modified: None, unseen: Vec::new() }
+    }
+
     pub fn keep_nothing(&mut self) {
         self.path = None;
     }

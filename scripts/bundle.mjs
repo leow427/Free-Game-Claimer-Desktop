@@ -4,6 +4,7 @@
 //   content-capture.js  the same in upstream's capture mode, for `fgcd claim --dry-run`
 //   frame.js            the content scripts upstream runs inside a page's frames
 //   window.js, .css     upstream's popup for FGCD's main window
+//   web.js, .css        the same as a web page, for FGCD's container
 //   logo.svg            FGCD's icon without the margin a Dock icon has, for that window
 //   schedule.js         upstream's alarm rules, loaded by that window when the schedule changes
 //   upstream.json       upstream's values the Rust side uses
@@ -85,6 +86,19 @@ const startAtLogin = {
         build.onEnd(({ metafile }) => {
             const isIn = Object.keys(metafile.inputs).some((file) => path.resolve(file) === standIn);
             if (!isIn) throw new Error("upstream's settings no longer have ListOnlySwitch.tsx, so Start at login has no place");
+        });
+    },
+};
+
+// In the container upstream's note on stores that are signed out becomes the page's menu, which has them and more.
+const webMenu = {
+    name: "fgcd-web-menu",
+    setup(build) {
+        const standIn = path.join(root, "page", "web-menu.tsx");
+        build.onResolve({ filter: /[\\/]SignInNotice\.tsx$/ }, () => ({ path: standIn }));
+        build.onEnd(({ metafile }) => {
+            const isIn = Object.keys(metafile.inputs).some((file) => path.resolve(file) === standIn);
+            if (!isIn) throw new Error("upstream's popup no longer has SignInNotice.tsx, so the container's page has no place for its menu");
         });
     },
 };
@@ -254,13 +268,15 @@ await bundle("content.ts", "content.js", CONTENT_STAND_INS);
 await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);
-await bundle("window.ts", "window.js", WINDOW_STAND_INS, "production", {
+const windowOptions = {
     plugins: [...popup.plugins, windowHeader, startAtLogin, problemReport],
     alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
     jsx: "automatic",
     jsxImportSource: "preact",
     minify: true,
-});
+};
+await bundle("window.ts", "window.js", WINDOW_STAND_INS, "production", windowOptions);
+await bundle("web.ts", "web.js", WINDOW_STAND_INS, "production", { ...windowOptions, plugins: [webMenu, ...windowOptions.plugins] });
 const icon = path.join(root, "icons", "icon.svg");
 await writeFile(
     path.join(dist, "logo.svg"),

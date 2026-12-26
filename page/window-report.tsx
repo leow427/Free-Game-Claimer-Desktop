@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { healthLabel } from "@/entrypoints/utils/popupText.ts";
 import { collectDiagnostics, type ReportContext } from "@/entrypoints/utils/problemReport.ts";
 import { call } from "./host";
+import { openLink } from "./window-links";
 
 // The one outside address the page may connect to (POLICY in src/window.rs). Not a secret: a website's contact form shows its own.
 const INBOX = "https://formspree.io/f/mjyyanzn";
@@ -122,7 +123,7 @@ function ReportForm() {
         setStatus((status) => (status === "sent" ? status : "idle"));
     };
 
-    const reportOnGitHub = async () => call("open", { url: (await make(draft)).issue });
+    const reportOnGitHub = async () => openLink((await make(draft)).issue);
 
     return (
         <dialog ref={dialog} className="health-dialog report-dialog" aria-labelledby="report-title" aria-describedby="report-goes-to" onClose={closed}>

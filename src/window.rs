@@ -2,19 +2,21 @@
 //! tray app stays without a webview. This side is the browser around the popup: storage, links and its messages.
 //!
 //! The tray starts it and holds both ends: a line on standard output is a click for the tray (`Tray::click`), a line on
-//! standard input is a `Word`, and the end of standard input closes the window.
+//! standard input is a `Word`, and the end of standard input closes the window. In the container it has no window: the page is then
+//! in the user's browsers (src/web.rs), as often as they open it.
 
+use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tauri::http::{Response, header};
 use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
-use tauri::{Manager, RunEvent, Theme, UriSchemeResponder, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::attempts::{self, now_ms};
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
@@ -22,8 +24,9 @@ use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
 use crate::storage::{BADGE_KEY, Change, INSTALLED_KEY, LAST_RUN_KEY, Storage, write_private};
 use crate::store_window::{self, SCHEME};
+use crate::tray::View;
 use crate::upstream::{UPSTREAM, https_host, store_host};
-use crate::{autostart, notify, report, tray};
+use crate::{autostart, container, notify, report, tray};
 
 /// From the tray.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -33,6 +36,8 @@ pub enum Word {
     /// The same, with the form for a bug report open.
     Report,
     State(State),
+    /// What the gift box's menu shows. Only for the container's page, where there is no gift box.
+    Menu(View),
     /// What became of a click in the window, for the user.
     Say(String),
     /// A run the user started is over. The window has shown how it ended, but may be covered.
@@ -60,6 +65,10 @@ const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; i
 /// The page's cache of game images, apart from the stores' sessions, which only one process may have open.
 const PROFILE: [u8; 16] = *b"fgcd main window";
 const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
+/// In the container, with the page open nowhere.
+const UNWATCHED_INTERVAL: Duration = Duration::from_secs(5);
+/// Between two looks at the container's desktop while it may have a window.
+const DESKTOP_INTERVAL: Duration = Duration::from_millis(500);
 /// The popup's own background, so that nothing flashes before the page is there.
 const BACKGROUND: Color = Color(0x1f, 0x20, 0x23, 0xff);
 /// The tray's word for it, not storage's: a run that was killed leaves that set.
@@ -71,12 +80,51 @@ pub const REPOSITORY: &str = "https://github.com/leow427/Free-Game-Claimer-Deskt
 // shortcut: shows the profile until GitHub Sponsors is on for the account, change it if donations go elsewhere.
 const DONATE_URL: &str = "https://github.com/sponsors/leow427";
 
-enum WindowEvent {
-    Call(Value, UriSchemeResponder),
-    Loaded,
+type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
+
+pub enum WindowEvent {
+    Call(Value, Reply),
+    /// A page wants the script with what it starts with.
+    Start(Sender<String>),
+    Loaded(Page),
     Tray(State),
+    Menu(View),
     Say(String),
     Report,
+    /// See `Word::Finished`.
+    Finished,
+}
+
+/// Where the page is open: FGCD's own window, or a browser that shows the container's page.
+pub struct Page {
+    /// Comes with its writes too (page/window-storage.ts). Empty in FGCD's window, the only page there.
+    id: String,
+    /// Its number for its last write that is done.
+    last_write: u64,
+    tell: Tell,
+}
+
+type Tell = Box<dyn Fn(&str, &[Value]) -> bool + Send>;
+
+impl Page {
+    pub fn new(id: String, tell: impl Fn(&str, &[Value]) -> bool + Send + 'static) -> Page {
+        Page { id, last_write: 0, tell: Box::new(tell) }
+    }
+
+    /// Calls that function of `__fgcd` in the page. False: the page is gone.
+    pub fn tell(&self, name: &str, args: &[Value]) -> bool {
+        (self.tell)(name, args)
+    }
+}
+
+/// A file of the page, by its address: its type and what is in it.
+pub fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
+    Some(match path {
+        "/schedule.js" => ("text/javascript", include_bytes!("../dist/schedule.js")),
+        // Upstream's names for its own icon, in the header and in place of a game's missing image.
+        "/icon/48.png" | "/icon/128.png" => ("image/svg+xml", include_bytes!("../dist/logo.svg")),
+        _ => return None,
+    })
 }
 
 /// `log_path`: the attempt log, for a bug report.
@@ -86,21 +134,19 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
     let builder = tauri::Builder::default().register_asynchronous_uri_scheme_protocol(SCHEME, move |_, request, responder| {
         if request.uri().path() == "/call" {
             if let Ok(call) = serde_json::from_slice(request.body()) {
-                let _ = calls.send(WindowEvent::Call(call, responder));
+                let _ = calls.send(WindowEvent::Call(call, Box::new(move |result| respond(responder, result))));
             }
             return;
         }
-        let file = |content_type: &str, body: &[u8]| {
+        let answer = |content_type: &str, body: &[u8]| {
             let response = Response::builder().header(header::CONTENT_TYPE, content_type);
             response.header(header::CONTENT_SECURITY_POLICY, POLICY).body(body.to_vec()).expect("the response is valid")
         };
         responder.respond(match request.uri().path() {
-            "/" => file("text/html", PAGE.as_bytes()),
-            "/window.js" => file("text/javascript", include_bytes!("../dist/window.js")),
-            "/window.css" => file("text/css", include_bytes!("../dist/window.css")),
-            "/schedule.js" => file("text/javascript", include_bytes!("../dist/schedule.js")),
-            // Upstream's names for its own icon, in the header and in place of a game's missing image.
-            "/icon/48.png" | "/icon/128.png" => file("image/svg+xml", include_bytes!("../dist/logo.svg")),
+            "/" => answer("text/html", PAGE.as_bytes()),
+            "/window.js" => answer("text/javascript", include_bytes!("../dist/window.js")),
+            "/window.css" => answer("text/css", include_bytes!("../dist/window.css")),
+            path if let Some((content_type, body)) = file(path) => answer(content_type, body),
             _ => Response::builder().status(404).body(Vec::new()).expect("the response is valid"),
         });
     });
@@ -114,7 +160,7 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
             let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("FGCD's own address is valid");
             let state = State { starts_at_login: autostart::is_on(&app.config().identifier), ..State::default() };
-            let first_values = first_values(&storage, &state);
+            let main = MainWindow::new(Some(app.handle().clone()), storage, log_path, state);
             let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(address))
                 .title(TITLE)
                 .inner_size(360.0, 680.0)
@@ -125,40 +171,23 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
                 .theme(Some(Theme::Dark))
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
-                .initialization_script(format!(
-                    "const __fgcdStorage = {}; const __fgcdGiftBox = {}; const __fgcdStartsAtLogin = {}; \
-                     const __fgcdClock = {}; const __fgcdIsNew = {};",
-                    json!(first_values),
-                    json!(notify::GIFT_BOX),
-                    json!(state.starts_at_login),
-                    json!(clock()),
-                    json!(is_new_user(&storage))
-                ))
+                .initialization_script(main.start_script(""))
                 .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost"))
-                .on_page_load(move |_, payload| {
+                .on_page_load(move |window, payload| {
                     if payload.event() == PageLoadEvent::Finished {
-                        let _ = loads.send(WindowEvent::Loaded);
+                        let tell = move |name: &str, args: &[Value]| {
+                            let args: Vec<String> = args.iter().map(Value::to_string).collect();
+                            let _ = window.eval(format!("__fgcd.{name}({})", args.join(", ")));
+                            true
+                        };
+                        let _ = loads.send(WindowEvent::Loaded(Page::new(String::new(), tell)));
                     }
                 });
             // It has no profiles, and two processes on the stores' cookie file could lose a sign-in.
             #[cfg(target_os = "linux")]
             let builder = builder.data_directory(app.path().app_local_data_dir()?.join("window"));
             let window = builder.build()?;
-            listen_to_tray(window.clone(), events);
-            let first_keys = page_values(&storage).into_iter().map(|(key, _)| key).collect();
-            let main = MainWindow {
-                window,
-                storage,
-                log_path,
-                first_keys,
-                state,
-                next_check: String::new(),
-                last_write: 0,
-                is_loaded: false,
-                unsaid: None,
-                is_report_asked: false,
-                claims: Vec::new(),
-            };
+            listen_to_tray(window, events);
             std::thread::spawn(move || main.run(&received));
             Ok(())
         })
@@ -175,37 +204,73 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
     std::process::exit(code)
 }
 
+/// In the container: the page for the user's browsers, on a socket for the container's web server. `storage`: None while its file
+/// cannot be read, which only the page can then tell the user.
+#[cfg(unix)]
+pub fn serve(storage: Option<Storage>, log_path: PathBuf) -> ! {
+    let socket = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("the container has a folder for it")).join("fgcd.sock");
+    // Of the process before this one.
+    let _ = std::fs::remove_file(&socket);
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("the page has its socket");
+    let (events, received) = mpsc::channel();
+    let words = events.clone();
+    std::thread::spawn(move || {
+        read_words(|word| {
+            let _ = words.send(match word {
+                Word::Show => return drop(tell_tray("shown")),
+                Word::Report => WindowEvent::Report,
+                Word::State(state) => WindowEvent::Tray(state),
+                Word::Menu(menu) => WindowEvent::Menu(menu),
+                Word::Say(text) => WindowEvent::Say(text),
+                Word::Finished => WindowEvent::Finished,
+            });
+        });
+        std::process::exit(0);
+    });
+    std::thread::spawn(move || crate::web::serve(&listener, &events));
+    let is_blind = storage.is_none();
+    let mut main = MainWindow::new(None, storage.unwrap_or_else(Storage::none), log_path, State::default());
+    main.is_blind = is_blind;
+    main.run(&received);
+    std::process::exit(1)
+}
+
+/// Up to the end of standard input.
+fn read_words(mut take: impl FnMut(Word)) {
+    std::io::stdin().lock().lines().map_while(Result::ok).filter_map(|line| serde_json::from_str(&line).ok()).for_each(&mut take);
+}
+
 fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
     std::thread::spawn(move || {
-        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            let event = match serde_json::from_str(&line) {
-                Ok(word @ (Word::Show | Word::Report)) => {
+        read_words(|word| {
+            let event = match word {
+                Word::Show | Word::Report => {
                     store_window::show(&window);
                     // Nothing answers for a window that was just closed. Whether it is visible does not matter.
                     if window.is_visible().is_ok() {
                         let _ = tell_tray("shown");
                     }
                     if word == Word::Show {
-                        continue;
+                        return;
                     }
                     WindowEvent::Report
                 }
-                Ok(Word::Finished) => {
+                Word::Finished => {
                     if !window.is_focused().unwrap_or(false) {
                         let _ = tell_tray("unseen");
                     }
-                    continue;
+                    return;
                 }
-                Ok(Word::State(state)) => WindowEvent::Tray(state),
-                Ok(Word::Say(text)) => {
+                Word::State(state) => WindowEvent::Tray(state),
+                Word::Menu(_) => return,
+                Word::Say(text) => {
                     // The click may have been in the tray's menu, with this window behind another.
                     store_window::show(&window);
                     WindowEvent::Say(text)
                 }
-                Err(_) => continue,
             };
             let _ = events.send(event);
-        }
+        });
         window.app_handle().exit(0);
     });
 }
@@ -275,39 +340,91 @@ fn next_check(storage: &Storage, is_claiming: bool, is_online: bool, now: u64) -
 }
 
 struct MainWindow {
-    window: WebviewWindow,
+    /// Of FGCD's own window. None in the container.
+    app: Option<AppHandle>,
+    /// Those that can be told something. FGCD's window has one, once it has loaded.
+    pages: Vec<Page>,
     storage: Storage,
     log_path: PathBuf,
-    /// Of the values the page starts with, also when it is loaded again.
-    first_keys: Vec<String>,
+    /// Every key a page may have a value of, also one that has gone since.
+    known_keys: BTreeSet<String>,
     state: State,
     /// What the page shows of the schedule.
     next_check: String,
-    /// The page's number for its last write that is done.
-    last_write: u64,
-    is_loaded: bool,
     /// An answer from before the page could show it.
     unsaid: Option<String>,
     /// The form was asked for before the page could show it.
     is_report_asked: bool,
     /// Clicks on a card's Claim, answered when no claim run is going (any more).
-    claims: Vec<UriSchemeResponder>,
+    claims: Vec<Reply>,
+    /// The container's page only, as all below: storage.json could not be read.
+    is_blind: bool,
+    menu: View,
+    desktop: Vec<container::StoreWindow>,
+    looked_at_desktop: Option<Instant>,
+    /// What the pages show of `menu` and of `desktop`.
+    told: [Value; 2],
 }
 
 impl MainWindow {
+    fn new(app: Option<AppHandle>, storage: Storage, log_path: PathBuf, state: State) -> MainWindow {
+        MainWindow {
+            app,
+            pages: Vec::new(),
+            known_keys: page_values(&storage).into_iter().map(|(key, _)| key).collect(),
+            storage,
+            log_path,
+            state,
+            next_check: String::new(),
+            unsaid: None,
+            is_report_asked: false,
+            claims: Vec::new(),
+            is_blind: false,
+            menu: View::default(),
+            desktop: Vec::new(),
+            looked_at_desktop: None,
+            told: [Value::Null, Value::Null],
+        }
+    }
+
+    /// What the page needs before its own script runs. `page`: its id.
+    fn start_script(&self, page: &str) -> String {
+        let is_web = self.app.is_none();
+        // Where a link leads to a store window. In a browser the page has to know before it asks.
+        let sign_ins: Vec<String> = UPSTREAM.stores.iter().map(|store| sign_in_url(store, &self.storage).into()).collect();
+        let values = [
+            ("Storage", json!(first_values(&self.storage, &self.state))),
+            ("Page", json!(page)),
+            ("GiftBox", json!((!is_web).then_some(notify::GIFT_BOX))),
+            ("StartsAtLogin", json!(self.state.starts_at_login)),
+            ("Clock", json!(clock())),
+            ("IsNew", json!(is_new_user(&self.storage))),
+            ("SignIns", json!(is_web.then_some(sign_ins))),
+        ];
+        values.map(|(name, value)| format!("const __fgcd{name} = {value};\n")).concat()
+    }
+
     fn run(mut self, received: &Receiver<WindowEvent>) {
         loop {
-            match received.recv_timeout(REFRESH_INTERVAL) {
-                Ok(WindowEvent::Call(call, responder)) => {
+            // With nobody at the container's page there is nothing to show.
+            let is_watched = self.app.is_some() || !self.pages.is_empty();
+            match received.recv_timeout(if is_watched { REFRESH_INTERVAL } else { UNWATCHED_INTERVAL }) {
+                Ok(WindowEvent::Call(call, reply)) => {
                     let result = self.answer(&call);
                     if call["op"] == "claimListedGame" && result.is_ok() {
-                        self.claims.push(responder);
+                        self.claims.push(reply);
                     } else {
-                        respond(responder, result);
+                        reply(result);
                     }
                 }
-                Ok(WindowEvent::Loaded) => {
-                    self.is_loaded = true;
+                Ok(WindowEvent::Start(reply)) => {
+                    let _ = self.storage.refresh();
+                    let _ = reply.send(self.start_script(&store_window::random_hex()));
+                }
+                Ok(WindowEvent::Loaded(page)) => {
+                    self.pages.retain(|known| known.id != page.id);
+                    self.pages.push(page);
+                    self.told = [Value::Null, Value::Null];
                     self.next_check.clear();
                     let finished = self.show_all();
                     self.show_state();
@@ -324,7 +441,19 @@ impl MainWindow {
                     self.show_state();
                     if !self.state.is_claiming {
                         // Upstream's card then frees its button; one that was claimed has none any more.
-                        self.claims.drain(..).for_each(|responder| respond(responder, Err("the run is over".into())));
+                        self.claims.drain(..).for_each(|reply| reply(Err("the run is over".into())));
+                    }
+                }
+                Ok(WindowEvent::Menu(menu)) => {
+                    // The tray starts this process anew, which then reads the file.
+                    if self.is_blind && !menu.is_unreadable {
+                        return;
+                    }
+                    self.menu = menu;
+                }
+                Ok(WindowEvent::Finished) => {
+                    if self.pages.is_empty() {
+                        let _ = tell_tray("unseen");
                     }
                 }
                 Ok(WindowEvent::Say(text)) => self.say(&text),
@@ -334,72 +463,124 @@ impl MainWindow {
             }
             self.show_changes();
             self.show_next_check();
+            if self.app.is_none() {
+                self.show_menu();
+                self.show_desktop();
+            }
         }
     }
 
-    fn tell_page(&self, changes: &Map<String, Value>) {
+    fn tell(&mut self, name: &str, args: &[Value]) {
+        self.pages.retain(|page| page.tell(name, args));
+    }
+
+    fn tell_page(&mut self, changes: &Map<String, Value>) {
         if !changes.is_empty() {
-            let _ = self.window.eval(format!("__fgcd.storageChanged({}, {})", json!(changes), self.last_write));
+            self.pages.retain(|page| page.tell("storageChanged", &[json!(changes), json!(page.last_write)]));
         }
+    }
+
+    /// Not before the page in FGCD's window has loaded: what comes until then waits for it. The container's page comes and goes.
+    fn may_tell(&self) -> bool {
+        self.app.is_none() || !self.pages.is_empty()
     }
 
     /// The answer to a click, where the user is looking.
     fn say(&mut self, text: &str) {
-        if self.is_loaded {
-            let _ = self.window.eval(format!("__fgcd.notice({})", json!(text)));
+        if self.may_tell() {
+            self.tell("notice", &[json!(text)]);
         } else {
             self.unsaid = Some(text.into());
         }
     }
 
     fn open_report(&mut self) {
-        if self.is_loaded {
-            let _ = self.window.eval("__fgcd.report()");
+        if self.may_tell() {
+            self.tell("report", &[]);
         } else {
             self.is_report_asked = true;
         }
     }
 
-    fn show_state(&self) {
-        if self.is_loaded {
+    fn show_state(&mut self) {
+        if self.may_tell() {
             let is_claiming = (IS_CLAIMING_KEY.to_string(), json!(self.state.is_claiming));
             let starts_at_login = (STARTS_AT_LOGIN_KEY.to_string(), json!(self.state.starts_at_login));
             let logins = login_values(&self.storage, self.state.signing_in.as_deref());
-            self.tell_page(&logins.chain([is_claiming, starts_at_login]).collect());
+            let values = logins.chain([is_claiming, starts_at_login]).collect();
+            self.tell_page(&values);
         }
     }
 
     fn show_next_check(&mut self) {
         let next_check = next_check(&self.storage, self.state.is_claiming, schedule::is_online(), now_ms());
-        if self.is_loaded && next_check != self.next_check {
-            let _ = self.window.eval(format!("__fgcd.nextCheck({})", json!(next_check)));
+        if self.may_tell() && next_check != self.next_check {
+            self.tell("nextCheck", &[json!(next_check)]);
             self.next_check = next_check;
+        }
+    }
+
+    fn show_menu(&mut self) {
+        let stores = UPSTREAM.stores.iter().zip(self.menu.signed_in.iter().chain(std::iter::repeat(&None)));
+        let stores: Vec<Value> = stores
+            .map(|(store, signed_in)| {
+                let is_signing_in = self.state.signing_in.as_ref() == Some(&store.id);
+                json!({
+                    "id": store.id, "name": store.platform, "signedIn": signed_in, "isOn": store.is_switched_on(&self.storage),
+                    "isSigningIn": is_signing_in,
+                })
+            })
+            .collect();
+        self.tell_news(0, "menu", json!({ "menu": self.menu, "stores": stores }));
+    }
+
+    fn show_desktop(&mut self) {
+        // Only what the tray started has windows. Its word comes first, and may be over before the window is.
+        let may_have_windows = self.state.is_busy || !self.desktop.is_empty();
+        if !self.pages.is_empty() && may_have_windows && self.looked_at_desktop.is_none_or(|at| at.elapsed() >= DESKTOP_INTERVAL) {
+            self.desktop = container::store_windows();
+            self.looked_at_desktop = Some(Instant::now());
+        }
+        let is_opening = self.state.is_busy && !self.state.is_claiming;
+        self.tell_news(1, "desktop", json!({ "windows": self.desktop, "isOpening": is_opening }));
+    }
+
+    fn tell_news(&mut self, place: usize, name: &str, value: Value) {
+        if self.told[place] != value {
+            self.tell(name, std::slice::from_ref(&value));
+            self.told[place] = value;
         }
     }
 
     /// Loaded again, the page has the values it first started with. Gives how a run ended that did so before the page loaded.
     fn show_all(&mut self) -> Option<String> {
         let changes = self.storage.refresh().unwrap_or_default();
-        let mut values: Map<String, Value> = self.first_keys.iter().map(|key| (key.clone(), Value::Null)).collect();
+        let mut values: Map<String, Value> = self.known_keys.iter().map(|key| (key.clone(), Value::Null)).collect();
         values.extend(page_values(&self.storage));
+        self.known_keys.extend(values.keys().cloned());
         self.tell_page(&values);
         finished_run(&changes)
     }
 
     fn show_changes(&mut self) {
         // Those from before the page could take them wait in `storage` for `show_all`.
-        if self.is_loaded {
+        if self.may_tell() {
             let changes = self.storage.refresh().unwrap_or_default();
             if let Some(text) = finished_run(&changes) {
                 self.say(&text);
             }
-            self.tell_page(&changed_values(&changes, &self.storage, self.state.signing_in.as_deref()));
+            let changed = changed_values(&changes, &self.storage, self.state.signing_in.as_deref());
+            self.known_keys.extend(changed.keys().cloned());
+            self.tell_page(&changed);
         }
     }
 
     /// Ends a write of the page's. The page has shown its value already, so it hears what is stored: the write may have failed.
     fn end_write<T>(&mut self, call: &Value, key: &str, result: std::io::Result<T>) -> Result<T, String> {
-        self.last_write = call["n"].as_u64().unwrap_or(self.last_write);
+        if let (Some(page), Some(n)) = (self.pages.iter_mut().find(|page| page.id == call["page"]), call["n"].as_u64()) {
+            page.last_write = n;
+        }
+        self.known_keys.insert(key.into());
         let stored = page_values(&self.storage).remove(key).unwrap_or_default();
         self.tell_page(&Map::from_iter([(key.to_string(), stored)]));
         result.map_err(|error| {
@@ -469,14 +650,31 @@ impl MainWindow {
             "updateActive" => Ok(Value::Null),
             "open" => match destination(text("url")?, &self.storage).ok_or("not a web address")? {
                 Destination::SignIn(store) => tell_tray(&format!("signin-{store}")),
-                Destination::Browser(url) => {
-                    #[cfg(target_os = "linux")]
-                    tray::xdg_open(&url, activation_token(&self.window).as_deref()).map_err(|error| error.to_string())?;
-                    #[cfg(not(target_os = "linux"))]
-                    tray::open_in_browser(&url);
-                    Ok(Value::Null)
-                }
+                Destination::Browser(url) => match &self.app {
+                    // It is the user's browser that asks, and opens it itself.
+                    None => Ok(json!(url)),
+                    Some(_app) => {
+                        #[cfg(target_os = "linux")]
+                        tray::xdg_open(&url, activation_token(_app).as_deref()).map_err(|error| error.to_string())?;
+                        #[cfg(not(target_os = "linux"))]
+                        tray::open_in_browser(&url);
+                        Ok(Value::Null)
+                    }
+                },
             },
+            // The container's page, with what it has of the menu.
+            "click" => match text("id")? {
+                id if self.menu.offers(id) => tell_tray(id),
+                id => Err(format!("the menu has no {id}")),
+            },
+            "closeWindow" => {
+                let id = text("id")?;
+                let is_open = self.desktop.iter().any(|window| window.id == id);
+                if is_open {
+                    container::close(id);
+                }
+                Ok(json!(is_open))
+            }
             "report" => {
                 let draft: report::Draft = serde_json::from_value(call["draft"].clone()).map_err(|error| error.to_string())?;
                 let log = draft.includes_log.then(|| attempts::newest_lines(&self.log_path, report::MAX_LOG_BYTES).unwrap_or_default());
@@ -529,7 +727,7 @@ fn clock() -> Option<&'static str> {
 
 /// Has a program that a click in this window starts come to the front. Without it GNOME leaves an open browser where it is.
 #[cfg(target_os = "linux")]
-fn activation_token(window: &WebviewWindow) -> Option<String> {
+fn activation_token(app: &AppHandle) -> Option<String> {
     use gtk::gio::{AppInfo, prelude::AppLaunchContextExt};
     let (sender, receiver) = std::sync::mpsc::channel();
     let ask = move || {
@@ -537,7 +735,7 @@ fn activation_token(window: &WebviewWindow) -> Option<String> {
         let token = context.and_then(|context| context.startup_notify_id(AppInfo::default_for_uri_scheme("https").as_ref(), &[]));
         let _ = sender.send(token.map(String::from));
     };
-    window.run_on_main_thread(ask).ok()?;
+    app.run_on_main_thread(ask).ok()?;
     receiver.recv_timeout(Duration::from_secs(1)).ok()?
 }
 

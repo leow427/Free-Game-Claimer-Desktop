@@ -26,7 +26,7 @@ services:
       # https://github.com/caronc/apprise/wiki
       FGCD_NOTIFY_URLS: ""
     volumes:
-      # Settings, log and sign-ins, and in Downloads what you save. Whoever has this folder is signed in to your stores.
+      # Settings, log and sign-ins. Whoever has this folder is signed in to your stores.
       - ./data:/config
     # Uncomment if the server has an Intel or AMD graphics card.
     # devices:

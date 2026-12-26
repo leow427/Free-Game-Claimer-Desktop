@@ -9,6 +9,8 @@ use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::{NewWindowFeatures, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
+use crate::container;
+
 const CONTENT_BUNDLE: &str = include_str!("../dist/content.js");
 /// Upstream's capture mode: walks Epic's checkout and stops before the order's click.
 const CAPTURE_BUNDLE: &str = include_str!("../dist/content-capture.js");
@@ -148,7 +150,9 @@ pub fn open_popup(app: &AppHandle, opener: &str, label: &str, features: NewWindo
         .on_document_title_changed(|window, title| {
             // An empty page has none, and it is the one that needs the title above.
             if !title.is_empty() {
-                let _ = window.set_title(&title);
+                // The container's page shows a title as its own words, so the site comes first there, as for every other window.
+                let site = window.url().ok().filter(|_| container::is_inside());
+                let _ = window.set_title(&site.map_or(title.clone(), |url| format!("{} - {title}", url.host_str().unwrap_or_default())));
             }
         });
     match keep_above(builder, app.get_webview_window(opener), has_position).build() {
@@ -282,7 +286,7 @@ fn is_own_page(url: &Url) -> bool {
 }
 
 /// 128 bits from the standard library's randomly keyed hasher; enough for names and secrets a page cannot guess.
-fn random_hex() -> String {
+pub fn random_hex() -> String {
     let random = || RandomState::new().build_hasher().finish();
     format!("{:016x}{:016x}", random(), random())
 }

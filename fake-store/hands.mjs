@@ -43,6 +43,16 @@ export function page([hand, ...args]) {
             captcha?.contentWindow.postMessage("click", "*");
             return Boolean(captcha);
         },
+        /** Where on the screen it is, for a click or a tap that takes the whole way of a person's. */
+        place(name) {
+            const captchas = name === "I am human" ? all('iframe[src*="hcaptcha.com"]') : [];
+            const others = all("input, textarea, button").filter((element) => labelOf(element) === name || fieldNames(element).includes(name));
+            const found = [...captchas, ...others].find((element) => element.getBoundingClientRect().width > 0 && isInReach(element));
+            if (!found) return null;
+            const { left, top, width, height } = found.getBoundingClientRect();
+            // The captcha's button is in the upper part of its frame.
+            return { x: screenX + left + width / 2, y: screenY + top + (captchas.includes(found) ? 95 : height / 2) };
+        },
         type(name, text) {
             const field = all("input, textarea").find((field) => fieldNames(field).includes(name) && isInReach(field));
             if (!field) return false;

@@ -110,6 +110,11 @@ class User {
         return until(`typing into "${label}"`, () => this.#inPage(window, "type", label, text), ms);
     }
 
+    /** The middle of what has that label or name, as { x, y } on the screen. */
+    place(window, name, ms) {
+        return until(`"${name}" to click on`, () => this.#inPage(window, "place", name), ms);
+    }
+
     /** The windows and their pages in words, for the log of a case that failed. */
     async describe() {
         const windows = await Promise.all((await this.windows()).map(async (window) => {

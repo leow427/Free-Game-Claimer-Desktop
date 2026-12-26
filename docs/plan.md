@@ -947,8 +947,11 @@ to the front.
 
 ## A container for servers (built Dec 26 2026)
 
-FGCD on a desktop of its own, shown as a web page behind a login. Why it is built as it is, and the questions for the owner, are in
-[container.md](container.md). FGCD's code is unchanged. Not published: the compose file builds the image from the source.
+FGCD on a server, used through a web page behind a login. Why it is built as it is, and the questions for the owner, are in
+[container.md](container.md). Not published: the compose file builds the image from the source.
+
+**FGCD's window is a real web page there** since Dec 26 2026, the owner's choice; the first version showed a picture of the whole desktop. The fake
+store plays a person with nothing but a browser at it, wide and as on a phone (`fake-store/cases/page.mjs`).
 
 - **Tested without a real store,** on a home server of the owner's (Intel, Ubuntu 26.04) and on GitHub's machines (Intel and ARM), by
   `container/test.sh`: no start without a password or HTTPS or with VNC, nothing without the login, one port only, messages passed on, a

@@ -13,13 +13,19 @@ use super::renewal::{EPIC_LOGIN_KEY, reported_sign_in};
 use super::tabs::{EPIC_ATTEMPTS_KEY, LAST_EPIC_CHECKOUT_KEY, Reload};
 use super::{Host, HostEvent, NOBODY_LISTENS};
 use crate::attempts::{Event, now_ms};
-use crate::notify;
+use crate::{container, notify};
 use crate::pages::{self, Entry};
 use crate::store_window::{self, PageEvent};
 use crate::upstream::UPSTREAM;
 
 /// When upstream last tried each Steam game, by its link.
 const STEAM_ATTEMPTS_KEY: &str = "local:steamClaimAttempts";
+
+/// Like a sign-in window's: the site first, then what to do.
+fn asking_title(page: &Url, game: &str, what: &str) -> String {
+    let site = page.host_str().unwrap_or_default();
+    format!("{site} - {game}: the store shows {what}. FGCD goes on by itself once it's done")
+}
 
 /// A checked message from a store page to the background.
 pub struct PageMessage {
@@ -267,6 +273,11 @@ impl Host {
                 self.start_attempt(id);
                 if let Some(tab) = self.tabs.get(&id).filter(|tab| was_asked && tab.is_shown) {
                     store_window::lower(&tab.window);
+                    let _ = tab.window.set_title(&container::working_title(tab.page.url.host_str().unwrap_or_default()));
+                    // Back to the size a claim has everywhere.
+                    if container::is_inside() {
+                        let _ = tab.window.unmaximize();
+                    }
                 }
             }
             Some(Next::Settle) => {
@@ -285,7 +296,13 @@ impl Host {
                 if let Some(tab) = self.tabs.get_mut(&id) {
                     tab.is_shown = true;
                     store_window::raise(&tab.window);
-                    notify::show("FGCD needs you", &format!("{title}: the store shows {what}. Its window is in front."));
+                    let _ = tab.window.set_title(&asking_title(&tab.page.url, &title, what));
+                    // The page shows the window as large as the user's screen allows, which may be a phone's.
+                    if container::is_inside() {
+                        let _ = tab.window.maximize();
+                    }
+                    let place = if container::is_inside() { "Do it on FGCD's page." } else { "Its window is in front." };
+                    notify::show("FGCD needs you", &format!("{title}: the store shows {what}. {place}"));
                 }
             }
             // Upstream would wait for this tab for 15 minutes. A user who sees it may go on in it.

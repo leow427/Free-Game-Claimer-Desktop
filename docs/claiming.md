@@ -191,14 +191,15 @@ its submodule:
 
 ```bash
 docker build -f container/Dockerfile -t fgcd .
-container/test.sh fgcd                                                # the login, HTTPS, the window, messages, stop and start again
+container/test.sh fgcd                                                # the login, HTTPS, FGCD's page, messages, stop and start again
 docker build -f container/Dockerfile --target play -t fgcd-play .
 container/play.sh fgcd-play                                           # the fake store on the image's own desktop, nothing on your screen
 container/play.sh fgcd-play 1 "a captcha"                             # what comes after the image goes to the fake store
 ```
 
 Neither test has a network, so no real store sees them. The second image is the first with the fake store and its tools added, and is
-for tests only.
+for tests only. In it a browser that shows nothing uses FGCD's page as a person would (`fake-store/cases/page.mjs`): it signs in, and clicks and types
+in the store's window through the page. Pictures of what it saw are in `target/container-play/fake-store-pictures`.
 
 ## Trying a build without touching your session
 

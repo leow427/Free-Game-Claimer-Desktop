@@ -4,6 +4,7 @@
 use std::io;
 use std::path::Path;
 
+use crate::container;
 use crate::update::{is_installed, own_exe};
 
 /// Tells a start at login, which stays quiet, from the user's own, which opens the main window.
@@ -13,19 +14,14 @@ pub const LOGIN_FLAG: &str = "--login";
 /// something else, such as this app before it was moved, is not on. None in the container, where nobody logs in: the server
 /// starts it.
 pub fn is_on(id: &str) -> Option<bool> {
-    (!is_in_container()).then(|| own_exe().is_ok_and(|exe| platform::is_on(&exe, id)))
-}
-
-/// Said by container/Dockerfile.
-fn is_in_container() -> bool {
-    std::env::var_os("FGCD_CONTAINER").is_some()
+    (!container::is_inside()).then(|| own_exe().is_ok_and(|exe| platform::is_on(&exe, id)))
 }
 
 /// Whether this FGCD may turn itself on: the user's own, not a development build or a test copy, which nobody wants to meet
 /// again after a restart.
 pub fn is_by_default() -> bool {
     let is_users_own = if cfg!(target_os = "macos") { is_installed() } else { !cfg!(debug_assertions) };
-    is_users_own && !is_in_container() && std::env::var_os("FGCD_DATA_DIR").is_none()
+    is_users_own && !container::is_inside() && std::env::var_os("FGCD_DATA_DIR").is_none()
 }
 
 pub fn set(on: bool, id: &str) -> io::Result<()> {

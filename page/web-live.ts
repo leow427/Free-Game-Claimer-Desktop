@@ -1,0 +1,54 @@
+// How the container's page hears from Rust, which runs a script in FGCD's own window for the same (src/web.rs). Only while the
+// user can see the page: FGCD then knows that somebody is there, and sends a notification when nobody is.
+import { tell } from "./web-news";
+import { forgetWrites } from "./window-storage";
+
+declare const __fgcdPage: string;
+
+const RETRY_MS = 2_000;
+let source: EventSource | null = null;
+let retry: ReturnType<typeof setTimeout>;
+let build: string | null = null;
+
+// The first word of each connection. The server may have a newer FGCD by now.
+export function hello(current: string): void {
+    if (build !== null && build !== current) location.reload();
+    build = current;
+    forgetWrites();
+    tell({ isConnected: true });
+}
+
+function listen(): void {
+    clearTimeout(retry);
+    if (document.hidden || source) return;
+    source = new EventSource(`/events?${__fgcdPage}`);
+    source.onmessage = ({ data }) => {
+        const [name, ...args] = JSON.parse(data);
+        (globalThis as any).__fgcd[name](...args);
+    };
+    source.onerror = () => {
+        stop();
+        tell({ isConnected: false });
+        retry = setTimeout(tryAgain, RETRY_MS);
+    };
+}
+
+function stop(): void {
+    source?.close();
+    source = null;
+}
+
+// An event stream does not say why it failed. The login may be over: then the web server sends the page there.
+async function tryAgain(): Promise<void> {
+    try {
+        const { ok, type } = await fetch("/start.js", { redirect: "manual", cache: "no-store" });
+        if (type === "opaqueredirect") return location.reload();
+        if (ok) return listen();
+    } catch {
+        // The server is away.
+    }
+    retry = setTimeout(tryAgain, RETRY_MS);
+}
+
+document.addEventListener("visibilitychange", () => (document.hidden ? stop() : listen()));
+listen();

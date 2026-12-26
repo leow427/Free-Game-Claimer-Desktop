@@ -1,2 +1,0 @@
-#!/bin/sh
-exec tint2 -c /etc/fgcd/tint2rc

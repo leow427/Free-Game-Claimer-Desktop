@@ -3,10 +3,11 @@ import catalog from "@/public/_locales/en/messages.json";
 import { withoutPendingRedemption } from "@/entrypoints/utils/pendingRedemptions.ts";
 import { call } from "./host";
 import { createI18n } from "./i18n";
+import { openLink } from "./window-links";
 import { withWindowTexts } from "./window-texts";
 
 // From Rust, like the page's first values.
-declare const __fgcdGiftBox: string;
+declare const __fgcdGiftBox: string | null;
 declare const __fgcdStartsAtLogin: boolean | null;
 declare const __fgcdClock: string | null;
 
@@ -77,5 +78,5 @@ export const browser = {
         getManifest: () => ({ version: import.meta.env.UPSTREAM_VERSION }),
         sendMessage,
     },
-    tabs: { create: ({ url }: { url: string }) => call("open", { url }) },
+    tabs: { create: ({ url }: { url: string }) => openLink(url) },
 };

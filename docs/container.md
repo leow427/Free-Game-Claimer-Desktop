@@ -22,7 +22,7 @@ meanwhile. It is also the way people with a server expect to install things.
 
 ## How it is built (Dec 26 2026)
 
-FGCD's own code stays as it is, as far as we know now. Everything new is in a folder `container/`.
+Everything around FGCD is in a folder `container/`. In FGCD itself only its window differs there: it is a web page (part 2).
 
 | Question | Choice | Why |
 |---|---|---|
@@ -33,8 +33,9 @@ FGCD's own code stays as it is, as far as we know now. Everything new is in a fo
 | Data | One folder, `/config` | An update keeps the sign-ins |
 | Messages | A small notification program (dunst) passes FGCD's notifications to [Apprise](https://github.com/caronc/apprise), if the user gives it an address | No change in FGCD, and ntfy, Discord, Telegram, Gotify and email work with one setting |
 | Scheduled runs | Windows stay hidden, as on a computer | Looked at again only if Epic stalls |
-| Closed windows | A bar at the bottom has a button for each window and the gift box, whose menu opens FGCD's window again | As on a computer, and FGCD's texts about the gift box stay true. It also finds a window that another one covers |
-| Links | A small window shows the address and copies it | There is no browser in the container |
+| FGCD's window | A real web page, the same one as on a computer. What the gift box's menu has is on it: how FGCD is doing, what waits, the stores | Sharp text, and it fits a phone. The owner asked for it after using the picture of a desktop (Dec 26 2026) |
+| A store's window | Slides into that page when it needs the user, and out when it is done | The one thing that has to be a picture |
+| Links | Open in the user's own browser | They look at the page with one |
 | Stopping | A claim that is going on gets up to a minute | It takes about 12 s |
 | If Epic refuses | The container still comes, for the other stores, and the README says so | Steam, GOG, Prime Gaming and IndieGala are worth it |
 
@@ -57,16 +58,17 @@ anything (AGENTS.md): it is an ordinary browser engine on an ordinary desktop, u
 ## The idea in one picture
 
 ```
-your browser  --->  web page with a login  --->  virtual desktop  --->  FGCD  --->  the stores
-                    \_________________________ the container ______________________/
-                                                     |
-                                       a folder on the server:
-                                       settings, log and sign-ins
+your browser  --->  the login  --->  FGCD's page  --->  FGCD  --->  a store's window  --->  the store
+                                          |                              on a virtual desktop
+                                          +--- a picture of it, when it needs you ---+
+                    \___________________________ the container ___________________________/
+                                                       |
+                                         a folder on the server:
+                                         settings, log and sign-ins
 ```
 
 A container is a box with a program and everything it needs, which runs the same on any server. FGCD needs a desktop with
-windows, and a server has none. So the box brings a small desktop of its own. Nobody sees it on a screen: the container shows it
-as a web page.
+windows, and a server has none. So the box brings a small desktop of its own, which nobody sees on a screen.
 
 ## The parts, and why each is there
 
@@ -81,15 +83,24 @@ scheduled run that window exists but is not shown. This is no trick to hide some
 **What we know:** GitHub's Linux machines run FGCD like this against the fake store on every pull request. Measured over three
 rounds, all 147 cases passed.
 
-### 2. A web page that shows that desktop
+### 2. FGCD's page, and a store's window in it
 
-**What:** the desktop as a picture in the browser, with mouse and keyboard.
+**What:** FGCD's window is a web page there. When a store wants something from the user, that store's window slides into it, as a picture with
+mouse and keyboard, and out again when it is done.
 
-**Why:** two things need a person, signing in and solving a captcha. Both belong to the browser inside FGCD, so they cannot be
-done in another browser. The same page also shows FGCD's window, so we need no second set of settings pages.
+**Why:** two things need a person, signing in and solving a captcha. Both belong to the browser inside FGCD, so they cannot be done in
+another one, and a picture of its window is the only way. Everything else needs no picture. The first version showed the whole desktop, FGCD's
+window too: blurred on some screens, and hardly to be used on a phone.
 
-**Instead of that:** a web page of FGCD's own for the settings. It would look better on a phone, but the sign-in would still need
-the picture of the desktop, so it comes on top and saves nothing.
+**How:** `fgcd window` opens no window in the container and serves the same page, to the container's web server only (`src/web.rs`). Both the
+page and the picture are behind the login. The server tells an open page what is new. A page nobody looks at is told nothing.
+
+- **When the panel opens:** a window at work has a title that starts with FGCD's name, and stays out of the way. One that needs the user, for
+  a sign-in or a captcha, says so in its title. "Hide" puts it away without closing it.
+- **Which site it is:** the panel's header says it, since there is no address bar. FGCD puts it there, not the page in the window.
+- **Pasting** goes from the user's own clipboard to the window. A phone gets a button for its keyboard.
+- **Another website** can lead to the page and do nothing more with the user's login (`container/rootfs/etc/fgcd/page.conf`).
+- **If the page is ever wrong,** the whole desktop is still at `/index.html`.
 
 ### 3. A ready-made base
 
@@ -100,8 +111,8 @@ the handling of file permissions. It exists for Intel/AMD and ARM and has the MI
 
 **The price:** we depend on somebody else's project. If it ends, we build those parts ourselves.
 
-**Added to it:** a bar at the bottom (tint2), where the gift box and its menu show as on any Linux desktop, and two rules for its window
-manager. FGCD's window stands at the right, so a sign-in or a captcha opens beside it. Without them the sign-in window came up behind it.
+**Changed in it:** FGCD's page and a login page of our own in place of its own, and one rule for its window manager. The base lets every window fill
+the desktop. A window at work keeps the size it has on a computer, since a store lays its page out for that.
 
 ### 4. A login that cannot be left out
 
@@ -121,14 +132,14 @@ login unless one is set, so we have to insist on it.
 all of it in one place already.
 
 **To know:** that folder is as good as being signed in, so it does not belong in a shared backup. Other users of the server cannot look
-into it. What the user saves in FGCD's window, the list of claimed games, is in its `Downloads`.
+into it.
 
 ### 6. Messages to the phone
 
 **What:** when a captcha waits or a store has signed the user out, a message goes to a service of the user's choice, such as
 [ntfy](https://ntfy.sh) or Discord. Off until the user sets it up.
 
-**Why:** FGCD's notifications appear on its desktop, which nobody looks at here. Without this a sign-out goes unnoticed and
+**Why:** nobody looks at FGCD's page all day. Without this a sign-out goes unnoticed and
 FGCD claims nothing for weeks.
 
 **Two ways:** a small helper in the container passes FGCD's notifications on, and FGCD stays as it is. Or FGCD sends them itself, which
@@ -177,8 +188,8 @@ Questions that came up while building, each with the answer it was built with. A
 1. **Can the login or HTTPS be switched off?** No, and the password needs at least 8 characters. Somebody with a reverse proxy of
    their own may ask for it. They can still put the proxy in front of the HTTPS page.
 2. **Which messages service?** All that Apprise knows, with one setting. That adds Python to the image.
-3. **What does a link do, without a browser?** A small window shows its address and copies it.
-4. **What does Quit do?** FGCD starts again, since a server's FGCD is meant to run. `docker compose stop` ends it.
+3. ~~**What does a link do, without a browser?**~~ It opens in the user's own.
+4. ~~**What does Quit do?**~~ The page has none. `docker compose stop` ends FGCD.
 5. ~~**Start at login** does nothing in a container.~~ It is gone there, in the window and in the menu (the owner, Dec 26 2026).
 6. **Do scheduled runs show their windows?** No, they stay hidden, as on a computer.
 7. **What if Epic refuses the container?** It still comes, for the other stores, and the README says so.
@@ -188,7 +199,7 @@ Questions that came up while building, each with the answer it was built with. A
    a server with a hard disk needs more than half an hour for the build, and downloads about 400 MB of tools for it.
 
 10. **Which language?** English only, the one FGCD is tested with. Store pages in other languages are open for FGCD as a whole.
-11. **Where do the windows open?** FGCD's own at the right and always below the others, so that a sign-in or a captcha is never covered.
+11. ~~**Where do the windows open?**~~ FGCD's is the page, and a store's slides into it.
 12. **Who may read the data folder?** Only the user the container runs as, and root. The container sees to that at each start.
 
 ## What is left

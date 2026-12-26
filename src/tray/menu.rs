@@ -1,5 +1,6 @@
 //! What the tray's menu shows, made from storage and what the tray itself knows, and the menu built from it.
 
+use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 
@@ -28,7 +29,7 @@ pub struct Own {
 }
 
 /// What the menu shows; it is built again only when this changes.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct View {
     pub status: Vec<String>,
     /// storage.json cannot be read: the menu is the status and Quit.
@@ -50,6 +51,17 @@ pub struct View {
     pub codes: Vec<(String, String)>,
     pub automatic: bool,
     pub start_at_login: Option<bool>,
+}
+
+impl View {
+    /// Whether that click, which came from the container's page, is one on an item the menu has.
+    pub fn offers(&self, id: &str) -> bool {
+        match id.split_once('-') {
+            Some(("signin" | "visit", store)) => UPSTREAM.stores.iter().any(|known| known.id == store),
+            Some(("claim", page)) => self.waiting.iter().any(|(_, known)| known == page),
+            _ => id == "link-epic" && self.needs_link || id == "start-anew" && self.is_damaged,
+        }
+    }
 }
 
 pub fn unreadable_view(is_claiming: bool, is_damaged: bool) -> View {
@@ -140,7 +152,7 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         status.push("A code waits for you, see Codes to redeem yourself".into());
     }
     View {
-        status: status.iter().map(|line| shorten(line)).collect(),
+        status,
         is_unreadable: false,
         is_damaged: false,
         is_muted: own.is_muted,
@@ -187,7 +199,7 @@ fn shorten(text: &str) -> String {
 pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
     let mut menu = MenuBuilder::new(app);
     for line in &view.status {
-        menu = menu.item(&MenuItemBuilder::new(line).enabled(false).build(app)?);
+        menu = menu.item(&MenuItemBuilder::new(shorten(line)).enabled(false).build(app)?);
     }
     if view.is_muted {
         menu = menu.text("notifications", "Turn on notifications…");
@@ -277,6 +289,21 @@ mod tests {
         assert_eq!(crate::upstream::epic_product_key(&busy.waiting[0].1).as_deref(), Some("p/b"));
         assert!(busy.needs_user && busy.is_busy);
         assert_eq!(shorten(&"é".repeat(200)).chars().count(), MAX_STATUS_CHARS + 1);
+    }
+
+    #[test]
+    fn a_click_from_the_containers_page_is_one_on_an_item_of_the_menu() {
+        let page = "https://store.epicgames.com/en-US/p/b";
+        let view = View { waiting: vec![("B".into(), page.into())], needs_link: true, ..View::default() };
+        let waiting = format!("claim-{page}");
+        for id in ["signin-epic", "visit-prime", "link-epic", &waiting] {
+            assert!(view.offers(id), "{id}");
+        }
+        for id in ["signin-", "signin-epic\nquit", "visit-other", "claim-https://store.epicgames.com/en-US/p/c", "start-anew", "quit", "claim", ""] {
+            assert!(!view.offers(id), "{id}");
+        }
+        assert!(!View::default().offers("link-epic"));
+        assert!(unreadable_view(false, true).offers("start-anew"));
     }
 
     #[test]
