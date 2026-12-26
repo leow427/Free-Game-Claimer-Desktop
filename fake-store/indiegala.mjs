@@ -2,6 +2,7 @@
 // The answers to "add to library" are those upstream's script knows (utils/indieGalaGiveaway.ts).
 
 import { createHash } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
 import { image } from "./epic.mjs";
 import { signIn, signInForm } from "./sign-in.mjs";
 
@@ -39,7 +40,8 @@ const product = (store, game) => page(`${game.title} - galaFreebies`, `<input na
 const home = (store, body) => page("IndieGala", `<ul id="main-menu-user"><li class="not-logged"><a href="/login">Login</a></li></ul>${body}
 <script>if (${store.signedIn.has("indiegala")}) document.querySelector("#main-menu-user").innerHTML = '<li class="logged"><a href="/library">Library</a></li>';</script>`);
 
-/** `store`: { freebies: [{ slug, title, uuid }], signedIn: a Set of store ids, library: a Set of slugs, orders }. */
+/** `store`: { freebies: [{ slug, title, uuid, claimMs }], signedIn: a Set of store ids, library: a Set of slugs, orders }. `claimMs`: how long
+ * the store takes to add it, which may be Infinity. */
 export function indieGala(store) {
     return {
         "www.indiegalacdn.com": () => image,
@@ -48,13 +50,14 @@ export function indieGala(store) {
             if (url.pathname === "/login") return { html: home(store, signInForm({ path: "/login/send", next: "/", buttonLabel: "Login" })) };
             return url.pathname === "/" ? { html: home(store, "<h1>Game bundles</h1>") } : null;
         },
-        [HOST]({ method, url, headers }) {
+        async [HOST]({ method, url, headers }) {
             if (url.pathname === "/") return { html: list(store) };
             const [, uuid, slug] = url.pathname.match(/^\/developers\/ajax\/add-to-library\/([0-9a-f-]{36})\/([^/]+)\/freebies$/) ?? [];
             const game = store.freebies.find((game) => game.slug === (slug ?? url.pathname.slice(1)));
             if (!game) return null;
             if (!slug) return { html: product(store, game) };
             if (method !== "POST" || uuid !== game.uuid || headers["x-csrftoken"] !== token(game)) return { status: 403, json: {} };
+            await (game.claimMs === Infinity ? new Promise(() => {}) : wait(game.claimMs ?? 0));
             if (!store.signedIn.has("indiegala")) return { json: { status: "login" } };
             if (store.library.has(slug)) return { json: { status: "added" } };
             store.library.add(slug);
