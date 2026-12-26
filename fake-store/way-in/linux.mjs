@@ -12,7 +12,8 @@ const buses = new Map();
 
 function busOf(name) {
     if (!buses.has(name)) {
-        const [address, pid] = run("dbus-daemon", "--session", "--fork", "--print-address", "--print-pid").trim().split("\n");
+        // With the numbers: Ubuntu 24.04's newest version takes the next option for one otherwise.
+        const [address, pid] = run("dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1").trim().split("\n");
         buses.set(name, { address, pid: Number(pid) });
     }
     return buses.get(name);
