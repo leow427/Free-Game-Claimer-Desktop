@@ -12,7 +12,7 @@ use crate::upstream::{DRY_RUN_STOP, UPSTREAM, epic_product_key, https_host, scri
 const STEAM: &str = "Steam";
 const PRIME: &str = "Prime Gaming";
 /// When upstream last tried the games of these stores, by their links.
-const OTHER_ATTEMPTS_KEYS: [(&str, &str); 2] = [("IndieGala", "local:indieGalaClaimAttempts"), (PRIME, link::ATTEMPTS_KEY)];
+pub const OTHER_ATTEMPTS_KEYS: [(&str, &str); 2] = [("IndieGala", "local:indieGalaClaimAttempts"), (PRIME, link::ATTEMPTS_KEY)];
 /// GOG has one giveaway at a time, so this holds one try.
 const GOG_ATTEMPT_KEY: &str = "local:gogClaimAttempt";
 pub const CLAIMED: &str = "claimed";

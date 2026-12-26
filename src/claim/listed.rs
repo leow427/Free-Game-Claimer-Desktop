@@ -14,17 +14,18 @@ fn games(storage: &Storage) -> impl Iterator<Item = &Value> {
         .flatten()
 }
 
+fn is_same_page(link: &str, url: &Url) -> bool {
+    let key = epic_product_key(link);
+    if key.is_some() {
+        return key == epic_product_key(url.as_str());
+    }
+    Url::parse(link).is_ok_and(|link| link.host() == url.host() && link.path() == url.path())
+}
+
 /// The listed game a claim tab was opened for, by its address without the query. None for a page several games share,
 /// as Prime Gaming's do.
 pub fn find_game<'a>(storage: &'a Storage, url: &Url) -> Option<&'a Value> {
-    let same_page = |link: &str| {
-        let key = epic_product_key(link);
-        if key.is_some() {
-            return key == epic_product_key(url.as_str());
-        }
-        Url::parse(link).is_ok_and(|link| link.host() == url.host() && link.path() == url.path())
-    };
-    let mut games = games(storage).filter(|game| game["link"].as_str().is_some_and(same_page));
+    let mut games = games(storage).filter(|game| game["link"].as_str().is_some_and(|link| is_same_page(link, url)));
     let game = games.next()?;
     games.all(|other| other["title"] == game["title"]).then_some(game)
 }
@@ -89,6 +90,12 @@ pub fn without_attempts(attempts: &Value, is_untried: impl Fn(&str) -> bool) -> 
     attempts
 }
 
+/// What is left once a run is cut off: without the games noted since `since`, in this run, whose page it never opened.
+pub fn without_unopened(attempts: &Value, since: u64, opened: &[Url]) -> Value {
+    let is_from_this_run = |link: &str| attempts[link].as_str().and_then(attempts::parse_utc).is_some_and(|at| at >= since);
+    without_attempts(attempts, |link| is_from_this_run(link) && !opened.iter().any(|url| is_same_page(link, url)))
+}
+
 /// `key`: Epic's product. Its page is opened by another link than the one noted: upstream adds `?lang=en-US`.
 pub fn without_epic_attempt(attempts: &Value, key: &str) -> Value {
     without_attempts(attempts, |link| epic_product_key(link).as_deref() == Some(key))
@@ -115,6 +122,17 @@ mod tests {
         assert_eq!(title("https://luna.amazon.com/claims/d/dp/1").as_deref(), Some("D"));
         assert_eq!(title(home), None);
         assert_eq!(title("https://store.steampowered.com/app/1"), None);
+    }
+
+    #[test]
+    fn a_run_that_is_cut_off_has_not_tried_the_games_it_never_opened() {
+        let link = |slug: &str| format!("https://freebies.indiegala.com/{slug}");
+        let (yesterday, now) = ("2026-12-26T10:00:00.000Z", "2026-12-27T10:00:05.000Z");
+        let attempts = json!({ link("before"): yesterday, link("opened"): now, link("waiting"): now, link("not-asked-for"): now });
+        let since = attempts::parse_utc("2026-12-27T10:00:00.000Z").unwrap();
+        let opened = [Url::parse(&link("opened")).unwrap()];
+        assert_eq!(without_unopened(&attempts, since, &opened), json!({ link("before"): yesterday, link("opened"): now }));
+        assert_eq!(without_unopened(&Value::Null, since, &opened), Value::Null, "nothing was ever noted");
     }
 
     #[test]

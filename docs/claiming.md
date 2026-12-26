@@ -64,8 +64,8 @@ fgcd claim --dry-run                          # Epic only, stops before each ord
   saved and no new games are announced, but a captcha can still show. A game that worked reads "reached the free order, not ordered".
 
 When Epic says "signed out", any of these runs first opens Epic's sign-in page once in a hidden window, for up to 60 s and
-without touching it, since Epic sometimes signs the user in again by itself. The claim's own window is hidden meanwhile. If
-it works the claim goes on; if not, the run ends "signed out" and the tray asks you to sign in.
+without touching it, since Epic sometimes signs the user in again by itself. The claim's own window is closed meanwhile. If
+it works the claim goes on in a new one; if not, the run ends "signed out" and the tray asks you to sign in.
 
 ## Making a check due now
 

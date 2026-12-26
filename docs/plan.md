@@ -213,8 +213,10 @@ handle `page/handle.ts` installs in each store page; the address is read in the 
 `src/pages.rs` holds the fixed list of what each store's page may send and which storage keys it may read or write.
 Unsent messages survive a navigation in `sessionStorage`. The background's requests are made by a hidden page on
 the same store host (`/robots.txt`), limited to upstream's hosts, so they carry that store's cookies and need no
-CORS exception. A webview has no `declarativeNetRequest`; `browser.declarativeNetRequest` is a stand-in that does nothing,
-since the one rule upstream sets is for the Origin these requests already have.
+CORS exception. Such a page is closed once it has had no request for 7 s, or 12 s after one that failed, which upstream repeats. The pages upstream opens come one at a time: the answer to
+`tabs.create` waits until the page before is closed, has been open for 60 s or itself waits for the background without claiming anything,
+since it may be the one that asked for the next. A webview has no `declarativeNetRequest`;
+`browser.declarativeNetRequest` is a stand-in that does nothing, since the one rule upstream sets is for the Origin these requests already have.
 
 A run ends when upstream reports idle (no run in progress, no open message or call for 6 s) and no store page is
 open, 5 minutes after that idle point with store pages still open (15 if one is shown), or after 2 hours. `webview.lock` keeps every claim run and sign-in window to one process per data store;
@@ -809,7 +811,8 @@ the start, and that a signed-out game keeps its try.
 The first time in a run that an Epic claim page says "signed out", the host keeps that message back and opens Epic's sign-in
 page in a hidden window, where nothing is clicked or typed. If Epic then shows the user as signed in, the claim page is loaded
 again and the claim goes on. After 60 s without that, everything goes on as before: "signed out", and the tray asks. Once per
-run, for every kind of run, Epic only. A visible claim window is hidden meanwhile, so that nobody starts signing in there.
+run, for every kind of run, Epic only. The claim's window is closed meanwhile (until Dec 27 2026 it was only hidden), and the
+claim goes on in a new one.
 The design is in [renew-epic-sign-in.md](renew-epic-sign-in.md).
 
 **Tried with local stand-in pages, under another process name:** renewed; not renewed within 60 s; renewed while the product
@@ -964,6 +967,40 @@ store plays a person with nothing but a browser at it, wide and as on a phone (`
   A build from nothing passed with 2 GB of memory and no swap.
 - **Not tried:** a sign-in, a dry run and a claim in it; a rented server; a server with a graphics card passed on; Podman and the NAS makers' own
   programs.
+
+## Less memory while games are claimed (Dec 27 2026)
+
+FGCD needs the most memory for the few minutes in which a check has store pages open. The owner asked for less, without losing
+reliability. Three changes, none of which alters what a store's page contains or does:
+
+- **Epic's claim page is closed while the sign-in is renewed,** and a new one opens for the same claim. Until then both of Epic's pages
+  were open at once. See [renew-epic-sign-in.md](renew-epic-sign-in.md).
+- **The hidden page that makes a store's requests is closed once it is not needed,** 7 s after its last answer, or 12 s after a request
+  that failed: upstream asks a store in trouble again after up to 10 s, and each try should not cost that store a page load.
+- **Store pages open one at a time.** A page holds up the next for a minute at most, so one that hangs costs the others no more than that.
+
+**Measured on a Mac** (Dec 27 2026, both versions one after the other, hidden and signed out, two runs each, the app and all of WebKit's
+processes):
+
+| | Before | After |
+|---|---|---|
+| Highest, with Epic's sign-in being renewed | 975 and 971 MB | 748 and 736 MB |
+| In the middle of such a run (median) | 553 and 576 MB | 316 and 298 MB |
+| Highest, with one Epic page and no renewal | 766 and 733 MB | 751 and 720 MB |
+| In the middle of such a run (median) | 229 and 239 MB | 183 and 183 MB |
+
+So one Epic page sets the floor: it takes some 350 MB itself and WebKit's graphics process another 220 MB while it draws. A page for
+requests takes about 31 MB. Not measured: several stores with games at once, where the third change counts, and Windows and Linux.
+
+**What it costs:** a check in which several stores have games takes longer. With a game or two in each of the five, the fake store's run
+took 44 to 51 s before and takes 56 to 68 s now.
+
+**What a review found, now fixed:** upstream notes the tries at all of a store's games before it opens the first page. With the pages one
+after the other, a run that is cut off leaves more games noted that were never opened, and each would have rested for a day. FGCD now
+takes those notes back.
+
+**Looked at and not done:** blocking Epic's images or WebGL, since the pages have to stay as a store sends them; WebView2's low-memory mode
+on Epic's page and private interfaces of the browser engines, since either may change how a checkout runs.
 
 ## The states nobody meant (Dec 26 2026)
 
