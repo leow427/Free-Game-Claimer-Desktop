@@ -4,7 +4,9 @@ An implicit state machine is a lifecycle where what may happen next depends on w
 of its states and moves. The state is spread over flags, `Option`s, times, files and which `await` is pending. This file lists the
 ones in FGCD and in the extension it hosts, and where they reach a state nobody meant.
 
-The code is `main` at 8e5cd21 (0.1.0) with `upstream/` at 00fe1b4. `UP/` stands for `upstream/wxt-dev-wxt/entrypoints/`.
+The code is `main` at 8e5cd21 (0.1.0) with `upstream/` at 00fe1b4, before anything was fixed, and every line number is of that
+version. `UP/` stands for `upstream/wxt-dev-wxt/entrypoints/`. [What became of the findings](#what-became-of-them) says what is
+different since.
 
 There are 81: 45 are FGCD's, three of them for development and releases only, and 36 are upstream's. They hold 127 findings, 10 of
 which are suspicions. Most are rare or small; the table below has the ones that are worth a fix.
@@ -18,9 +20,41 @@ which are suspicions. Most are rare or small; the table below has the ones that 
 - A number with a `?` is a suspicion: the entry says what is missing.
 - Not looked at: the fake store, the workflows, and what the stores' live pages, the installers and the systems really do.
 
+## What became of them
+
+Worked through on Dec 26 2026. Each finding has one of these words behind its number:
+
+- *Fixed* (64). FGCD's own, and the code no longer does what the entry says. F1.6 is the one suspicion among them.
+- *Guarded* (8). The flaw is in upstream's code and still there; FGCD now keeps the harm away from outside.
+- *Fixed, not merged* (4): F38.1, F40.1, F41.1 and F45.1. They change how FGCD updates itself and how a release is made, which is
+  the owner's to decide. They have a pull request of their own.
+- *Left* (17), for the reasons below.
+- *Upstream's* (34). Only its developer can change them. None has been reported yet: that needs the owner's word.
+
+The fixes have tests where a test can run without a window. **They were not tried in a running app with a real store.** The macOS
+menu (F1.6), the first question for notifications (F23.1) and closing a sign-in window early (F28.1) are what to look at by hand.
+
+| Left | Why |
+|---|---|
+| F1.3 | The next run puts it right |
+| F2.1, F2.2 | No harm found. The comment that was wrong is corrected |
+| F3.1?, F4.1?, F41.2?, F41.3? | Never seen, and nothing here shows that they happen |
+| F6.1 | No store is known to do it. A `shortcut:` in `page/handle.ts` says when to act |
+| F19.3? | The webview library reports a crashed page on macOS only |
+| F24.2 | A few words on a card that is shown once |
+| F24.3? | Not tried on a computer |
+| F28.2 | The user sees the window and can close it |
+| F30.4 | Only a store's page can tell |
+| F30.5 | Development builds only |
+| F30.6 | The window has no cookies of the store's to ask with, and a check would claim at every store |
+| F32.1? | A second report does no harm |
+| F39.3 | Harmless until the format of `storage.json` changes. Whoever changes it has to end the old tray first |
+
+Of F11.1 one part is left: a game claimed on another device, which FGCD does not hear of before its next claim page.
+
 ## What to look at first
 
-Ordered by what it costs the user.
+Ordered by what it cost the user. All are fixed or guarded, but for number 5, half of number 9 (F40.1) and U24.1 in number 2.
 
 | | What goes wrong | Where |
 |---|---|---|
@@ -71,21 +105,22 @@ others need one line moved, not a type.
 refused (exit 3) · opening → working ⇄ idle → finishing → ended (0, or 1 with a `failure`) · ended without `finish` (panic,
 watchdog, kill)
 
-- **F1.1** The crash event is wired for macOS only (`src/claim.rs:104-111`, a known `shortcut:`), and nothing notices a page that
-  hangs. If the background page dies while it is busy, it never says "idle", `is_over` stays false (`src/claim.rs:288-291`) and
-  only the 2-hour limit ends the run (`src/claim.rs:457-459`). Until then no run starts and sign-ins wait.
-- **F1.2** `finish` moves the alarms on without looking at `failure` (`src/claim.rs:316-321`, `src/schedule.rs:85-98`). So a run
-  that failed counts as the check that was due.
-- **F1.3** A run that is cut off leaves `isClaiming`, `claimProgress` and the badge "…" behind (`UP/background.ts:510-528`); the
-  next run repairs them (`UP/background.ts:320-331`). Until then the "…" hides a store's problem in the menu
-  (`src/tray/menu.rs:95-103`), and as the next run starts, the window shows the old count, "Claiming 3 of 5"
+- **F1.1** *Fixed.* The crash event is wired for macOS only (`src/claim.rs:104-111`, a known `shortcut:`), and nothing notices a
+  page that hangs. If the background page dies while it is busy, it never says "idle", `is_over` stays false
+  (`src/claim.rs:288-291`) and only the 2-hour limit ends the run (`src/claim.rs:457-459`). Until then no run starts and
+  sign-ins wait.
+- **F1.2** *Fixed.* `finish` moves the alarms on without looking at `failure` (`src/claim.rs:316-321`, `src/schedule.rs:85-98`).
+  So a run that failed counts as the check that was due.
+- **F1.3** *Left.* A run that is cut off leaves `isClaiming`, `claimProgress` and the badge "…" behind
+  (`UP/background.ts:510-528`); the next run repairs them (`UP/background.ts:320-331`). Until then the "…" hides a store's
+  problem in the menu (`src/tray/menu.rs:95-103`), and as the next run starts, the window shows the old count, "Claiming 3 of 5"
   (`src/window.rs:361`).
-- **F1.4** `fgcd claim <address>`, which is also the menu's "Claim X", claims nothing while Epic is switched off, and ends with 0
-  and no reason (`UP/background.ts:1505`, `UP/background.ts:1541-1545`, `src/claim.rs:301-309`).
-- **F1.5** A dry run can show the real "new games" notice (`src/claim/calls.rs:65-68`).
-- **F1.6?** macOS: Cmd+Q in a claim window that is shown may end the run at once, with 0 and without `finish`. The tray would then
-  tell the result of the run before. Tauri does add its default menu here, and its Quit does not pass `ExitRequested`. Not known:
-  whether the shortcut works in an app without a Dock icon (`src/claim.rs:115`).
+- **F1.4** *Fixed.* `fgcd claim <address>`, which is also the menu's "Claim X", claims nothing while Epic is switched off, and
+  ends with 0 and no reason (`UP/background.ts:1505`, `UP/background.ts:1541-1545`, `src/claim.rs:301-309`).
+- **F1.5** *Fixed.* A dry run can show the real "new games" notice (`src/claim/calls.rs:65-68`).
+- **F1.6?** *Fixed.* macOS: Cmd+Q in a claim window that is shown may end the run at once, with 0 and without `finish`. The tray
+  would then tell the result of the run before. Tauri does add its default menu here, and its Quit does not pass
+  `ExitRequested`. Not known: whether the shortcut works in an app without a Dock icon (`src/claim.rs:115`).
 
 #### F2
 **The idle handshake with the background page.** Implicit, in two processes' memory: `is_started`, `sent`, `idle_since`
@@ -93,10 +128,10 @@ watchdog, kill)
 
 not there → starting → busy → quiet (under 6 s) → idle, agreed · a report that crossed a message is ignored
 
-- **F2.1** The page never says "busy again". During a game picked in the window it reports idle in the middle of the claim, and
-  only the open tab keeps the run going (`UP/background.ts:1069-1074`). No harm found.
-- **F2.2** Work the page does outside a run can be cut off, and a store request that upstream gave up keeps the page busy for up
-  to 65 s (`page/host.ts:37-38`).
+- **F2.1** *Left.* The page never says "busy again". During a game picked in the window it reports idle in the middle of the
+  claim, and only the open tab keeps the run going (`UP/background.ts:1069-1074`). No harm found.
+- **F2.2** *Left.* Work the page does outside a run can be cut off, and a store request that upstream gave up keeps the page
+  busy for up to 65 s (`page/host.ts:37-38`).
 
 #### F3
 **A tab and the page in it.** Half-explicit: `Presence` (`src/claim/page.rs:11-17`) names awaited, here and left; loaded,
@@ -104,8 +139,8 @@ listening and "counts as loaded after 45 s" are beside it.
 
 awaited → here (loading, listening, loaded in any order) → left → awaited · closed
 
-- **F3.1?** Windows: if WebView2 leaves out the start of the page after `leave`, the tab is never asked again and is closed after
-  65 s. A known `shortcut:` (`src/claim/page.rs:38-39`), never seen.
+- **F3.1?** *Left.* Windows: if WebView2 leaves out the start of the page after `leave`, the tab is never asked again and is
+  closed after 65 s. A known `shortcut:` (`src/claim/page.rs:38-39`), never seen.
 
 #### F4
 **The exchange with one store page.** Implicit: `queue`, `asked_at`, `sent`, `acks`, `seen` (`src/claim/mailbox.rs:17-29`),
@@ -113,7 +148,7 @@ awaited → here (loading, listening, loaded in any order) → left → awaited 
 
 due → asked → resting (250 ms) → due · asked, not ready
 
-- **F4.1?** A page whose reply is over 1 MiB goes mute: nothing is acknowledged, so its next reply is as large
+- **F4.1?** *Left.* A page whose reply is over 1 MiB goes mute: nothing is acknowledged, so its next reply is as large
   (`src/pages.rs:50-52`). No page is known that sends so much.
 
 #### F5
@@ -122,11 +157,11 @@ the mailbox still holds it.
 
 queued → taken → settled · expired after 65 s
 
-- **F5.1** The two limits do not start together: Rust's 65 s count from the call (`src/claim/calls.rs:229`), the page's 60 s from
-  when it takes it (`page/handle.ts:112`). A request that waited for its page can so be given up first, and the page it shares
-  with other requests is closed.
-- **F5.2** The result of a function that gives a promise is lost when its page leaves: only "message" and "storageSet" go on to
-  the next page (`page/handle.ts:79`).
+- **F5.1** *Fixed.* The two limits do not start together: Rust's 65 s count from the call (`src/claim/calls.rs:229`), the page's
+  60 s from when it takes it (`page/handle.ts:112`). A request that waited for its page can so be given up first, and the page
+  it shares with other requests is closed.
+- **F5.2** *Fixed.* The result of a function that gives a promise is lost when its page leaves: only "message" and "storageSet"
+  go on to the next page (`page/handle.ts:79`).
 
 #### F6
 **An entry a store page sends.** Implicit: `outbox` and `waiting` in the page, `sessionStorage` between two pages, `seen` and
@@ -134,8 +169,8 @@ queued → taken → settled · expired after 65 s
 
 sent → seen → with the background → answered → settled · set aside as the page leaves → sent by the next page
 
-- **F6.1** What a page says last is lost when the tab goes on to another host of the same store, since `sessionStorage` belongs to
-  one origin (`page/handle.ts:75-94`).
+- **F6.1** *Left.* What a page says last is lost when the tab goes on to another host of the same store, since `sessionStorage`
+  belongs to one origin (`page/handle.ts:75-94`).
 
 #### F7
 **The page that makes a store's requests, and whether the store was reached.** Implicit: `fetches_for` (`src/claim/tabs.rs:35`),
@@ -156,9 +191,9 @@ not registered → registered → given to a tab → running → listening. No h
 
 opened → told → attempt running → (a check, F10) → has the game · problem reported · link needed · crashed → ended
 
-- **F9.1** There is no state for "claimed at Amazon, its code waits for the user". The message `pendingRedemption` reaches Rust
-  and has no arm (`src/claim/game.rs:124-155`). The tab stays open for 5 more minutes, which holds up everything else, and the
-  result is "its page ended without a report". The menu does list the code.
+- **F9.1** *Fixed.* There is no state for "claimed at Amazon, its code waits for the user". The message `pendingRedemption`
+  reaches Rust and has no arm (`src/claim/game.rs:124-155`). The tab stays open for 5 more minutes, which holds up everything
+  else, and the result is "its page ended without a report". The menu does list the code.
 
 #### F10
 **A check in a claim's way: captcha, security check, gate.** Implicit: `needs_user`, `captcha`, `captcha_passed`, `is_shown` and
@@ -166,7 +201,7 @@ which kind of run it is.
 
 none → up, waited out quietly | up, shown to the user → passed · ended unsolved
 
-- **F10.1** "The check is gone and the claim goes on" is no state. `epicCheckoutStarted` does not clear `needs_user`
+- **F10.1** *Fixed.* "The check is gone and the claim goes on" is no state. `epicCheckoutStarted` does not clear `needs_user`
   (`src/claim/game.rs:126-130`), and a captcha that went away is not reported. If the page then crashes or its window is closed,
   the game counts as needing the user and one of its three quiet tries is used up. The window also stays on top of the others
   until its tab closes.
@@ -178,21 +213,21 @@ stands. Saved in `pending.json`.
 unknown → waiting (resting ⇄ due, three quiet tries) → spent → missed, kept 14 days · settled · held, while Epic's last checkout
 is under 3 hours old
 
-- **F11.1** Only a claim run settles a game (`src/claim/store_pages.rs:246-251`, `src/claim/store_pages.rs:299-308`). After three
-  quiet tries no scheduled run opens it any more. If the user claims it in "Open store" or on another device, the notice comes
-  back daily and ends as a miss.
-- **F11.2** A retry that ends in another way, such as "Epic sells it", changes nothing: `end_claim` knows "has the game" and
-  "needs the user" only (`src/claim/store_pages.rs:299-308`).
-- **F11.3** The 3-hour retry of a giveaway about to end can be lost. Upstream counts from before the tab opens, FGCD from the
-  claim's end, which can be 12 minutes later (`src/flow.rs:116-124`).
-- **F11.4** A checkout by hand does not count for the 3 hours between checkouts: `fgcd:lastEpicCheckout` has one writer, the claim
-  run (`src/claim/store_pages.rs:233-235`). `fgcd log` does count it.
-- **F11.5** A dry run logs a miss that it does not keep (`src/claim.rs:255-257`). Trivial.
-- **F11.6** Needs a kill at the wrong moment: upstream notes a game as claimed at once, FGCD settles its entry only when the tab
-  closes (`src/claim/store_pages.rs:299-308`). If the run dies in between, upstream never opens the game again, not even for
-  "Claim X" (`UP/background.ts:1456-1457`, `UP/background.ts:1556-1559`), so the entry stays until it ends as a miss.
-- **F11.7** Switching Epic off does not end the wait. Neither the menu nor the notices look at the switch (`src/tray.rs:428-444`),
-  and "Claim X" then does nothing (F1.4).
+- **F11.1** *Fixed.* Only a claim run settles a game (`src/claim/store_pages.rs:246-251`, `src/claim/store_pages.rs:299-308`).
+  After three quiet tries no scheduled run opens it any more. If the user claims it in "Open store" or on another device, the
+  notice comes back daily and ends as a miss.
+- **F11.2** *Fixed.* A retry that ends in another way, such as "Epic sells it", changes nothing: `end_claim` knows "has the
+  game" and "needs the user" only (`src/claim/store_pages.rs:299-308`).
+- **F11.3** *Fixed.* The 3-hour retry of a giveaway about to end can be lost. Upstream counts from before the tab opens, FGCD
+  from the claim's end, which can be 12 minutes later (`src/flow.rs:116-124`).
+- **F11.4** *Fixed.* A checkout by hand does not count for the 3 hours between checkouts: `fgcd:lastEpicCheckout` has one
+  writer, the claim run (`src/claim/store_pages.rs:233-235`). `fgcd log` does count it.
+- **F11.5** *Fixed.* A dry run logs a miss that it does not keep (`src/claim.rs:255-257`). Trivial.
+- **F11.6** *Fixed.* Needs a kill at the wrong moment: upstream notes a game as claimed at once, FGCD settles its entry only
+  when the tab closes (`src/claim/store_pages.rs:299-308`). If the run dies in between, upstream never opens the game again, not
+  even for "Claim X" (`UP/background.ts:1456-1457`, `UP/background.ts:1556-1559`), so the entry stays until it ends as a miss.
+- **F11.7** *Fixed.* Switching Epic off does not end the wait. Neither the menu nor the notices look at the switch
+  (`src/tray.rs:428-444`), and "Claim X" then does nothing (F1.4).
 
 #### F12
 **The note of a try, kept or taken back.** Implicit: a time per game in `epicClaimAttempts`, `steamClaimAttempts` and three more,
@@ -200,10 +235,11 @@ written by upstream before it opens the page and by FGCD after.
 
 none → resting (24 h, or 3 h for Epic near the end) → due
 
-- **F12.1** macOS: a page that crashes while a check is up gives the note back and at the same time tells F11 to rest for 20
-  hours. The game is tried later than if the note had stayed (`src/claim/game.rs:224-226`, `src/claim/store_pages.rs:302-305`).
-- **F12.2** Only Steam's and Epic's notes are given back for a page that was never reached. For GOG, IndieGala and Prime Gaming
-  that costs the day (`src/claim/store_pages.rs:281-285`).
+- **F12.1** *Fixed.* macOS: a page that crashes while a check is up gives the note back and at the same time tells F11 to rest
+  for 20 hours. The game is tried later than if the note had stayed (`src/claim/game.rs:224-226`,
+  `src/claim/store_pages.rs:302-305`).
+- **F12.2** *Fixed.* Only Steam's and Epic's notes are given back for a page that was never reached. For GOG, IndieGala and
+  Prime Gaming that costs the day (`src/claim/store_pages.rs:281-285`).
 
 #### F13
 **The renewal of Epic's sign-in inside a run.** Implicit: `is_renewal_tried`, `renewal`, `reload`, `fgcd:epicWasSignedIn`
@@ -216,8 +252,8 @@ ruled out | available → running (60 s) → reloading → over. No hazard prove
 
 not known to be missing → asked for ⇄ dormant → being linked → linked
 
-- **F14.1** The key holds one offer. When that offer ends, or "Claim now" has emptied the list, the request goes away although the
-  account is still not linked, and later comes back as news (`src/claim/link.rs:36-42`).
+- **F14.1** *Fixed.* The key holds one offer. When that offer ends, or "Claim now" has emptied the list, the request goes away
+  although the account is still not linked, and later comes back as news (`src/claim/link.rs:36-42`).
 
 ### When things run
 
@@ -232,8 +268,9 @@ not set → waiting → due → fired → set anew or dropped. Its hazard is F1.
 
 new → half an hour's wait → over · older version stored → told of the update → current
 
-- **F16.1** The version is stored before upstream has heard of it (`src/claim/calls.rs:134-137`, `page/background.ts:59-61`). A
-  run that dies in between leaves no half-hour wait after an install, and upstream's update steps never run.
+- **F16.1** *Fixed.* The version is stored before upstream has heard of it (`src/claim/calls.rs:134-137`,
+  `page/background.ts:59-61`). A run that dies in between leaves no half-hour wait after an install, and upstream's update steps
+  never run.
 
 #### F17
 **When the next quiet run starts.** Implicit: the alarms, `last_scheduled`, `woke_at`, `offline_since`, `is_check_asked`
@@ -241,12 +278,13 @@ new → half an hour's wait → over · older version stored → told of the upd
 
 not due → due → held (just woken, offline, another process, under 15 minutes since the last) → started
 
-- **F17.1** With "when FGCD starts" the one check of this start is used up before it is known whether the process runs
+- **F17.1** *Fixed.* With "when FGCD starts" the one check of this start is used up before it is known whether the process runs
   (`src/tray.rs:657-660`, `src/schedule.rs:105`). A start that fails, or finds the lock taken, is not repeated.
-- **F17.2** An `offline_since` from days ago is not cleared while "Claim automatically" is off, so the hour's wait for a network
-  is skipped later (`src/tray.rs:416-421`).
-- **F17.3** macOS and Linux, a new user without a network: changing how often FGCD checks, before the first run, sets an alarm.
-  The first look-up then no longer counts as due and waits a whole interval (`src/window.rs:393-396`, `src/schedule.rs:104-105`).
+- **F17.2** *Fixed.* An `offline_since` from days ago is not cleared while "Claim automatically" is off, so the hour's wait for
+  a network is skipped later (`src/tray.rs:416-421`).
+- **F17.3** *Fixed.* macOS and Linux, a new user without a network: changing how often FGCD checks, before the first run, sets
+  an alarm. The first look-up then no longer counts as due and waits a whole interval (`src/window.rs:393-396`,
+  `src/schedule.rs:104-105`).
 
 ### The tray
 
@@ -256,12 +294,13 @@ not due → due → held (just woken, offline, another process, under 15 minutes
 
 idle → running (with sign-ins or a check waiting) → ended, not noticed (up to 1 s) → idle
 
-- **F18.1** "Sign in" for the store whose window closed less than a second ago is answered "already open", and nothing opens
-  (`src/tray.rs:619-629`).
-- **F18.2** Quit leaves a claim run going, on purpose. A tray started meanwhile has `child: None` and does not look at
+- **F18.1** *Fixed.* "Sign in" for the store whose window closed less than a second ago is answered "already open", and nothing
+  opens (`src/tray.rs:619-629`).
+- **F18.2** *Fixed.* Quit leaves a claim run going, on purpose. A tray started meanwhile has `child: None` and does not look at
   `webview.lock`: a sign-in then ends with 3 instead of waiting its turn, and a due check is started for nothing.
-- **F18.3** Exit code 1 stands for "failed, the reason is saved" and for "panicked, or stopped by the last limit", which saves
-  nothing (`src/claim.rs:123-132`). For both the tray says 'See "Last run"' (`src/tray.rs:838`), which may be the run before.
+- **F18.3** *Fixed.* Exit code 1 stands for "failed, the reason is saved" and for "panicked, or stopped by the last limit",
+  which saves nothing (`src/claim.rs:123-132`). For both the tray says 'See "Last run"' (`src/tray.rs:838`), which may be the
+  run before.
 
 #### F19
 **The main window's process.** Implicit, in both processes: `window`, `told`, `wanted` in the tray (`src/tray.rs:231-271`),
@@ -269,29 +308,31 @@ idle → running (with sign-ins or a check waiting) → ended, not noticed (up t
 
 none → starting → open → asked to the front → closing → ended, not noticed
 
-- **F19.1** How a run that the user started ended is told nowhere if it ends while the window is in front but its page has not
-  loaded (`src/window.rs:189-194`, `src/window.rs:348`).
-- **F19.2** An answer to a menu click goes into a closed pipe when the window was closed within the last second
+- **F19.1** *Fixed.* How a run that the user started ended is told nowhere if it ends while the window is in front but its page
+  has not loaded (`src/window.rs:189-194`, `src/window.rs:348`).
+- **F19.2** *Fixed.* An answer to a menu click goes into a closed pipe when the window was closed within the last second
   (`src/tray.rs:642-647`).
-- **F19.3?** Windows and Linux: nothing notices that the window's page died.
+- **F19.3?** *Left.* Windows and Linux: nothing notices that the window's page died.
 
 #### F20
 **A click until it is answered.** Implicit: `isStarted` in the page, `claims` in the window, `State` from the tray.
 
 free → asked → running → free · refused with a text
 
-- **F20.1** `start` returns without a word when something runs already (`src/tray.rs:733-736`). A "Claim now" that crosses the
-  start of a scheduled run is dropped; the user sees "Claiming…", but that run stays hidden and leaves captchas for later.
-- **F20.2** The same for the second of two cards clicked in quick succession, although upstream promises that both are claimed
-  (`UP/background.ts:1516`).
+- **F20.1** *Fixed.* `start` returns without a word when something runs already (`src/tray.rs:733-736`). A "Claim now" that
+  crosses the start of a scheduled run is dropped; the user sees "Claiming…", but that run stays hidden and leaves captchas for
+  later.
+- **F20.2** *Fixed.* The same for the second of two cards clicked in quick succession, although upstream promises that both are
+  claimed (`UP/background.ts:1516`).
 
 #### F21
 **One running FGCD, and "open the window".** Implicit: `tray.lock`, `open.request`, the start's arguments.
 
 none running → running (with a request on disk) → ending, still with the lock
 
-- **F21.1** Windows and Linux: started again while the old one is just ending, the new one sees the lock and ends, and then the
-  old one ends too. Nothing runs (`src/main.rs:74-79`). `open.request` stays and opens a window at the next quiet start.
+- **F21.1** *Fixed.* Windows and Linux: started again while the old one is just ending, the new one sees the lock and ends, and
+  then the old one ends too. Nothing runs (`src/main.rs:74-79`). `open.request` stays and opens a window at the next quiet
+  start.
 
 #### F22
 **What the user was told.** Implicit: `Told` (`src/flow.rs:157-172`), saved in `tray.json`. Three shapes: once a day, once while
@@ -299,12 +340,12 @@ it lasts, once ever.
 
 nothing to say → due (held while away, or while a run goes on) → told
 
-- **F22.1** `told.missed` changes only when a notice is shown (`src/flow.rs:211`), so a second miss of the same game may not be
-  told. Rare.
-- **F22.2** A tray that was started while an older run goes on asks the user to sign in to Epic, although that run may just be
-  renewing the sign-in (`src/tray.rs:431-441`, `src/claim/store_pages.rs:157-162`).
-- **F22.3** Windows and Linux: a click on a notification that the run shows does nothing, since only the tray listens for clicks
-  (`src/tray.rs:129`).
+- **F22.1** *Fixed.* `told.missed` changes only when a notice is shown (`src/flow.rs:211`), so a second miss of the same game
+  may not be told. Rare.
+- **F22.2** *Fixed.* A tray that was started while an older run goes on asks the user to sign in to Epic, although that run may
+  just be renewing the sign-in (`src/tray.rs:431-441`, `src/claim/store_pages.rs:157-162`).
+- **F22.3** *Fixed.* Windows and Linux: a click on a notification that the run shows does nothing, since only the tray listens
+  for clicks (`src/tray.rs:129`).
 
 #### F23
 **Whether FGCD can show a notification.** Implicit: `are_notices_allowed`, `are_notices_denied`, `did_notice_fail`,
@@ -312,38 +353,39 @@ nothing to say → due (held while away, or while a run goes on) → told
 
 not asked → allowed ⇄ denied · failing, rests
 
-- **F23.1** macOS, a new user: how the first thing they started ended is shown before macOS has been asked, so nobody sees it.
-- **F23.2** The window's page is always told "granted" (`page/window-browser.ts:58`): its switch for new games shows on although
-  the user told macOS no.
-- **F23.3** A "new games" notice that the system refused counts as given, since `notify` never fails (`src/claim/calls.rs:65-68`).
-  Upstream would try again.
+- **F23.1** *Fixed.* macOS, a new user: how the first thing they started ended is shown before macOS has been asked, so nobody
+  sees it.
+- **F23.2** *Fixed.* The window's page is always told "granted" (`page/window-browser.ts:58`): its switch for new games shows on
+  although the user told macOS no.
+- **F23.3** *Fixed.* A "new games" notice that the system refused counts as given, since `notify` never fails
+  (`src/claim/calls.rs:65-68`). Upstream would try again.
 
 #### F24
 **Start at login.** Implicit, in four places: the system's entry, `is_login_settled`, the tray's copy, the window's switch.
 
 not settled → on ⇄ off · refused · out of step
 
-- **F24.1** The tray reads the system once, at its start. A change made outside FGCD is not seen until its next start, and the
-  tray's word overrules the window's right first value (`src/tray.rs:285`, `src/window.rs:115`).
-- **F24.2** The first-steps card goes on describing the old position. Small.
-- **F24.3?** macOS and Windows can switch a login entry off without removing it. FGCD looks only whether the entry is there
-  (`src/autostart.rs:14-16`), so it would go on showing "on". Not tried.
+- **F24.1** *Fixed.* The tray reads the system once, at its start. A change made outside FGCD is not seen until its next start,
+  and the tray's word overrules the window's right first value (`src/tray.rs:285`, `src/window.rs:115`).
+- **F24.2** *Left.* The first-steps card goes on describing the old position. Small.
+- **F24.3?** *Left.* macOS and Windows can switch a login entry off without removing it. FGCD looks only whether the entry is
+  there (`src/autostart.rs:14-16`), so it would go on showing "on". Not tried.
 
 #### F25
 **The app was moved while it runs.** Implicit: `is_moved`, `is_moved_told` (`src/tray.rs:241-242`).
 
 in its place → moved, untold → told
 
-- **F25.1** An update that waits for the window to close restarts FGCD from the old path. If the app was moved meanwhile, no FGCD
-  is left and nobody is told. Rare.
+- **F25.1** *Fixed.* An update that waits for the window to close restarts FGCD from the old path. If the app was moved
+  meanwhile, no FGCD is left and nobody is told. Rare.
 
 #### F26
 **The menu as drawn, against what is so.** Implicit: `shown` (`src/tray.rs:255`).
 
 must be drawn → true → out of date (up to a second)
 
-- **F26.1** "Claim X" and the codes are places in a list, looked up when the click is handled (`src/tray.rs:598-605`). If the list
-  changed in that second, another game is claimed. Rare.
+- **F26.1** *Fixed.* "Claim X" and the codes are places in a list, looked up when the click is handled (`src/tray.rs:598-605`).
+  If the list changed in that second, another game is claimed. Rare.
 
 #### F27
 **The last run the menu shows.** Implicit: `fgcd:lastRun`. none → a claim → anything else, which a later quiet run may replace. No
@@ -357,11 +399,11 @@ down or was closed.
 
 opening → asks to sign in → signed in (closes after 5 s) · looking around · asks for the Epic link → linked · an hour is over
 
-- **F28.1** The record is read once a second, and nothing is read once the window is closed. Closed before that, the store stays
-  "signed out" (`src/signin.rs:188-200`, `src/signin.rs:272`). Steam, GOG and IndieGala correct it in the next run. Epic does not:
-  a scheduled run skips a store that is recorded as signed out (`UP/background.ts:1465-1468`). A window closed this early may
-  really have lost its cookies, which are written up to 5 s late.
-- **F28.2** A page that does not load has no way out: the window stays for up to an hour, and no claim run starts
+- **F28.1** *Fixed.* The record is read once a second, and nothing is read once the window is closed. Closed before that, the
+  store stays "signed out" (`src/signin.rs:188-200`, `src/signin.rs:272`). Steam, GOG and IndieGala correct it in the next run.
+  Epic does not: a scheduled run skips a store that is recorded as signed out (`UP/background.ts:1465-1468`). A window closed
+  this early may really have lost its cookies, which are written up to 5 s late.
+- **F28.2** *Left.* A page that does not load has no way out: the window stays for up to an hour, and no claim run starts
   (`src/signin.rs:271`).
 
 #### F29
@@ -375,16 +417,18 @@ the sign-in window and the tray.
 
 unknown → signed in → signed out · forgotten when a sign-in window opens or another build's data is found
 
-- **F30.1** Signing in through "Open store" leaves the "!" and "The last run met a problem with a store"
+- **F30.1** *Fixed.* Signing in through "Open store" leaves the "!" and "The last run met a problem with a store"
   (`src/signin.rs:275-277`).
-- **F30.2** "Start over" removes `fgcd:sessionsOf`, so the next start of the tray forgets every sign-in made since
+- **F30.2** *Fixed.* "Start over" removes `fgcd:sessionsOf`, so the next start of the tray forgets every sign-in made since
   (`src/sessions.rs:36-48`).
-- **F30.3** "No Prime membership" stays after signing in with an account that has it, until the next run. Display only
+- **F30.3** *Fixed.* "No Prime membership" stays after signing in with an account that has it, until the next run. Display only
   (`src/signin.rs:177-184`).
-- **F30.4** "Signed in" can outlive the session. Known, in [todo.md](todo.md#worth-knowing).
-- **F30.5** macOS, development builds only: a run that outlives its tray writes its sign-ins into another build's record.
-- **F30.6** Prime Gaming switched on in the window stays "unknown" until the next run. In a browser upstream's background looks at
-  once (`UP/background.ts:286-288`); FGCD's stand-in does that only for the switch for new games (`page/window-storage.ts:29-33`).
+- **F30.4** *Left.* "Signed in" can outlive the session. Known, in [todo.md](todo.md#worth-knowing).
+- **F30.5** *Left.* macOS, development builds only: a run that outlives its tray writes its sign-ins into another build's
+  record.
+- **F30.6** *Left.* Prime Gaming switched on in the window stays "unknown" until the next run. In a browser upstream's
+  background looks at once (`UP/background.ts:286-288`); FGCD's stand-in does that only for the switch for new games
+  (`page/window-storage.ts:29-33`).
 
 #### F31
 **The main window's copy of a stored value.** Implicit: the page's map, the window's `Storage`, the file
@@ -392,14 +436,15 @@ unknown → signed in → signed out · forgotten when a sign-in window opens or
 
 same → shown, not saved yet → same · changed elsewhere, not told yet (250 ms) · refused
 
-- **F31.1** The window removes a code with a read and then a write of the whole list (`page/window-browser.ts:37-42`). A code that
-  a claim run saves in between is gone. The other way round, a removed code can come back.
-- **F31.2** After such an overlap the page is told the older value as news and shows it until something changes
+- **F31.1** *Fixed.* The window removes a code with a read and then a write of the whole list (`page/window-browser.ts:37-42`).
+  A code that a claim run saves in between is gone. The other way round, a removed code can come back.
+- **F31.2** *Fixed.* After such an overlap the page is told the older value as news and shows it until something changes
   (`src/window.rs:357-366`). The same for every setting that a run or the tray changes in the same quarter of a second.
-- **F31.3** A value that could not be saved looks saved, since the page shows it first (`page/window-storage.ts:26-28`).
-- **F31.4** In the very first run a schedule picked in that quarter of a second is overwritten by the default
+- **F31.3** *Fixed.* A value that could not be saved looks saved, since the page shows it first
+  (`page/window-storage.ts:26-28`).
+- **F31.4** *Fixed.* In the very first run a schedule picked in that quarter of a second is overwritten by the default
   (`src/claim/calls.rs:131-133`).
-- **F31.5** "Notify about new games" switched on in the second after a run misses the first new games. Small.
+- **F31.5** *Fixed.* "Notify about new games" switched on in the second after a run misses the first new games. Small.
 
 #### F32
 **The bug report's form.** Half-explicit: `Status` (`page/window-report.tsx:16-23`), beside whether it is open and whether a draft
@@ -407,7 +452,7 @@ is kept.
 
 closed (empty | draft kept) → open → sending → sent · failed
 
-- **F32.1?** A report can go out twice when the inbox answers after the 20 s are over.
+- **F32.1?** *Left.* A report can go out twice when the inbox answers after the 20 s are over.
 
 ### Files
 
@@ -416,8 +461,8 @@ closed (empty | draft kept) → open → sending → sent · failed
 
 in step → behind → in step · others' changes held back · ahead of the file
 
-- **F33.1** A save that fails leaves the new value in memory (`src/storage.rs:103-114`): the caller hears "not saved", but goes on
-  reading the new value.
+- **F33.1** *Fixed.* A save that fails leaves the new value in memory (`src/storage.rs:103-114`): the caller hears "not saved",
+  but goes on reading the new value.
 
 #### F34
 **The health of `storage.json`.** Implicit: the file, and `failed_reads` and `is_unreadable_told` in the tray
@@ -425,21 +470,22 @@ in step → behind → in step · others' changes held back · ahead of the file
 
 good → missed once → unreadable or damaged → told → put aside
 
-- **F34.1** `is_unreadable_told` is never set back. A second damage in the life of one tray is told by the menu alone.
+- **F34.1** *Fixed.* `is_unreadable_told` is never set back. A second damage in the life of one tray is told by the menu alone.
 
 #### F35
 **The attempt log as a file.** Implicit: its length, its last byte, its lock (`src/attempts.rs:118-215`).
 
 whole → too long → being shortened → whole · torn tail
 
-- **F35.1** `append` does not check for a newline at the end, so a torn line takes the next good one with it
+- **F35.1** *Fixed.* `append` does not check for a newline at the end, so a torn line takes the next good one with it
   (`src/attempts.rs:158-164`).
 
 #### F36
 **An attempt as `fgcd log` pieces it together.** Implicit: `checkout_started` and `attempt_ended`, matched by count. started →
 ended · never ended
 
-- **F36.1** An end whose start was cut off by shortening hides a real unfinished checkout (`src/attempts/summary.rs:93-95`).
+- **F36.1** *Fixed.* An end whose start was cut off by shortening hides a real unfinished checkout
+  (`src/attempts/summary.rs:93-95`).
 
 #### F37
 **A checkout made by hand.** Half-explicit: `Tracker` (`src/attempts/tracker.rs:57-76`) draws it from one reading a second. For
@@ -447,11 +493,13 @@ the log only.
 
 no checkout → in checkout (captcha up or not) → checkout gone, 15 s of grace → claimed · abandoned · unknown
 
-- **F37.1** While the confirmation stays on screen, one claim is counted again every second (`src/attempts/tracker.rs:87-100`,
-  `src/attempts/tracker.rs:115-123`). The one real claim by hand was counted once, so Epic may take the frame away in time.
-- **F37.2** A second checkout within the 15 s is taken for the first (`src/attempts/tracker.rs:87`).
-- **F37.3** The page of a game the user owns, opened within the 15 s, counts as this claim (`src/attempts/tracker.rs:118`).
-- **F37.4** A claim is logged as "captcha not passed" when captcha and checkout go in the same reading
+- **F37.1** *Fixed.* While the confirmation stays on screen, one claim is counted again every second
+  (`src/attempts/tracker.rs:87-100`, `src/attempts/tracker.rs:115-123`). The one real claim by hand was counted once, so Epic
+  may take the frame away in time.
+- **F37.2** *Fixed.* A second checkout within the 15 s is taken for the first (`src/attempts/tracker.rs:87`).
+- **F37.3** *Fixed.* The page of a game the user owns, opened within the 15 s, counts as this claim
+  (`src/attempts/tracker.rs:118`).
+- **F37.4** *Fixed.* A claim is logged as "captcha not passed" when captcha and checkout go in the same reading
   (`src/attempts/tracker.rs:108-123`).
 
 ### Updates
@@ -463,11 +511,11 @@ name.
 waiting for the day → asking → downloading → putting it in place → none newer · no answer · busy · updated · could not be
 installed
 
-- **F38.1** The 25-minute limit ends the process in the middle of "putting it in place" (`src/update.rs:77-81`): no line in the
-  log, and on Windows no restore of the old program. The new program is asked for its version without a limit
-  (`src/update.rs:71-74`).
-- **F38.2** The time of the look is saved before the start (`src/tray.rs:487-489`). A start that fails, or Quit during the look,
-  costs a day instead of an hour.
+- **F38.1** *Fixed, not merged.* The 25-minute limit ends the process in the middle of "putting it in place"
+  (`src/update.rs:77-81`): no line in the log, and on Windows no restore of the old program. The new program is asked for its
+  version without a limit (`src/update.rs:71-74`).
+- **F38.2** *Fixed.* The time of the look is saved before the start (`src/tray.rs:487-489`). A start that fails, or Quit during
+  the look, costs a day instead of an hour.
 
 #### F39
 **The new version takes over from the running tray.** Implicit: `is_updated`, `is_restarting`, `--updated`, `tray.lock`
@@ -475,32 +523,33 @@ installed
 
 same version → new one in place, known | not known → leaving → handed off → new one runs
 
-- **F39.1** Only the exit code of the tray's own child tells it. After Quit and reopen during an update (known, in
+- **F39.1** *Fixed.* Only the exit code of the tray's own child tells it. After Quit and reopen during an update (known, in
   [releasing.md](releasing.md)), or `fgcd update` by hand, the old tray goes on until its next start: from then on the look runs
   the new program, which finds nothing newer.
-- **F39.2** The old tray starts the new one as its last act (`src/tray.rs:209-214`). If that one ends at once, nobody sees it.
-  `fgcd version` answers before anything is loaded (`src/main.rs:44-47`), so passing it proves little.
-- **F39.3** While the main window stays open the old tray waits, and starts runs of the new version (`src/tray.rs:475-478`).
-  Harmless until the format of `storage.json` changes: the old tray could then not read it (`src/storage.rs:131-133`).
+- **F39.2** *Fixed.* The old tray starts the new one as its last act (`src/tray.rs:209-214`). If that one ends at once, nobody
+  sees it. `fgcd version` answers before anything is loaded (`src/main.rs:44-47`), so passing it proves little.
+- **F39.3** *Left.* While the main window stays open the old tray waits, and starts runs of the new version
+  (`src/tray.rs:475-478`). Harmless until the format of `storage.json` changes: the old tray could then not read it
+  (`src/storage.rs:131-133`).
 
 #### F40
 **The app's place on macOS.** Implicit, on disk, done by the updater plugin. old app → new one unpacked beside it → swapped → old
 one deleted
 
-- **F40.1** The new app is not asked anything before the old one is deleted (`src/update/macos.rs:17-22`). That the check is for
-  Windows and Linux only is documented.
+- **F40.1** *Fixed, not merged.* The new app is not asked anything before the old one is deleted (`src/update/macos.rs:17-22`).
+  That the check is for Windows and Linux only is documented.
 
 #### F41
 **The program's place on Windows.** Implicit: which of `fgcd.exe` and `fgcd-old.exe` exist (`src/update/windows.rs:39-48`).
 
 at rest → made way → copying → stand-in → installing → new, not asked yet → new
 
-- **F41.1** The program is renamed first and copied back after. Cut off in between, by a power cut or a shutdown, there is no
-  whole `fgcd.exe`, and only a running FGCD could put it right. Copying to `fgcd-old.exe` first would leave a whole one at every
-  step, if Windows lets the running file be replaced that way.
-- **F41.2?** After "it does not start" the old program comes back, but Windows goes on listing the new version. From the
+- **F41.1** *Fixed, not merged.* The program is renamed first and copied back after. Cut off in between, by a power cut or a
+  shutdown, there is no whole `fgcd.exe`, and only a running FGCD could put it right. Copying to `fgcd-old.exe` first would
+  leave a whole one at every step, if Windows lets the running file be replaced that way.
+- **F41.2?** *Left.* After "it does not start" the old program comes back, but Windows goes on listing the new version. From the
   installer's template, which was not checked a second time.
-- **F41.3?** An FGCD that the user starts during the installation runs from the copy that the installer writes over
+- **F41.3?** *Left.* An FGCD that the user starts during the installation runs from the copy that the installer writes over
   (`src/update/windows.rs:42-43`). Not known: whether the installer ends it first.
 
 #### F42
@@ -518,14 +567,15 @@ safe.
 **The freshness of `dist/`.** Implicit: the time of `dist/upstream.json` against every source's (`build.rs:38-44`). missing →
 being written → fresh → older than a source
 
-- **F44.1** A source saved while the bundle is being made counts as bundled. `scripts/check.sh` notices,
-  `npm run bundle && cargo build` does not.
+- **F44.1** *Fixed.* A source saved while the bundle is being made counts as bundled. `scripts/check.sh` notices, `npm run
+  bundle && cargo build` does not.
 
 #### F45
 **The files of a release** (`target/release-files/`). installers → signed → Mac files → notarized → complete → published
 
-- **F45.1** The folder is never emptied (`scripts/installer-files.sh:28`). A second run for the same version that stops halfway
-  leaves new installers beside the first run's signatures, and the command that publishes takes them by name.
+- **F45.1** *Fixed, not merged.* The folder is never emptied (`scripts/installer-files.sh:28`). A second run for the same
+  version that stops halfway leaves new installers beside the first run's signatures, and the command that publishes takes them
+  by name.
 
 ## Upstream's machines, as they run in FGCD
 
@@ -539,28 +589,29 @@ Nothing in `upstream/` is FGCD's to change. FGCD can guard against some of these
 
 idle → gate → starting → checking, store by store → finishing · left over
 
-- **U1.1** The lock is taken before the `try` that lets it go (`UP/background.ts:502-514`). If one of the writes between them
-  fails, as on a full disk, the lock stays, and in FGCD the run lasts to its 2-hour limit.
-- **U1.2** "Claim now" empties every list first (`UP/background.ts:1090`). A store whose look-up then fails shows no games until a
-  later run.
-- **U1.3** A failed extra source of Epic's counts Epic as not reached, although its games were claimed (`UP/background.ts:1411`,
-  `UP/background.ts:665`). If no other store was reached, a hidden run repeats about every 15 minutes.
-- **U1.4** In a browser only: a scheduled check can start during "Claim now". In FGCD a run is a process of its own.
+- **U1.1** *Upstream's.* The lock is taken before the `try` that lets it go (`UP/background.ts:502-514`). If one of the writes
+  between them fails, as on a full disk, the lock stays, and in FGCD the run lasts to its 2-hour limit.
+- **U1.2** *Upstream's.* "Claim now" empties every list first (`UP/background.ts:1090`). A store whose look-up then fails shows
+  no games until a later run.
+- **U1.3** *Upstream's.* A failed extra source of Epic's counts Epic as not reached, although its games were claimed
+  (`UP/background.ts:1411`, `UP/background.ts:665`). If no other store was reached, a hidden run repeats about every 15 minutes.
+- **U1.4** *Upstream's.* In a browser only: a scheduled check can start during "Claim now". In FGCD a run is a process of its
+  own.
 
 #### U2
 **When a check is due.** Implicit: `lastOpened`, `firstClaimAt`, `active`, `retryAfterOffline`. off · first-claim wait → due → not
 due → due · retry waiting
 
-- **U2.1** After the clock is set back, upstream finds nothing due until it has caught up (`UP/utils/scheduling.ts:19-24`). FGCD
-  guards its own times against this, so it starts runs that do nothing.
+- **U2.1** *Upstream's.* After the clock is set back, upstream finds nothing due until it has caught up
+  (`UP/utils/scheduling.ts:19-24`). FGCD guards its own times against this, so it starts runs that do nothing.
 
 #### U3
 **A store's claim queue, and Epic's one at a time.** Half-explicit: `ClaimStop`, `TabWaitOutcome` (`UP/utils/claimPacing.ts:22`).
 
 ask whether to stop → pause (3 s, or 30 to 90 s after a checkout) → ask again → open → wait for Epic's tab, at most 15 minutes
 
-- **U3.1** Steam, IndieGala and Prime Gaming note every game as tried before the first tab opens (`UP/background.ts:1659-1663`).
-  Games that a run did not get to wait a day.
+- **U3.1** *Upstream's.* Steam, IndieGala and Prime Gaming note every game as tried before the first tab opens
+  (`UP/background.ts:1659-1663`). Games that a run did not get to wait a day.
 
 #### U4
 **One claim tab.** Implicit: the tab, how often the message was tried, three sets of tab ids. loading → offered the message → told
@@ -572,13 +623,13 @@ ask whether to stop → pause (3 s, or 30 to 90 s after a checkout) → ask agai
 
 not listed → upcoming → untried → tried, waiting → due again → claimed · skipped · given up
 
-- **U5.1** When Steam refuses the background's request, the list comes from Steam's own page, and that way knows no notes
-  (`UP/background.ts:1097-1118`): a claim that keeps failing is opened in every run.
-- **U5.2** Only Epic has the 3-hour retry near a giveaway's end. A game of another store that failed once is gone if it ends
-  within a day.
-- **U5.3** When IndieGala lists nothing, the old list stays (`UP/background.ts:1742`).
-- **U5.4** A window left open keeps the card and the "Claim" button of an Epic game that has ended: the date is looked at only
-  while the page renders (`UP/hooks/useCurrentGames.ts:19`), and the background does not look at it at all
+- **U5.1** *Upstream's.* When Steam refuses the background's request, the list comes from Steam's own page, and that way knows
+  no notes (`UP/background.ts:1097-1118`): a claim that keeps failing is opened in every run.
+- **U5.2** *Upstream's.* Only Epic has the 3-hour retry near a giveaway's end. A game of another store that failed once is gone
+  if it ends within a day.
+- **U5.3** *Upstream's.* When IndieGala lists nothing, the old list stays (`UP/background.ts:1742`).
+- **U5.4** *Upstream's.* A window left open keeps the card and the "Claim" button of an Epic game that has ended: the date is
+  looked at only while the page renders (`UP/hooks/useCurrentGames.ts:19`), and the background does not look at it at all
   (`UP/background.ts:1534-1548`).
 
 #### U6
@@ -588,8 +639,8 @@ counted → settled. No hazard proven.
 #### U7
 **The badge.** Implicit: its text is the state. seen → "…" → "!" · a number · "✓"
 
-- **U7.1** The "!" for a code that waits is replaced at the run's end (`UP/background.ts:690-706`). Harmless in FGCD, which lists
-  the codes itself.
+- **U7.1** *Upstream's.* The "!" for a code that waits is replaced at the run's end (`UP/background.ts:690-706`). Harmless in
+  FGCD, which lists the codes itself.
 
 #### U8
 **A store's health.** Half-explicit: `HealthProblem`, `HealthStage` (`UP/utils/health.ts:10-19`). Whether a problem stands comes
@@ -597,11 +648,11 @@ from three times.
 
 unknown → OK → failing, not shown yet → shown → OK
 
-- **U8.1** Two Steam tabs that report at the same moment can lose one report: read and write are not queued
+- **U8.1** *Upstream's.* Two Steam tabs that report at the same moment can lose one report: read and write are not queued
   (`UP/utils/health.ts:157-183`). Narrow.
-- **U8.2** A Steam claim warning stays after the giveaway has ended. Only Epic has a way out of that
+- **U8.2** *Upstream's.* A Steam claim warning stays after the giveaway has ended. Only Epic has a way out of that
   (`UP/background.ts:1494-1499`), so the menu's "The last run met a problem with a store" can last for weeks.
-- **U8.3** After the clock is set back, new problems count as solved (`UP/utils/health.ts:115`).
+- **U8.3** *Upstream's.* After the clock is set back, new problems count as solved (`UP/utils/health.ts:115`).
 
 #### U9
 **A captcha seen from the background, and "Try again".** Implicit: the warning, whether the tab is open, the note. none → waiting
@@ -620,16 +671,16 @@ Its hazards are F1.5, F23.2, F23.3 and F31.5.
 **Prime Gaming's own Luna site.** Implicit: `primeGamingRegionalHost`, `primeGamingRegionCheckedAt`, `primeGamingLastCheck`.
 unknown → known → asked directly · answered · failed → claims page
 
-- **U12.1** Upstream knows a regional account by a redirect whose type is "opaqueredirect" (`UP/utils/primeGamingApi.ts:281`).
-  FGCD's answer never has that type (`page/host.ts:39`). The first run of such an account shows Prime Gaming as not reached; the
-  claims page then finds the site.
+- **U12.1** *Fixed.* Upstream knows a regional account by a redirect whose type is "opaqueredirect"
+  (`UP/utils/primeGamingApi.ts:281`). FGCD's answer never has that type (`page/host.ts:39`). The first run of such an account
+  shows Prime Gaming as not reached; the claims page then finds the site.
 
 #### U13
 **Pages opened once a day.** Implicit: `gogLastTabCheck`, `indieGalaWheelLastCheck`, `primeGamingLastCheck`. due → opening → done
 for today
 
-- **U13.1** "Done" is noted when the page takes the message, not when it did the work. A crash after that costs the day, and for
-  Prime Gaming up to 6 days.
+- **U13.1** *Upstream's.* "Done" is noted when the page takes the message, not when it did the work. A crash after that costs
+  the day, and for Prime Gaming up to 6 days.
 
 ### Epic's page
 
@@ -637,52 +688,53 @@ for today
 **The claim in one page.** Implicit: `isClaimStarted`, `checkoutTrace`, `isClaimOver` (`UP/epic.content.ts:99-134`). idle → before
 "Get" → in the checkout → over
 
-- **U14.1** The order to claim is delivered once. Until "Get" or a security check, nothing in the page remembers it, and a page
-  that is replaced in that time says nothing (`UP/epic.content.ts:106-131`, `UP/background.ts:1054-1056`). The run waits 15
-  minutes, and the game a day.
-- **U14.2** A page that leaves in the middle of a checkout reports "unfinished", but nobody closes its tab: the run stands still
-  for the rest of the 15 minutes.
-- **U14.3** The waits can add up to 22 minutes: 10 for a security check, 2 for the checkout, 10 for a captcha. Upstream goes on
-  after 15 (`UP/utils/claimPacing.ts:4-7`), and a second checkout opens beside the first.
+- **U14.1** *Guarded.* The order to claim is delivered once. Until "Get" or a security check, nothing in the page remembers it,
+  and a page that is replaced in that time says nothing (`UP/epic.content.ts:106-131`, `UP/background.ts:1054-1056`). The run
+  waits 15 minutes, and the game a day.
+- **U14.2** *Guarded.* A page that leaves in the middle of a checkout reports "unfinished", but nobody closes its tab: the run
+  stands still for the rest of the 15 minutes.
+- **U14.3** *Upstream's.* The waits can add up to 22 minutes: 10 for a security check, 2 for the checkout, 10 for a captcha.
+  Upstream goes on after 15 (`UP/utils/claimPacing.ts:4-7`), and a second checkout opens beside the first.
 
 #### U15
 **Reading the product page.** Half-explicit: `EpicPageState` (`UP/utils/epicPageState.ts:13-25`). settling → settled → confirming
 → decided · with the user
 
-- **U15.1** Once a check was up, a page that then sells the game keeps the user waiting for the rest of the 10 minutes
-  (`UP/epic.content.ts:302-312`). It ends right, only late.
+- **U15.1** *Upstream's.* Once a check was up, a page that then sells the game keeps the user waiting for the rest of the 10
+  minutes (`UP/epic.content.ts:302-312`). It ends right, only late.
 
 #### U16
 **The security check across its reloads.** Implicit: a mark in `sessionStorage` (`UP/utils/claimResume.ts:5-13`). no check → first
 showing → again after its own reload → resumed · given up
 
-- **U16.1** The script's own "⚠ Needs you:" before the title hides a check that only its title gives away
+- **U16.1** *Upstream's.* The script's own "⚠ Needs you:" before the title hides a check that only its title gives away
   (`UP/utils/captchaNotice.ts:53-54`). It can end as "no Get button on the page".
 
 #### U17
 **One reload for a missing button.** Implicit: a second mark. not reloaded → asked → reloaded · missed
 
-- **U17.1** "Already reloaded" is forgotten when a security check follows. Minor.
+- **U17.1** *Upstream's.* "Already reloaded" is forgotten when a security check follows. Minor.
 
 #### U18
 **The checkout.** Half-explicit: `OrderStep`, `OrderReading`, `EpicPurchaseEnd` (`UP/utils/epicClaimEnd.ts:10-14`). waiting → free
 order seen → ordered → consented → done · not free · refused · out of time
 
-- **U18.1** The last wait is not followed by a last look (`UP/epic.content.ts:536-597`). It matters when the computer sleeps
-  during a checkout. The next try finds the game in the library.
-- **U18.2?** A dry run clicks "Get" as well (`UP/epic.content.ts:223`), and upstream says that "Get" can complete at once, without
-  a checkout (`UP/utils/epicPurchaseDone.ts:4-5`). FGCD promises that nothing is ordered. In the dry run on record nothing was.
-  Not known: when Epic skips the checkout.
-- **U18.3?** The words of a confirmation are looked for in the whole page, so a game's own text could count as "done"
-  (`UP/utils/epicPurchaseDone.ts:26`).
+- **U18.1** *Upstream's.* The last wait is not followed by a last look (`UP/epic.content.ts:536-597`). It matters when the
+  computer sleeps during a checkout. The next try finds the game in the library.
+- **U18.2?** *Upstream's.* A dry run clicks "Get" as well (`UP/epic.content.ts:223`), and upstream says that "Get" can complete
+  at once, without a checkout (`UP/utils/epicPurchaseDone.ts:4-5`). FGCD promises that nothing is ordered. In the dry run on
+  record nothing was. Not known: when Epic skips the checkout.
+- **U18.3?** *Upstream's.* The words of a confirmation are looked for in the whole page, so a game's own text could count as
+  "done" (`UP/utils/epicPurchaseDone.ts:26`).
 
 #### U19
 **A captcha in the checkout.** Implicit: `isCaptchaPending`, the deadline, and which of two calls runs. none → waiting for the
 user → just gone → 3 s of settling · unsolved
 
-- **U19.1** Passing a captcha adds no time. Solved in the last 4 s or so, the claim ends as "refused" or "unfinished" while the
-  checkout could go on (`UP/epic.content.ts:558-600`, `UP/utils/epicClaimEnd.ts:33-39`). FGCD then clears `needs_user`, so the
-  game is not left for the user. The three captchas on record went away 122 and 123 s after "Get"; the deadline is at 120.
+- **U19.1** *Guarded.* Passing a captcha adds no time. Solved in the last 4 s or so, the claim ends as "refused" or "unfinished"
+  while the checkout could go on (`UP/epic.content.ts:558-600`, `UP/utils/epicClaimEnd.ts:33-39`). FGCD then clears
+  `needs_user`, so the game is not left for the user. The three captchas on record went away 122 and 123 s after "Get"; the
+  deadline is at 120.
 
 #### U20
 **Bringing a stalled checkout forward.** Implicit: `isStalledCheckoutShown`. watching → asked → brought forward · left where it
@@ -697,45 +749,45 @@ was. No hazard proven.
 **A Steam claim tab.** Half-explicit. waiting → age check → resumed after its reload → looking for the offer → adding → reported ·
 ended silently
 
-- **U22.1** A free offer that the script cannot use ends without a word (`UP/steam.content.ts:152-165`).
+- **U22.1** *Upstream's.* A free offer that the script cannot use ends without a word (`UP/steam.content.ts:152-165`).
 
 #### U23
 **A gift won on the wheel.** Half-explicit: `SteamKeyOutcome`. unseen → handed out → on its way to Steam → done · unreadable ·
 refused
 
-- **U23.1** The gift is noted as known before anything of it is kept (`UP/utils/steamKeyFlow.ts:37-42`). If its tab dies before it
-  reports, no later run opens it (`UP/utils/steamKeyFlow.ts:164-171`).
+- **U23.1** *Guarded.* The gift is noted as known before anything of it is kept (`UP/utils/steamKeyFlow.ts:37-42`). If its tab
+  dies before it reports, no later run opens it (`UP/utils/steamKeyFlow.ts:164-171`).
 
 #### U24
 **IndieGala's wheel.** Implicit: `indieGalaWheelLastCheck`, `indieGalaWheelLastPrize`. due → opened → spinning → prize shown →
 done for today · signed out
 
-- **U24.1** A prize that does not show within 8 s costs the day. If it was a gift, the next day's spin notes it as "not won by it"
-  (`UP/indiegalaWheel.content.ts:54-59`, `UP/utils/steamKeyFlow.ts:139-145`).
-- **U24.2** A page that shows neither sign-in nor button after 10 s, such as an error page, is recorded as "signed out"
-  (`UP/indiegalaWheel.content.ts:44`). It can overwrite a right "signed in" and stop the freebies of that run.
+- **U24.1** *Upstream's.* A prize that does not show within 8 s costs the day. If it was a gift, the next day's spin notes it as
+  "not won by it" (`UP/indiegalaWheel.content.ts:54-59`, `UP/utils/steamKeyFlow.ts:139-145`).
+- **U24.2** *Upstream's.* A page that shows neither sign-in nor button after 10 s, such as an error page, is recorded as "signed
+  out" (`UP/indiegalaWheel.content.ts:44`). It can overwrite a right "signed in" and stop the freebies of that run.
 
 #### U25
 **GOG's giveaway.** Half-explicit: `ClaimOutcome` (`UP/utils/gogGiveaway.ts:44`). none → claimable → tried today → claimed
 
-- **U25.1** "Failed" and "already claimed" are told to nobody (`UP/gog.content.ts:149-159`).
+- **U25.1** *Upstream's.* "Failed" and "already claimed" are told to nobody (`UP/gog.content.ts:149-159`).
 
 #### U26
 **An IndieGala freebie.** Half-explicit: `ClaimReport`. pending → tried → done · blocked
 
-- **U26.1** "Unauthorized" means two things: upstream keeps "signed in", FGCD reports "not signed in" for the same answer
-  (`UP/utils/indieGalaGiveaway.ts:123`).
+- **U26.1** *Upstream's.* "Unauthorized" means two things: upstream keeps "signed in", FGCD reports "not signed in" for the same
+  answer (`UP/utils/indieGalaGiveaway.ts:123`).
 
 #### U27
 **A Prime Gaming offer.** Half-explicit: `ExternalClaimOutcome` names the claim; everything after it is implicit. offered → asked
 → claimed at Amazon → code revealed → code in the address → redeemed | kept · link required
 
-- **U27.1** The page leaves with the code in the address and saves nothing first (`UP/primegaming.content.ts:233-246`). Amazon
-  counts the offer as claimed, so no run opens it again. [todo.md](todo.md) has the rule: "A revealed code must not be lost". FGCD
-  is told the new address (`src/claim/store_pages.rs:66`) and could keep the code until it is redeemed or saved. For Legacy Games
-  upstream saves it first.
-- **U27.2** Every end without a claim is silent (`UP/primegaming.content.ts:173-216`).
-- **U27.3** Two offers' tabs can lose each other's "claimed" mark in the list. Cosmetic.
+- **U27.1** *Guarded.* The page leaves with the code in the address and saves nothing first
+  (`UP/primegaming.content.ts:233-246`). Amazon counts the offer as claimed, so no run opens it again. [todo.md](todo.md) has
+  the rule: "A revealed code must not be lost". FGCD is told the new address (`src/claim/store_pages.rs:66`) and could keep the
+  code until it is redeemed or saved. For Legacy Games upstream saves it first.
+- **U27.2** *Upstream's.* Every end without a claim is silent (`UP/primegaming.content.ts:173-216`).
+- **U27.3** *Upstream's.* Two offers' tabs can lose each other's "claimed" mark in the list. Cosmetic.
 
 #### U28
 **The redeem form's buttons.** Half-explicit: `RedeemOutcome`. nothing clicked → clicked → next step → gone → redeemed · not
@@ -744,22 +796,23 @@ redeemed. No hazard of its own.
 #### U29
 **A GOG code.** Implicit. arrived → form ready → submitting → confirming → redeemed · kept for the user
 
-- **U29.1** With two GOG offers in one run, the game of one counts as the success of the other: the code that failed is taken off
-  the list and reported as claimed (`UP/utils/gogGiveaway.ts:239-248`, `UP/gog.content.ts:65-92`).
+- **U29.1** *Upstream's.* With two GOG offers in one run, the game of one counts as the success of the other: the code that
+  failed is taken off the list and reported as claimed (`UP/utils/gogGiveaway.ts:239-248`, `UP/gog.content.ts:65-92`).
 
 #### U30
 **A Microsoft code.** Implicit: one place in storage for all tabs, `pendingMicrosoftRedeemCode`. empty → stashed → taken →
 redeemed · kept for the user · stale
 
-- **U30.1** A stashed code that no form reads is not on the list of codes, so neither window nor tray shows it
+- **U30.1** *Guarded.* A stashed code that no form reads is not on the list of codes, so neither window nor tray shows it
   (`UP/microsoft.content.ts:52-55`). FGCD has no sign-in for Microsoft, which makes this the likely case.
-- **U30.2** The place is emptied before the code is saved (`UP/microsoft.content.ts:87-119`). A crash in between loses it.
-- **U30.3** Two offers at once mix up or erase a code.
+- **U30.2** *Guarded.* The place is emptied before the code is saved (`UP/microsoft.content.ts:87-119`). A crash in between
+  loses it.
+- **U30.3** *Guarded.* Two offers at once mix up or erase a code.
 
 #### U31
 **A Legacy Games code.** Half-explicit: `LegacyRedeemResult`. arrived → submitted → redeemed · rejected · unconfirmed
 
-- **U31.1** Two offers at once can end each other's entry (`UP/legacygames.content.ts:66-67`,
+- **U31.1** *Upstream's.* Two offers at once can end each other's entry (`UP/legacygames.content.ts:66-67`,
   `UP/legacygames.content.ts:100-101`). The code itself stays on the list.
 
 ### The popup, FGCD's main window
@@ -771,15 +824,16 @@ goes stale.
 **A card's "Claim" button.** Implicit: `isStarted` (`UP/components/GameCard.tsx:38`). ready → started → gone · ready again. Its
 hazard in FGCD is F20.2.
 
-- **U32.1** In a browser only: a pick that is refused stays "started".
+- **U32.1** *Upstream's.* In a browser only: a pick that is refused stays "started".
 
 #### U33
 **The one card at the top.** Half-explicit: `PromptChoice` (`UP/utils/sponsorPrompt.ts:12`). not decided → welcome · What's new →
 none
 
-- **U33.1** A new user whose first run is held back, offline or just after waking, and who answers the welcome and opens the
-  window again, gets "What's new" (`src/window.rs:215-218`, `UP/utils/whatsNew.ts:12-14`).
-- **U33.2** The first run then stores the welcome as due again, although it was answered (`src/claim/calls.rs:134-137`).
+- **U33.1** *Fixed.* A new user whose first run is held back, offline or just after waking, and who answers the welcome and
+  opens the window again, gets "What's new" (`src/window.rs:215-218`, `UP/utils/whatsNew.ts:12-14`).
+- **U33.2** *Fixed.* The first run then stores the welcome as due again, although it was answered
+  (`src/claim/calls.rs:134-137`).
 
 #### U34
 **Asking for a store's site access.** Half-explicit: `AccessRequestOutcome`. In FGCD the answer is always yes, so only off and on
@@ -789,8 +843,8 @@ are left. No hazard found.
 **Which games are "New".** Implicit: `seenBefore`, read once (`UP/hooks/useNewGames.ts:15-32`). not read → no record yet ·
 compared
 
-- **U35.1** The line gives the last check's time with the count since the window was opened.
-- **U35.2** While the very first window stays open, no game is ever new.
+- **U35.1** *Upstream's.* The line gives the last check's time with the count since the window was opened.
+- **U35.2** *Upstream's.* While the very first window stays open, no game is ever new.
 
 #### U36
 **Opening a problem report.** Implicit. FGCD puts its own form in its place (F32).
@@ -842,10 +896,13 @@ or a store window. Each write is safe by itself (`src/storage.rs:103-124`); a re
 | `storage.damaged.json` | tray, once the user starts over; a second one replaces the first | F34 |
 | the program itself, and what lies beside it | updater | F40, F41, F42 |
 
-**Between two processes** there are also the exit codes (0, 1 failed, 2 wrong use, 3 busy, 4 updated, 5 not installed) and the
-lines that the tray and the main window write to each other. Both reach only a parent and its child, and are gone with either.
+**Between two processes** there are also the exit codes (0, 1 failed, 2 wrong use, 3 busy, 4 updated, 5 not installed, and by now
+6, a claim run that ended without a result) and the lines that the tray and the main window write to each other. Both reach only a
+parent and its child, and are gone with either.
 
-## Where docs and comments differ from the code
+## Where docs and comments differed from the code
+
+FGCD's own are corrected, or true by now, but for `docs/releasing.md:28`, which waits with F38.1. The last two are upstream's.
 
 | Where | It says | The code |
 |---|---|---|

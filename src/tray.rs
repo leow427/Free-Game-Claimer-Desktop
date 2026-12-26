@@ -114,6 +114,14 @@ pub fn take_request(data_dir: &Path, name: &str) -> bool {
     std::fs::remove_file(data_dir.join(name)).is_ok()
 }
 
+/// A click on "Sign in" or "Open store" just after its window was closed found the process still there. If that ended without
+/// taking the request, the window opens anew.
+fn open_again(ended: Asked, queue: &mut Queue, data_dir: &Path) {
+    if [SIGN_IN, STORE].contains(&ended.what) && take_request(data_dir, SIGN_IN_REQUEST) {
+        queue.add(ended);
+    }
+}
+
 /// Whether this start opens the window: a quiet one only if the user opened FGCD while an update was replacing the old one.
 fn is_window_wanted(is_quiet: bool, data_dir: &Path) -> bool {
     let is_asked = take_request(data_dir, OPEN_REQUEST);
@@ -418,7 +426,7 @@ impl Tray {
         // A run going on may be about to settle it.
         if self.running().is_none() {
             let is_user_present = notify::is_user_present();
-            self.tell(|told| flow::notice(&pending, told, is_user_present, now));
+            self.tell(|told| flow::notice(pending.as_ref(), told, is_user_present, now));
             let needs_link = link::page(&storage).is_some();
             self.tell(|told| flow::is_link_notice_due(needs_link, told, is_user_present).then(link_notice));
             let signed_out = menu::signed_out(&storage);
@@ -426,8 +434,8 @@ impl Tray {
             let codes = menu::games_with_codes(&storage);
             self.tell(|told| flow::code_notice(&codes, told, is_user_present));
         }
-        let waiting: Vec<(&str, &str)> =
-            pending.games.iter().map(|(key, game)| (key.as_str(), game.title.as_str())).collect();
+        let games = pending.iter().flat_map(|pending| &pending.games);
+        let waiting: Vec<(&str, &str)> = games.map(|(key, game)| (key.as_str(), game.title.as_str())).collect();
         let own = Own {
             automatic: is_active,
             start_at_login: self.start_at_login,
@@ -458,7 +466,9 @@ impl Tray {
             } else if let Some(body) = failure_notice(child.asked.what, code).filter(|_| is_clicked) {
                 notify::show_answer(TITLE, &body);
             }
-            self.child = None;
+            if let Some(ended) = self.child.take() {
+                open_again(ended.asked, &mut self.queue, &self.data_dir);
+            }
             if is_done {
                 // It may just have been closed, and would then tell nobody.
                 self.update_window();
@@ -957,6 +967,23 @@ pub fn xdg_open(page: &str, token: Option<&str>) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_click_that_a_closing_store_window_missed_opens_it_again() {
+        let data_dir = std::env::temp_dir().join(format!("fgcd-closing-test-{}", std::process::id()));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let (epic, gog) = (Asked::new(&["signin", "epic"], SIGN_IN), Asked::new(&["open", "gog"], STORE));
+        let mut queue = Queue::default();
+        open_again(epic.clone(), &mut queue, &data_dir);
+        assert_eq!(queue.next(), None, "nobody asked");
+        std::fs::write(data_dir.join(SIGN_IN_REQUEST), "").unwrap();
+        queue.ask(gog.clone(), Some(&epic));
+        open_again(epic.clone(), &mut queue, &data_dir);
+        assert_eq!((queue.next(), queue.next()), (Some(gog), Some(epic.clone())), "after what was asked for before");
+        open_again(epic.clone(), &mut queue, &data_dir);
+        assert_eq!(queue.next(), None, "once");
+        std::fs::remove_dir_all(&data_dir).unwrap();
+    }
 
     #[test]
     fn a_quiet_start_opens_the_window_only_when_asked() {

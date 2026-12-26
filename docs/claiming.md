@@ -8,10 +8,11 @@ clicks anything in a store page.
 
 Each run is one process (`fgcd claim`). It ends by itself once upstream has nothing left to do and
 no store page is open, or 5 minutes after upstream goes idle with store pages still open (15 when
-one is shown); it then closes them, prints one line saying what happened and exits. A run that does not end is
-stopped after 2 hours. Exit codes: 0 when the host worked (a game left unclaimed is still 0), 1
-when the host failed, 2 for a usage error, 3 when another run or a store window has the data
-store. Only one process uses the store's sessions at a time; the tray app opens no webview.
+one is shown); it then closes them, prints one line saying what happened and exits. A run whose background page says nothing for
+5 minutes fails, and one that does not end is stopped after 2 hours. Exit codes: 0 when the host worked (a game left unclaimed is
+still 0), 1 when the host failed, 2 for a usage error, 3 when another run or a store window has the data
+store, 6 when the run ended without saving how it went. Only one process uses the store's sessions at a time; the tray app opens
+no webview, and what you click while something runs starts once that is over.
 
 The main window is a process of its own too (`fgcd window`, started by the tray). It never opens a store page:
 its buttons ask the tray to start a claim run or a sign-in window. It and a claim run can both be open, so every
@@ -51,15 +52,16 @@ fgcd claim --dry-run                          # Epic only, stops before each ord
   game is done, and a notification says so. The script waits up to 10 minutes; solve it in that window and the claim
   finishes by itself. An address is accepted only for a game in Epic's current free list.
 - **Scheduled** runs show nothing. They run only when upstream's alarms are due (every 6 hours
-  unless changed in the window, and after sleep or a clock change), at least 15 minutes apart. A game that needs you is left
+  unless changed in the window, and after sleep or a clock change), at least 15 minutes apart. With an interval chosen, a
+  check that failed comes again within the hour. A game that needs you is left
   for you: FGCD tries it quietly at most 3 times, 20 hours apart (3 when the giveaway ends within a day of the last
   try), and tells you once a day while you are at the computer, sooner when the giveaway ends within 48 hours. A
   captcha or Epic's security check gets upstream's 10 minutes to go away by itself first. For 3 hours after an Epic
   checkout, whichever run made it, the other Epic games wait for a later run, except those with no known end and those
   that end before two more checks (within 12 hours at the default 6, or at hourly checks).
 - **Dry run** uses upstream's capture mode: the script clicks "Get", goes through Epic's real
-  checkout and stops before the order button. Nothing is ordered and nothing from the run is
-  saved, but a captcha can still show. A game that worked reads "reached the free order, not ordered".
+  checkout and stops before the order button. Nothing is ordered, nothing from the run is
+  saved and no new games are announced, but a captcha can still show. A game that worked reads "reached the free order, not ordered".
 
 When Epic says "signed out", any of these runs first opens Epic's sign-in page once in a hidden window, for up to 60 s and
 without touching it, since Epic sometimes signs the user in again by itself. The claim's own window is hidden meanwhile. If

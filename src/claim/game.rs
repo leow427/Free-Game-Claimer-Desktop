@@ -45,6 +45,8 @@ pub struct Claim {
     /// Its store sent the user to Epic to link the account there.
     needs_link: bool,
     has_crashed: bool,
+    /// The code with which its page left for the store that redeems it.
+    pub sent_code: Option<String>,
     report: Option<&'static str>,
 }
 
@@ -58,9 +60,9 @@ pub struct Report {
     steps: Vec<String>,
     /// IndieGala's. Only compared, since it may be the page's.
     outcome: Option<String>,
-    /// A code of Prime Gaming's went on the user's list, and the script is done. Legacy Games' script puts it there before it
-    /// sends its form.
-    keeps_code: bool,
+    /// A code of Prime Gaming's that went on the user's list, or "" if its page showed none. Not Legacy Games', whose script puts
+    /// it there before it sends its form. Only compared.
+    kept_code: Option<String>,
 }
 
 /// What a report asks of the host.
@@ -86,7 +88,9 @@ impl Report {
             detail_key: known(&UPSTREAM.health_detail_keys, &data["detailKey"]),
             steps: checkout_steps(data["note"].as_str().unwrap_or_default()),
             outcome: data["outcome"].as_str().map(String::from),
-            keeps_code: message["action"] == "pendingRedemption" && data["add"].is_object() && data["add"]["platform"] != "Legacy",
+            kept_code: (message["action"] == "pendingRedemption" && data["add"]["platform"] != "Legacy")
+                .then(|| data["add"]["code"].as_str().map(String::from))
+                .flatten(),
         }
     }
 
@@ -187,11 +191,15 @@ impl Claim {
                 Some("signed-out" | "unauthorized") => self.report = Some(SIGNED_OUT),
                 _ => self.report = Some("IndieGala did not add it"),
             },
-            "pendingRedemption" if report.keeps_code => self.report = Some(CODE_WAITS),
+            "pendingRedemption" if self.is_last_word(report) => self.report = Some(CODE_WAITS),
             "reportHealth" => return self.follow_problem(report),
             _ => {}
         }
         None
+    }
+
+    fn is_last_word(&self, report: &Report) -> bool {
+        report.kept_code.is_some() && (self.sent_code.is_none() || self.sent_code == report.kept_code)
     }
 
     fn follow_problem(&mut self, report: &Report) -> Option<Next> {
@@ -242,6 +250,8 @@ impl Claim {
             NOT_LINKED
         } else if let Some(report) = self.report {
             report
+        } else if self.sent_code.is_some() {
+            CODE_WAITS
         } else if !self.is_told {
             NOT_REACHED
         } else if is_signed_out {
@@ -624,6 +634,22 @@ mod tests {
         let mut other = claim("https://luna.amazon.com/claims/a-gog/dp/1");
         other.follow(&report("pendingRedemption", json!({ "remove": "A" })));
         assert_eq!(other.result(false), "its page ended without a report");
+    }
+
+    /// Microsoft's page first puts a code on the list that an earlier visit left unread, and then redeems its own.
+    #[test]
+    fn an_earlier_code_is_not_the_last_word_of_a_page() {
+        let mut offer = claim("https://luna.amazon.com/claims/a-windows/dp/1");
+        offer.sent_code = Some("NEW".into());
+        let kept = |code: &str| report("pendingRedemption", json!({ "add": { "code": code, "platform": "Windows" } }));
+        offer.follow(&kept("EARLIER"));
+        assert!(!offer.is_over());
+        assert_eq!(offer.result(false), CODE_WAITS, "its own went on the list as Amazon's page left");
+        offer.follow(&kept("NEW"));
+        assert!(offer.is_over());
+        let mut shown_none = claim("https://luna.amazon.com/claims/a-windows/dp/1");
+        shown_none.follow(&kept(""));
+        assert!(shown_none.is_over(), "Amazon's page showed no code, so it went nowhere");
     }
 
     /// F10.1

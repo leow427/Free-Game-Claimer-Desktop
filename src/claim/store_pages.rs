@@ -79,8 +79,10 @@ impl Host {
                 }
             }
             PageEvent::Leaving(url) => {
-                let is_from_offer = tab.claim.as_ref().is_some_and(|claim| claim.is_offers_page(&tab.page.url));
-                if let Some(code) = codes::handed_on(&url).filter(|_| is_from_offer) {
+                if let Some(claim) = tab.claim.as_mut().filter(|claim| claim.is_offers_page(&tab.page.url))
+                    && let Some(code) = codes::handed_on(&url)
+                {
+                    claim.sent_code = code["code"].as_str().map(String::from);
                     self.eval_in_background(&format!("__fgcd.codeHandedOn({code})"));
                 }
             }

@@ -226,9 +226,9 @@ bundled app.
 
 The webview reports nothing for a page that fails to load, so a request page not loaded after 10 s is closed and
 upstream's own retry opens a fresh one. A page whose process crashes, or that takes no message for 65 s, is
-closed; for the background's own page the run fails. A claim page that crashes (macOS) ends with "its page crashed", is logged as
-`page_crashed`, and the run goes on. An Epic or Steam game is then tried again in the next run, unless its attempt had begun
-(`checkout_started`), since the order may be out. Tried signed out on Dec 23 2026 with Epic and IndieGala.
+closed. When the background's own page crashes (macOS) or says nothing for 5 minutes, the run fails. A claim page that crashes
+(macOS) ends with "its page crashed", is logged as `page_crashed`, and the run goes on. The game is then tried again in the next
+run, unless its attempt had begun (`checkout_started`), since the order may be out. Tried signed out on Dec 23 2026 with Epic and IndieGala.
 `cargo build` refuses a `dist/` older than its sources, and the bundling
 fails when upstream has a content script FGCD does not list.
 
@@ -293,7 +293,8 @@ them has been needed live yet.
 - **A scheduled run waits a captcha out** instead of closing the page at once. It only waits: nothing is clicked while
   the captcha is up. Epic's security check ("Just a moment…") gets the same: upstream waits up to 10 minutes, then
   closes the page, and the game counts as needing the user. Epic's age or PIN gate still closes at once.
-- **Scheduled runs keep Epic checkouts 3 hours apart**, across runs and whatever started the last one. A game is held
+- **Scheduled runs keep Epic checkouts 3 hours apart**, across runs and whatever started the last one, also the user's own in a
+  store window. A game is held
   for a later run while the last checkout is closer than that and two more checks fit before the giveaway ends, by the
   interval set in the window (`browser_start` counts as a day; hourly checks also ask for 12 hours, so that a night
   asleep fits). Otherwise it goes now: a last chance is worth a captcha. So does a game with no known end, which could
@@ -479,8 +480,9 @@ The owner asked for a window that looks like the extension, as light and fast as
   uses memory only while open. The two talk over stdin and stdout: clicks go to the tray, busy and claiming come back.
 - **It opens when the user starts FGCD and from the tray's "Open FGCD".** Start at login passes `--login` and opens
   nothing. An entry written by an earlier build lacks the flag; switch Start at login off and on once.
-- **"Claim automatically" in the window and in the menu are one setting**, upstream's `local:active`. Switching it on
-  starts a scheduled run, in which upstream decides whether one is due. While something else runs, that check waits.
+- **"Claim automatically" in the window and in the menu are one setting**, upstream's `local:active`. Switching it on in the
+  window starts a scheduled run, in which upstream decides whether one is due. While something else runs, that check waits. Switched
+  on in the menu, the next check comes when it is due.
 - **A schedule change runs upstream's own `initializeAlarms`** in the window (`schedule.js`, loaded only then), and
   "Notify about new games" its `handleNotifySwitch`. A chosen hour counts only under "Once a day"; it stays stored
   under the others, where it once made FGCD's checks early and upstream skip them.
@@ -751,8 +753,7 @@ window themself, with the same cookies: it stayed on the form as well. So Epic h
 **Not tried:** a claim that goes through a checkout after a renewal; Windows and Linux, where the window that comes back may take the focus.
 
 **Known limits:** upstream's script reads the sign-in state for at most 5 s per page, so a store page that shows it later counts
-as not renewed, and the user is asked. A claim page that does not load again after a renewal costs the game its usual wait of a
-day, like any Epic page that does not load (todo.md).
+as not renewed, and the user is asked.
 
 ## Upstream's newest version, checked every night (Dec 23 2026)
 
@@ -871,3 +872,26 @@ page's start 13 times, and each was made up for.
 captcha it is clear what to do and what follows, and nothing covers it. The main window says "Checking…" for up to a second after "Check
 finished". On the bare Linux desktop of GitHub's machines (Openbox) a sign-in window opens behind the main window; on Ubuntu's it came
 to the front.
+
+## The states nobody meant (Dec 26 2026)
+
+[state-machines.md](state-machines.md) lists the 81 lifecycles in FGCD and the extension that no type names, with 127 places where
+they reach a state nobody meant, and says what became of each. What was decided while they were fixed:
+
+- **A run that failed counts as not done.** Its check comes again within the hour, not a whole interval later. The background page
+  says every 20 s that it is there, and a run whose background has been silent for 5 minutes fails, so that a page that hangs no
+  longer holds everything up for 2 hours. The computer's sleep does not count.
+- **A claim run that ends without a result has an exit code of its own,** 6. The tray then no longer points to "Last run", which
+  would be the run before.
+- **What the user clicks while something runs waits its turn,** in one queue in the tray, and each click is answered. The tray also
+  sees what an FGCD before it left running, by asking whether `webview.lock` is held. A click that a closing store window no longer
+  takes opens it anew.
+- **A code goes on the list before anything can lose it.** FGCD reads it from the address as Prime Gaming's page leaves for the store
+  that redeems it, and hands it to upstream's own list; upstream takes it off once it is redeemed. A gift won on IndieGala's wheel
+  goes there as its page opens.
+- **A store window is read once more after the user closed it,** hidden and for 5 s at most, so that a sign-in made just before
+  counts. On macOS, Cmd+Q in a claim run's or a store's window closes that window like Cmd+W, instead of ending the process.
+- **Lists that two processes change** are changed by what was added and removed, never written back whole.
+- **Upstream hears of an install or an update until it has dealt with it.** Its version is stored after that, not before.
+
+Tested without a window only, but for one new case of the fake store: a code whose page never comes.

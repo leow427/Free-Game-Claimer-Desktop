@@ -63,10 +63,10 @@ pub fn signed_out(storage: &Storage) -> Vec<&'static str> {
     UPSTREAM.stores.iter().filter(is_signed_out).map(|store| store.platform.as_str()).collect()
 }
 
-/// The games that wait for the user, and the misses, as far as they matter now: no claim opens while Epic is switched off.
-pub fn of_a_store_that_is_on(pending: Pending, storage: &Storage) -> Pending {
+/// The games that wait for the user, and the misses. None while Epic is switched off: no claim opens then.
+pub fn of_a_store_that_is_on(pending: Pending, storage: &Storage) -> Option<Pending> {
     let is_on = UPSTREAM.stores.iter().any(|store| store.id == "epic" && store.is_switched_on(storage));
-    if is_on { pending } else { Pending::default() }
+    is_on.then_some(pending)
 }
 
 fn epic_page(key: &str) -> String {
@@ -387,9 +387,9 @@ mod tests {
             let again = serde_json::from_value(json!(pending)).unwrap();
             of_a_store_that_is_on(again, &storage(values))
         };
-        assert_eq!(left(&[]), pending, "Epic is on by default");
-        assert_eq!(left(&[("local:epicCheck", json!(true))]), pending);
-        assert_eq!(left(&[("local:epicCheck", json!(false))]), Pending::default());
+        assert_eq!(left(&[]).as_ref(), Some(&pending), "Epic is on by default");
+        assert_eq!(left(&[("local:epicCheck", json!(true))]).as_ref(), Some(&pending));
+        assert_eq!(left(&[("local:epicCheck", json!(false))]), None);
     }
 
     #[test]

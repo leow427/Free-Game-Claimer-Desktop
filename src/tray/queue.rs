@@ -39,10 +39,15 @@ impl Queue {
             return if is_claim_run(asked.what) { Answer::Say("That claim run is already going on.".into()) } else { Answer::IsOpen };
         }
         let text = waits(asked.what, running.what);
+        self.add(asked);
+        Answer::Say(text)
+    }
+
+    /// Once, however often it is asked for.
+    pub fn add(&mut self, asked: Asked) {
         if !self.0.contains(&asked) {
             self.0.push_back(asked);
         }
-        Answer::Say(text)
     }
 
     pub fn next(&mut self) -> Option<Asked> {

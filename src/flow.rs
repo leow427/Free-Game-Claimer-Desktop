@@ -189,8 +189,9 @@ pub fn tell(told: &mut Told, notice: impl FnOnce(&mut Told) -> Option<Notice>, s
 }
 
 /// The one notification that may be due: at most one a day, and only while the user is at the computer, since one
-/// shown to nobody is gone.
-pub fn notice(pending: &Pending, told: &mut Told, is_user_present: bool, now: u64) -> Option<Notice> {
+/// shown to nobody is gone. `pending`: none while Epic is switched off, which changes nothing of what was told.
+pub fn notice(pending: Option<&Pending>, told: &mut Told, is_user_present: bool, now: u64) -> Option<Notice> {
+    let pending = pending?;
     told.missed.retain(|key| pending.missed.contains_key(key));
     let is_today = told.last_notice_at <= now && now - told.last_notice_at < NOTICE_EVERY_MS;
     if !is_user_present || is_today {
@@ -376,23 +377,23 @@ mod tests {
     #[test]
     fn no_notice_until_the_retries_fail_or_the_end_is_near() {
         let mut told = Told::default();
-        assert_eq!(notice(&pending_after(1, Some(NOW + 6 * DAY)), &mut told, true, NOW), None);
+        assert_eq!(notice(Some(&pending_after(1, Some(NOW + 6 * DAY))), &mut told, true, NOW), None);
         assert_eq!(told, Told::default());
-        assert!(notice(&pending_after(1, Some(NOW + DAY)), &mut Told::default(), true, NOW).is_some());
-        assert!(notice(&pending_after(3, Some(NOW + 9 * DAY)), &mut Told::default(), true, NOW + 2 * DAY).is_some());
-        assert_eq!(notice(&pending_after(3, Some(NOW + DAY)), &mut Told::default(), true, NOW + 2 * DAY), None, "over");
+        assert!(notice(Some(&pending_after(1, Some(NOW + DAY))), &mut Told::default(), true, NOW).is_some());
+        assert!(notice(Some(&pending_after(3, Some(NOW + 9 * DAY))), &mut Told::default(), true, NOW + 2 * DAY).is_some());
+        assert_eq!(notice(Some(&pending_after(3, Some(NOW + DAY))), &mut Told::default(), true, NOW + 2 * DAY), None, "over");
     }
 
     #[test]
     fn one_notice_a_day_and_only_to_someone() {
         let pending = pending_after(3, None);
         let mut told = Told::default();
-        assert_eq!(notice(&pending, &mut told, false, NOW), None);
-        assert!(notice(&pending, &mut told, true, NOW).is_some());
-        assert_eq!(notice(&pending, &mut told, true, NOW + DAY - 1), None);
-        assert!(notice(&pending, &mut told, true, NOW + DAY).is_some());
+        assert_eq!(notice(Some(&pending), &mut told, false, NOW), None);
+        assert!(notice(Some(&pending), &mut told, true, NOW).is_some());
+        assert_eq!(notice(Some(&pending), &mut told, true, NOW + DAY - 1), None);
+        assert!(notice(Some(&pending), &mut told, true, NOW + DAY).is_some());
         told.last_notice_at = NOW + 400 * DAY;
-        assert!(notice(&pending, &mut told, true, NOW).is_some(), "the clock was set back");
+        assert!(notice(Some(&pending), &mut told, true, NOW).is_some(), "the clock was set back");
     }
 
     #[test]
@@ -402,10 +403,10 @@ mod tests {
         assert_eq!(pending.expire(NOW + DAY), ["Some Game"]);
         assert!(pending.expire(NOW + DAY).is_empty());
         let mut told = Told::default();
-        let told_of = notice(&pending, &mut told, true, NOW + DAY).unwrap();
+        let told_of = notice(Some(&pending), &mut told, true, NOW + DAY).unwrap();
         assert_eq!(told_of.title, "A giveaway is over");
         assert_eq!(told_of.body, "FGCD didn't claim these before the giveaway ended: Some Game.");
-        assert_eq!(notice(&pending, &mut told, true, NOW + 3 * DAY), None);
+        assert_eq!(notice(Some(&pending), &mut told, true, NOW + 3 * DAY), None);
     }
 
     /// The tray expires a copy at every look; the file changes only when a claim run does the same.
@@ -419,7 +420,7 @@ mod tests {
         let mut told = Told::default();
         let looked_at = |mut pending: Pending, told: &mut Told, now: u64| {
             pending.expire(now);
-            notice(&pending, told, true, now)
+            notice(Some(&pending), told, true, now)
         };
         assert!(looked_at(stored(), &mut told, NOW + DAY).unwrap().body.contains("Some Game"));
         assert_eq!(looked_at(stored(), &mut told, NOW + 3 * DAY), None, "no run yet");
@@ -459,7 +460,7 @@ mod tests {
     #[test]
     fn the_captcha_notice_says_where_to_click() {
         let mut pending = pending_after(3, None);
-        let one = notice(&pending, &mut Told::default(), true, NOW).unwrap();
+        let one = notice(Some(&pending), &mut Told::default(), true, NOW).unwrap();
         assert_eq!(one.title, "Some Game needs you");
         assert_eq!(
             one.body,
@@ -468,7 +469,7 @@ mod tests {
         for _ in 0..3 {
             pending.needs_user("p/another", "Another", None, true, NOW);
         }
-        let two = notice(&pending, &mut Told::default(), true, NOW).unwrap();
+        let two = notice(Some(&pending), &mut Told::default(), true, NOW).unwrap();
         assert_eq!(two.title, "2 games need you");
         assert_eq!(
             two.body,
@@ -480,11 +481,11 @@ mod tests {
     fn only_what_was_shown_counts_as_told() {
         let pending = pending_after(3, None);
         let mut told = Told::default();
-        assert!(!tell(&mut told, |told| notice(&pending, told, true, NOW), |_| false));
+        assert!(!tell(&mut told, |told| notice(Some(&pending), told, true, NOW), |_| false));
         assert_eq!(told, Told::default(), "still due");
-        assert!(tell(&mut told, |told| notice(&pending, told, true, NOW), |notice| notice.title.contains("Some Game")));
+        assert!(tell(&mut told, |told| notice(Some(&pending), told, true, NOW), |notice| notice.title.contains("Some Game")));
         assert_eq!(told.last_notice_at, NOW);
-        assert!(!tell(&mut told, |told| notice(&pending, told, true, NOW), |_| panic!("told already")));
+        assert!(!tell(&mut told, |told| notice(Some(&pending), told, true, NOW), |_| panic!("told already")));
 
         told.link = true;
         let is_changed = tell(&mut told, |told| is_link_notice_due(false, told, true).then(|| Notice::new("", "")), |_| panic!("nothing to say"));
@@ -515,8 +516,18 @@ mod tests {
     #[test]
     fn a_game_missed_once_more_is_news_again() {
         let mut told = Told { missed: vec![KEY.into()], last_notice_at: NOW, ..Told::default() };
-        assert!(tell(&mut told, |told| notice(&Pending::default(), told, false, NOW), |_| true), "kept");
+        assert!(tell(&mut told, |told| notice(Some(&Pending::default()), told, false, NOW), |_| true), "kept");
         assert_eq!(told.missed, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_miss_stays_told_while_epic_is_switched_off() {
+        let mut pending = pending_after(1, Some(NOW + DAY));
+        pending.expire(NOW + DAY);
+        let mut told = Told::default();
+        assert!(notice(Some(&pending), &mut told, true, NOW + DAY).is_some());
+        assert_eq!(notice(None, &mut told, true, NOW + 2 * DAY), None, "off");
+        assert_eq!(notice(Some(&pending), &mut told, true, NOW + 3 * DAY), None, "on again");
     }
 
     /// F11.6: the run that claimed it was cut off before it could say so here.
