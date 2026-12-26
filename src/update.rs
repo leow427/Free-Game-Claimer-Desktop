@@ -16,11 +16,9 @@ use std::time::{Duration, Instant};
 use tauri_plugin_updater::{Error, UpdaterExt};
 
 use crate::attempts::{Event, Log};
-#[cfg(not(target_os = "macos"))]
-pub use platform::clean_up;
-#[cfg(target_os = "linux")]
-pub use platform::hand_over;
 pub use platform::is_installed;
+#[cfg(not(target_os = "macos"))]
+pub use platform::{clean_up, hand_over};
 
 /// A newer version is in place.
 pub const EXIT_UPDATED: i32 = 4;
@@ -60,10 +58,7 @@ pub fn own_exe() -> std::io::Result<PathBuf> {
     if let Some(exe) = platform::packaged() {
         return Ok(exe);
     }
-    let exe = std::env::current_exe()?;
-    #[cfg(target_os = "windows")]
-    let exe = platform::in_place(exe);
-    Ok(replaced(&exe).unwrap_or(exe))
+    std::env::current_exe().map(|exe| replaced(&exe).unwrap_or(exe))
 }
 
 /// Whether an installer has put another version in this one's place, which only Linux lets it while FGCD runs.

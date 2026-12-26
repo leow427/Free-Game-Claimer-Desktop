@@ -8,8 +8,8 @@
 //! 4. the installer writing `fgcd.exe`, and the new one being asked: `fgcd-old.exe`, and perhaps only part of `fgcd.exe`
 //! 5. or renaming `fgcd-old.exe` back: `fgcd-old.exe`, or the old program as `fgcd.exe`
 //!
-//! So only between 2 and 3, two renames in a row, and in 4 may there be no `fgcd.exe` that starts. `fgcd-old.exe` is whole
-//! then, and puts it right when it is started.
+//! So only between 2 and 3, two renames in a row unless a virus scanner holds the copy, and in 4 may there be no `fgcd.exe`
+//! that starts. `fgcd-old.exe` is whole then, and puts it right when it is started.
 
 use std::fs;
 use std::io;
@@ -56,7 +56,7 @@ fn replace(exe: &Path, install: impl FnOnce() -> io::Result<()>) -> io::Result<(
         return Err(error);
     }
     // The user may start FGCD meanwhile.
-    let installed = fs::rename(&copy, exe).and_then(|()| install());
+    let installed = patiently(|| fs::rename(&copy, exe)).and_then(|()| install());
     if installed.is_err() {
         patiently(|| fs::rename(&old, exe))?;
     }
@@ -66,7 +66,7 @@ fn replace(exe: &Path, install: impl FnOnce() -> io::Result<()>) -> io::Result<(
 fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
     fs::copy(from, to)?;
     // Or a power cut could leave an empty program under the name it gets next.
-    fs::OpenOptions::new().write(true).open(to)?.sync_all()
+    patiently(|| fs::OpenOptions::new().write(true).open(to)?.sync_all())
 }
 
 /// For 10 s: Windows does not let go of a program while its last process ends or a virus scanner looks at it.
@@ -88,26 +88,27 @@ fn run(setup: &Path, exe: &Path) -> io::Result<()> {
     if status.success() { Ok(()) } else { Err(io::Error::other(format!("the installer ended with {status}"))) }
 }
 
-/// The program that `exe` stands for: the old one's own name is only for as long as an update lasts.
-pub fn in_place(exe: PathBuf) -> PathBuf {
-    let program = exe.with_file_name(PROGRAM);
-    if exe.ends_with(OLD) && program.exists() { program } else { exe }
+/// Goes on as `fgcd.exe` if the user started the old program, as after an update that was cut off, and first puts that right. The
+/// old name is only for as long as an update lasts: the next one could not take it from a program that runs. Comes back if this
+/// is not the old program, or if that failed.
+pub fn hand_over() {
+    let Some(old) = std::env::current_exe().ok().filter(|exe| exe.ends_with(OLD)) else {
+        return;
+    };
+    let program = old.with_file_name(PROGRAM);
+    let is_whole = super::version_of(&program, super::ANSWER_LIMIT).is_some();
+    let righted = if is_whole { Ok(()) } else { put_back(&old) };
+    match righted.and_then(|()| Command::new(program).args(std::env::args_os().skip(1)).spawn()) {
+        Ok(_) => std::process::exit(0),
+        Err(error) => eprintln!("fgcd: cannot go on as {PROGRAM}: {error}"),
+    }
 }
 
-/// Removes the version before this one, whose last process may still be ending. If this is that version, an update may have been
-/// cut off, and it takes its place again.
+/// Removes the version before this one, whose last process may still be ending.
 pub fn clean_up(_data_dir: &Path) {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    if exe.ends_with(OLD) {
-        if super::version_of(&exe.with_file_name(PROGRAM), super::ANSWER_LIMIT).is_none()
-            && let Err(error) = put_back(&exe)
-        {
-            eprintln!("fgcd: cannot put {PROGRAM} back: {error}");
-        }
-        return;
-    }
     std::thread::spawn(move || {
         for name in [OLD, COPY] {
             let left = exe.with_file_name(name);
@@ -116,11 +117,11 @@ pub fn clean_up(_data_dir: &Path) {
     });
 }
 
-/// `old` runs, so it keeps its name; the next start of `fgcd.exe` removes it.
+/// `old` runs, so it keeps its name; `fgcd.exe` removes it.
 fn put_back(old: &Path) -> io::Result<()> {
     let copy = old.with_file_name(COPY);
     copy_whole(old, &copy)?;
-    fs::rename(copy, old.with_file_name(PROGRAM))
+    patiently(|| fs::rename(&copy, old.with_file_name(PROGRAM)))
 }
 
 #[cfg(test)]
@@ -176,14 +177,32 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let (exe, old) = (folder.join(PROGRAM), folder.join(OLD));
         fs::write(&old, "old").unwrap();
-        assert_eq!(in_place(old.clone()), old, "there is no other");
         put_back(&old).unwrap();
         assert_eq!(fs::read(&exe).unwrap(), b"old", "it was gone");
         fs::write(&exe, "half").unwrap();
         put_back(&old).unwrap();
         assert_eq!(fs::read(&exe).unwrap(), b"old", "the installer had not finished");
-        assert_eq!((in_place(old), in_place(exe.clone())), (exe.clone(), exe));
-        assert!(!folder.join(COPY).exists());
+        assert!(old.exists() && !folder.join(COPY).exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_program_that_a_virus_scanner_looks_at_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let folder = std::env::temp_dir().join(format!("fgcd-scanner-test-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (exe, old) = (folder.join(PROGRAM), folder.join(OLD));
+        fs::write(&old, "old").unwrap();
+        fs::write(&exe, "half").unwrap();
+        let looked_at = fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&exe).unwrap();
+        fs::rename(&old, &exe).expect_err("nobody may take its place");
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            drop(looked_at);
+        });
+        put_back(&old).unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), b"old");
         fs::remove_dir_all(&folder).unwrap();
     }
 }
