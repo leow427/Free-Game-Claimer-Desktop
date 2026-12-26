@@ -148,6 +148,9 @@ container. An image is also expected to be the version it says.
 **Why:** Docker stops everything after 10 seconds, the base after 5. That can hit the middle of a checkout. The fake store showed
 that the next run copes with it and orders nothing twice, so this is about losing no time, not about safety.
 
+**How:** the base tells every process to end a quarter of a second after the first, the desktop too, and no setting changes that. But it
+waits for a service's own `kill` program before (`services.d/app/kill`), so the wait is there. `SERVICES_GRACETIME` comes too late.
+
 ## The big question: Epic
 
 FGCD has never claimed on Epic on Linux, in a container or not. Its real claim on Linux was a free add-on on Steam.
@@ -177,7 +180,10 @@ Questions that came up while building, each with the answer it was built with. A
 7. **What if Epic refuses the container?** It still comes, for the other stores, and the README says so.
 8. **May FGCD run on a computer and a server for the same account?** The README advises against it.
 9. **Where does the image come from?** For now the compose file builds it on the user's server from the source. A finished image on
-   GitHub's registry, built anew every week for the browser engine's fixes, is a release and waits for the owner's word.
+   GitHub's registry, built anew every week for the browser engine's fixes, is a release and waits for the owner's word. It would help:
+   a server with a hard disk needs more than half an hour for the build, and downloads about 400 MB of tools for it.
+
+10. **Which language?** English only, the one FGCD is tested with. Store pages in other languages are open for FGCD as a whole.
 
 ## What is left
 
