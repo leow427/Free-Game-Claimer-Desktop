@@ -1,0 +1,19 @@
+# FGCD's notifications: in the corner of the page, and to the services in FGCD_NOTIFY_URLS.
+[global]
+    origin = top-right
+    offset = 16x16
+    width = 380
+    font = Noto Sans 11
+    frame_width = 1
+    mouse_left_click = do_action, close_current
+    history_length = 20
+
+[urgency_low]
+    timeout = 60
+
+[urgency_normal]
+    timeout = 60
+
+[pass-on]
+    summary = "*"
+    script = /usr/local/bin/pass-on

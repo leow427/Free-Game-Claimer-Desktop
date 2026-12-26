@@ -1,0 +1,38 @@
+# The image for servers (docs/container.md), built and tried on both kinds of processor. Nothing of it is published.
+name: Container
+
+on:
+  pull_request:
+  push:
+    # ci/**: to try a branch without a pull request.
+    branches: [main, "ci/**"]
+    paths-ignore: ["docs/**", "**.md", LICENSE]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - run: docker build -f container/Dockerfile -t fgcd .
+      - run: container/test.sh fgcd
+      - run: docker build -f container/Dockerfile --target play -t fgcd-play .
+      - name: Play the fake store in it
+        run: container/play.sh fgcd-play
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: container-${{ matrix.os }}
+          path: target/container-play
+          if-no-files-found: ignore

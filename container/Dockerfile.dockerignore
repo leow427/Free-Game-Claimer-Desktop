@@ -1,0 +1,17 @@
+# Only what the image is built from, so that nothing else can get into it.
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!tauri.conf.json
+!tauri.linux.conf.json
+!package.json
+!package-lock.json
+!icons
+!page
+!scripts
+!src
+!upstream/wxt-dev-wxt
+!fake-store
+!container
+upstream/wxt-dev-wxt/node_modules

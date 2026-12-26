@@ -1,0 +1,33 @@
+# FGCD on a server at home. Set the password and the time zone, then: docker compose up -d
+# Its page is then at https://<the server's address>:5800. The browser warns once, since the certificate is the container's own.
+services:
+  fgcd:
+    # Built on your server from FGCD's source, which takes a while the first time. A finished image to download is not out yet.
+    build:
+      context: https://github.com/leow427/Free-Game-Claimer-Desktop.git
+      dockerfile: container/Dockerfile
+    image: fgcd
+    container_name: fgcd
+    restart: unless-stopped
+    # A claim that is going on may finish first.
+    stop_grace_period: 75s
+    ports:
+      # For your home network only. Never open this port to the internet: whoever gets in is signed in to your stores.
+      - "5800:5800"
+    environment:
+      # At least 8 characters. The name to sign in with is fgcd.
+      WEB_AUTHENTICATION_PASSWORD: ""
+      # Yours, as in https://en.wikipedia.org/wiki/List_of_tz_database_time_zones. The stores see it too.
+      TZ: Etc/UTC
+      # Who owns the files in ./data: what `id -u` and `id -g` say.
+      USER_ID: 1000
+      GROUP_ID: 1000
+      # Where to tell you that FGCD needs you, such as ntfy://a-topic-nobody-guesses. Several with a space between. All kinds:
+      # https://github.com/caronc/apprise/wiki
+      FGCD_NOTIFY_URLS: ""
+    volumes:
+      # Settings, log and sign-ins. Whoever has this folder is signed in to your stores.
+      - ./data:/config
+    # Uncomment if the server has an Intel or AMD graphics card.
+    # devices:
+    #   - /dev/dri:/dev/dri

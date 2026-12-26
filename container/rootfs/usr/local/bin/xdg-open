@@ -1,0 +1,7 @@
+#!/bin/sh
+# FGCD opens a page for the user's browser, and there is none here. So the address is shown and copied, for the browser they
+# look at this page with.
+printf '%s' "$1" | xclip -selection clipboard
+exec yad --center --width=640 --title="Open this in your own browser" --button=Close:0 \
+    --text="FGCD wants to show you a page. The address is copied, so paste it into your own browser:" \
+    --entry --entry-text="$1" > /dev/null

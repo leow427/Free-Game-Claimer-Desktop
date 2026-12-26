@@ -1,0 +1,7 @@
+#!/bin/sh
+# Started by dunst for each notification. FGCD_NOTIFY_URLS: addresses for Apprise with a space between, such as
+# ntfy://my-topic. They hold keys, so they are not printed.
+[ -n "${FGCD_NOTIFY_URLS:-}" ] || exit 0
+# shellcheck disable=SC2086
+apprise --title "$DUNST_SUMMARY" --body "$DUNST_BODY" $FGCD_NOTIFY_URLS > /dev/null 2>&1 ||
+    echo "fgcd: a service in FGCD_NOTIFY_URLS did not take the message: $DUNST_SUMMARY" > /proc/1/fd/1
