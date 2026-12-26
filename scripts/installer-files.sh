@@ -26,6 +26,8 @@ gh run download "$run" --dir "$downloads"
 
 files=target/release-files
 mkdir -p "$files"
+# An earlier run's, whose signatures are not for the files of this one. If this one stops halfway, there is nothing to publish.
+rm -f "$files/latest.json" "$files/FGCD_$version"[._]*
 # GitHub changes a file's name when it has spaces.
 setup=$files/FGCD_${version}_x64-setup.exe
 deb=$files/FGCD_${version}_amd64.deb

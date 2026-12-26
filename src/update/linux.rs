@@ -78,7 +78,8 @@ fn put(package: &[u8], version: &str, versions: &Path) -> io::Result<()> {
     fs::create_dir_all(&unpacked)?;
     let file = versions.join("package.deb");
     fs::write(&file, package)?;
-    let status = Command::new("dpkg-deb").arg("--extract").args([&file, &unpacked]).status()?;
+    let mut unpacking = Command::new("dpkg-deb").arg("--extract").args([&file, &unpacked]).spawn()?;
+    let status = super::wait(&mut unpacking, super::STEP_LIMIT)?;
     fs::remove_file(&file)?;
     if !status.success() {
         return Err(io::Error::other(format!("dpkg-deb ended with {status}")));

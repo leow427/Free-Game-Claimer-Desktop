@@ -1,5 +1,15 @@
 //! Windows: the new version's installer does it, unseen. It cannot write over a program that runs, and would end FGCD to do
 //! so. But a running program can be renamed: the old one goes on under another name until the tray starts the new one.
+//!
+//! What is left when it is cut off, step by step:
+//! 1. copying `fgcd.exe`, which runs, to `fgcd-copy.exe`: `fgcd.exe`, and part of the copy
+//! 2. renaming `fgcd.exe` to `fgcd-old.exe`: one of the two, and the copy
+//! 3. renaming the copy to `fgcd.exe`: `fgcd-old.exe`, and the copy under one of its names
+//! 4. the installer writing `fgcd.exe`, and the new one being asked: `fgcd-old.exe`, and perhaps only part of `fgcd.exe`
+//! 5. or renaming `fgcd-old.exe` back: `fgcd-old.exe`, or the old program as `fgcd.exe`
+//!
+//! So only between 2 and 3, two renames in a row, and in 4 may there be no `fgcd.exe` that starts. `fgcd-old.exe` is whole
+//! then, and puts it right when it is started.
 
 use std::fs;
 use std::io;
@@ -10,8 +20,11 @@ use std::time::Duration;
 
 use tauri_plugin_updater::Update;
 
+const PROGRAM: &str = "fgcd.exe";
 /// scripts/windows-installer.nsh removes it with FGCD.
 const OLD: &str = "fgcd-old.exe";
+/// The old program's stand-in, until it has the program's name.
+const COPY: &str = "fgcd-copy.exe";
 
 /// Not for a build, or a copy of the program, that no installer has put where it is. Tauri's own mark in the program is not
 /// asked for: a program that is signed before it is packed has none (docs/releasing.md).
@@ -24,7 +37,7 @@ pub fn install(update: &Update, file: &[u8], data_dir: &Path) -> Result<(), &'st
         eprintln!("fgcd: cannot install the update: {error}");
         "the new version could not be put in place"
     };
-    let exe = std::env::current_exe().map_err(failed)?;
+    let exe = super::own_exe().map_err(failed)?;
     let setup = data_dir.join("update-setup.exe");
     fs::write(&setup, file).map_err(failed)?;
     let installed = replace(&exe, || {
@@ -37,37 +50,77 @@ pub fn install(update: &Update, file: &[u8], data_dir: &Path) -> Result<(), &'st
 
 /// The old program is back in its place when `install` fails.
 fn replace(exe: &Path, install: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-    let old = exe.with_file_name(OLD);
-    fs::rename(exe, &old)?;
+    let (old, copy) = (exe.with_file_name(OLD), exe.with_file_name(COPY));
+    if let Err(error) = copy_whole(exe, &copy).and_then(|()| fs::rename(exe, &old)) {
+        let _ = fs::remove_file(&copy);
+        return Err(error);
+    }
     // The user may start FGCD meanwhile.
-    let installed = fs::copy(&old, exe).and_then(|_| install());
+    let installed = fs::rename(&copy, exe).and_then(|()| install());
     if installed.is_err() {
-        fs::rename(&old, exe)?;
+        patiently(|| fs::rename(&old, exe))?;
     }
     installed
+}
+
+fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
+    fs::copy(from, to)?;
+    // Or a power cut could leave an empty program under the name it gets next.
+    fs::OpenOptions::new().write(true).open(to)?.sync_all()
+}
+
+/// For 10 s: Windows does not let go of a program while its last process ends or a virus scanner looks at it.
+fn patiently(attempt: impl Fn() -> io::Result<()>) -> io::Result<()> {
+    for _ in 0..20 {
+        if attempt().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    attempt()
 }
 
 fn run(setup: &Path, exe: &Path) -> io::Result<()> {
     let folder = exe.parent().expect("a program is in a folder").display();
     // NSIS takes the folder as the last argument only, and without quotes.
-    let status = Command::new(setup).args(["/S", "/UPDATE"]).raw_arg(format!("/D={folder}")).status()?;
+    let mut setup = Command::new(setup).args(["/S", "/UPDATE"]).raw_arg(format!("/D={folder}")).spawn()?;
+    let status = super::wait(&mut setup, super::STEP_LIMIT)?;
     if status.success() { Ok(()) } else { Err(io::Error::other(format!("the installer ended with {status}"))) }
 }
 
-/// Removes the version before this one, whose last process may still be ending.
+/// The program that `exe` stands for: the old one's own name is only for as long as an update lasts.
+pub fn in_place(exe: PathBuf) -> PathBuf {
+    let program = exe.with_file_name(PROGRAM);
+    if exe.ends_with(OLD) && program.exists() { program } else { exe }
+}
+
+/// Removes the version before this one, whose last process may still be ending. If this is that version, an update may have been
+/// cut off, and it takes its place again.
 pub fn clean_up(_data_dir: &Path) {
-    let old: PathBuf = match std::env::current_exe() {
-        Ok(exe) => exe.with_file_name(OLD),
-        Err(_) => return,
+    let Ok(exe) = std::env::current_exe() else {
+        return;
     };
+    if exe.ends_with(OLD) {
+        if super::version_of(&exe.with_file_name(PROGRAM), super::ANSWER_LIMIT).is_none()
+            && let Err(error) = put_back(&exe)
+        {
+            eprintln!("fgcd: cannot put {PROGRAM} back: {error}");
+        }
+        return;
+    }
     std::thread::spawn(move || {
-        for _ in 0..20 {
-            if !old.exists() || fs::remove_file(&old).is_ok() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(500));
+        for name in [OLD, COPY] {
+            let left = exe.with_file_name(name);
+            let _ = patiently(|| if left.exists() { fs::remove_file(&left) } else { Ok(()) });
         }
     });
+}
+
+/// `old` runs, so it keeps its name; the next start of `fgcd.exe` removes it.
+fn put_back(old: &Path) -> io::Result<()> {
+    let copy = old.with_file_name(COPY);
+    copy_whole(old, &copy)?;
+    fs::rename(copy, old.with_file_name(PROGRAM))
 }
 
 #[cfg(test)]
@@ -78,7 +131,7 @@ mod tests {
     fn the_old_program_stays_or_comes_back() {
         let folder = std::env::temp_dir().join(format!("fgcd-replace-test-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
-        let exe = folder.join("fgcd.exe");
+        let exe = folder.join(PROGRAM);
         // A real program, since it is one that runs that has to be moved.
         fs::copy(r"C:\Windows\System32\PING.EXE", &exe).unwrap();
         let mut running = Command::new(&exe).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
@@ -86,19 +139,51 @@ mod tests {
 
         let broken = replace(&exe, || {
             assert_eq!(fs::read(&exe).unwrap(), old, "there is always one to start");
+            assert_eq!(fs::read(exe.with_file_name(OLD)).unwrap(), old, "and one that the installer does not write over");
             fs::write(&exe, "half")?;
             Err(io::Error::other("the disk is full"))
         });
         assert!(broken.is_err());
         assert_eq!(fs::read(&exe).unwrap(), old);
-        assert!(!exe.with_file_name(OLD).exists());
+        assert!(!exe.with_file_name(OLD).exists() && !exe.with_file_name(COPY).exists());
 
         replace(&exe, || fs::write(&exe, "new")).unwrap();
         assert_eq!(fs::read(&exe).unwrap(), b"new");
         assert_eq!(fs::read(exe.with_file_name(OLD)).unwrap(), old);
+        assert!(!exe.with_file_name(COPY).exists());
 
         running.kill().unwrap();
         running.wait().unwrap();
         let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_program_that_cannot_be_copied_stays() {
+        let folder = std::env::temp_dir().join(format!("fgcd-no-copy-test-{}", std::process::id()));
+        let exe = folder.join(PROGRAM);
+        // In the copy's place, where no file can be written then.
+        fs::create_dir_all(folder.join(COPY)).unwrap();
+        fs::write(&exe, "old").unwrap();
+        replace(&exe, || panic!("it has not made way")).unwrap_err();
+        assert_eq!(fs::read(&exe).unwrap(), b"old");
+        assert!(!exe.with_file_name(OLD).exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_old_program_puts_right_an_update_that_was_cut_off() {
+        let folder = std::env::temp_dir().join(format!("fgcd-put-back-test-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (exe, old) = (folder.join(PROGRAM), folder.join(OLD));
+        fs::write(&old, "old").unwrap();
+        assert_eq!(in_place(old.clone()), old, "there is no other");
+        put_back(&old).unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), b"old", "it was gone");
+        fs::write(&exe, "half").unwrap();
+        put_back(&old).unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), b"old", "the installer had not finished");
+        assert_eq!((in_place(old), in_place(exe.clone())), (exe.clone(), exe));
+        assert!(!folder.join(COPY).exists());
+        fs::remove_dir_all(&folder).unwrap();
     }
 }
