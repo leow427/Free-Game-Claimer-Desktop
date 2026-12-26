@@ -13,5 +13,6 @@
 !src
 !upstream/wxt-dev-wxt
 !fake-store
-!container
+!container/rootfs
+!container/play
 upstream/wxt-dev-wxt/node_modules

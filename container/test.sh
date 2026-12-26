@@ -25,6 +25,7 @@ as_app() { docker exec -u 1000:1000 -e DISPLAY=:0 -e DBUS_SESSION_BUS_ADDRESS=un
 status() { curl -sk -m 5 -o /dev/null -w '%{http_code}' "$@"; }
 titles() { as_app "$1" sh -c 'for id in $(xprop -root _NET_CLIENT_LIST | grep -o "0x[0-9a-f]*"); do xprop -id "$id" WM_NAME; done'; }
 has_window() { titles "$1" | grep -q '"Free Game Claimer Desktop"'; }
+logs_say() { docker logs "$name-$1" 2>&1 | grep -qF "$2"; }
 
 refuses() {
     local why=$1 out; shift
@@ -35,7 +36,16 @@ refuses() {
     fi
 }
 
+# signed_in <name> <password>: what the page then answers.
+signed_in() {
+    curl -sk -m 5 -c "$work/cookies-$1-$2" -o /dev/null -X POST --data-urlencode "username=$1" --data-urlencode "password=$2" \
+        -b "login_success_url=/;login_failure_url=/login/" "$page/login/login"
+    status -b "$work/cookies-$1-$2" "$page/"
+}
+
 page_and_window() {
+    # A login from before the name was changed.
+    docker run --rm --entrypoint sh "$image" -c 'PATH=$PATH:/opt/base/bin htpasswd -nb earlier "$1"' sh "$password" > "$work/a/webauth-htpasswd"
     start a -e FGCD_NOTIFY_URLS=json://127.0.0.1:9999
     local at page
     at=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name-a")
@@ -44,11 +54,9 @@ page_and_window() {
     is "the page leads to the login" "$(status "$page/") $(curl -sk -m 5 -o /dev/null -w '%{redirect_url}' "$page/")" "302 $page/login/"
     is "the desktop's connection is closed without a login" "$(status -H 'Connection: Upgrade' -H 'Upgrade: websocket' "$page/websockify")" 302
     is "HTTP leads to HTTPS" "$(curl -s -m 5 -o /dev/null -w '%{redirect_url}' "http://$at:5800/")" "$page/"
-    local login=(-X POST --data-urlencode username=fgcd -b "login_success_url=/;login_failure_url=/login/" "$page/login/login")
-    curl -sk -m 5 -c "$work/wrong" -o /dev/null --data-urlencode password=wrong-password "${login[@]}"
-    is "a wrong password opens nothing" "$(status -b "$work/wrong" "$page/")" 302
-    curl -sk -m 5 -c "$work/right" -o /dev/null --data-urlencode "password=$password" "${login[@]}"
-    is "the right one opens the page" "$(status -b "$work/right" "$page/")" 200
+    is "a wrong password opens nothing" "$(signed_in fgcd wrong-password)" 302
+    is "the right one opens the page" "$(signed_in fgcd "$password")" 200
+    is "an earlier name opens nothing" "$(signed_in earlier "$password")" 302
     # Local addresses of listening sockets that others can reach.
     is "nothing else listens" "$(inside a sh -c "cat /proc/net/tcp /proc/net/tcp6 | awk '\$4 == \"0A\" && \$2 !~ /^0100007F|^0B00007F/ { sub(/.*:/, \"\", \$2); print \$2 }' | sort -u | xargs")" 16A8
 
@@ -73,6 +81,14 @@ PY
     is "a notification goes to the user's service as it is" \
         "$(inside a python3 -c 'import json; m = json.load(open("/tmp/message")); print(m["title"], "|", m["message"])')" \
         'Epic wants a captcha | Choose it; $(id) & more'
+    # The listener took one message and is gone.
+    as_app a dunstify "Nobody hears this" "at all"
+    if until_true 15 logs_say a "did not take the message: Nobody hears this"; then ok "the log tells of a lost message"; else bad "the log tells of a lost message"; fi
+
+    is "other users of the server cannot look into the sign-ins" \
+        "$(docker exec -u 4242:4242 "$name-a" sh -c 'ls /config/xdg/data/io.github.leow427.fgcd > /dev/null 2>&1 && echo open || echo closed')" closed
+    # As FGCD looks for it (the crate dirs).
+    is "there is a folder for downloads" "$(as_app a sh -c '. /config/xdg/config/user-dirs.dirs && [ -w "$XDG_DOWNLOAD_DIR" ] && echo "$XDG_DOWNLOAD_DIR"' 2>&1)" /config/Downloads
 }
 
 stop_and_start() {
@@ -99,6 +115,9 @@ refuses "without a password" &
 refuses "with a short password" -e WEB_AUTHENTICATION_PASSWORD=short &
 refuses "with the login switched off" -e "WEB_AUTHENTICATION_PASSWORD=$password" -e WEB_AUTHENTICATION=0 &
 refuses "without HTTPS" -e "WEB_AUTHENTICATION_PASSWORD=$password" -e SECURE_CONNECTION=0 &
+refuses "with a word for the login that means nothing" -e "WEB_AUTHENTICATION_PASSWORD=$password" -e WEB_AUTHENTICATION=none &
+refuses "with a word for HTTPS that means nothing" -e "WEB_AUTHENTICATION_PASSWORD=$password" -e SECURE_CONNECTION=none &
+refuses "with VNC, which has no login" -e "WEB_AUTHENTICATION_PASSWORD=$password" -e VNC_LISTENING_PORT=5900 &
 page_and_window &
 stop_and_start &
 wait

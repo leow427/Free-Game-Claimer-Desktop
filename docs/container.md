@@ -105,7 +105,8 @@ manager. FGCD's window stands at the right, so a sign-in or a captcha opens besi
 
 ### 4. A login that cannot be left out
 
-**What:** the container refuses to start without a password, uses HTTPS, and answers in the home network.
+**What:** the container refuses to start without a password, without HTTPS, with VNC switched on, and with a word for these switches that
+the base does not know, since it takes such a word as no. Only the login that is set now counts, not an earlier one.
 
 **Why:** FGCD had no door to the network until now. Whoever opens this page is signed in to the user's stores, Amazon included. The base has no
 login unless one is set, so we have to insist on it.
@@ -119,7 +120,8 @@ login unless one is set, so we have to insist on it.
 **Why:** a container is thrown away at each update. Without the folder every update would sign the user out. On Linux FGCD keeps
 all of it in one place already.
 
-**To know:** that folder is as good as being signed in, so it does not belong in a shared backup.
+**To know:** that folder is as good as being signed in, so it does not belong in a shared backup. Other users of the server cannot read
+the sign-ins in it (`UMASK`). What the user saves in FGCD's window, the list of claimed games, is in its `Downloads`.
 
 ### 6. Messages to the phone
 
@@ -186,6 +188,8 @@ Questions that came up while building, each with the answer it was built with. A
    a server with a hard disk needs more than half an hour for the build, and downloads about 400 MB of tools for it.
 
 10. **Which language?** English only, the one FGCD is tested with. Store pages in other languages are open for FGCD as a whole.
+11. **Where do the windows open?** FGCD's own at the right and always below the others, so that a sign-in or a captcha is never covered.
+12. **Who may read the data folder?** Only the user the container runs as. A backup program of another user needs `UMASK` changed.
 
 ## What is left
 

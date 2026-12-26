@@ -3,6 +3,8 @@
 /node_modules
 /dist
 /.cloudflare
+# The sign-ins, where container/compose.yaml was started in its own folder.
+/container/data
 .DS_Store
 .claude/*
 !.claude/settings.json

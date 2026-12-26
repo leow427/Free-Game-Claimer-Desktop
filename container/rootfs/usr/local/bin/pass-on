@@ -4,4 +4,4 @@
 [ -n "${FGCD_NOTIFY_URLS:-}" ] || exit 0
 # shellcheck disable=SC2086
 apprise --title "$DUNST_SUMMARY" --body "$DUNST_BODY" $FGCD_NOTIFY_URLS > /dev/null 2>&1 ||
-    echo "fgcd: a service in FGCD_NOTIFY_URLS did not take the message: $DUNST_SUMMARY" > /proc/1/fd/1
+    echo "fgcd: a service in FGCD_NOTIFY_URLS did not take the message: $DUNST_SUMMARY" >&2

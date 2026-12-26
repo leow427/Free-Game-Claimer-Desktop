@@ -15,7 +15,7 @@ services:
       # For your home network only. Never open this port to the internet: whoever gets in is signed in to your stores.
       - "5800:5800"
     environment:
-      # At least 8 characters. The name to sign in with is fgcd.
+      # At least 8 characters. The name to sign in with is fgcd. Write a $ as $$, here and below.
       WEB_AUTHENTICATION_PASSWORD: ""
       # Yours, as in https://en.wikipedia.org/wiki/List_of_tz_database_time_zones. The stores see it too.
       TZ: Etc/UTC
@@ -26,7 +26,7 @@ services:
       # https://github.com/caronc/apprise/wiki
       FGCD_NOTIFY_URLS: ""
     volumes:
-      # Settings, log and sign-ins. Whoever has this folder is signed in to your stores.
+      # Settings, log and sign-ins, and in Downloads what you save. Whoever has this folder is signed in to your stores.
       - ./data:/config
     # Uncomment if the server has an Intel or AMD graphics card.
     # devices:
