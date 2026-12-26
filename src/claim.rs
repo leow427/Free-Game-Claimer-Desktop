@@ -25,7 +25,7 @@ mod store_pages;
 mod summary;
 mod tabs;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -64,7 +64,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(65);
 /// page shown to the user stays longer.
 const TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const SHOWN_TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-/// More than any honest run: an Epic tab takes at most 15 minutes and there are a few.
+/// More than any honest run: an Epic tab takes at most 15 minutes and there are a few, and any other tab holds up the next
+/// for at most a minute.
 const RUN_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// What a browser says when a page has no listener for a message; upstream then sends it again.
@@ -198,6 +199,8 @@ struct Host {
     events: Sender<HostEvent>,
     handle: Handle,
     tabs: HashMap<u64, Tab>,
+    /// The addresses upstream asked to open, in its order. It waits for each answer without a time limit.
+    tabs_to_open: VecDeque<(String, UriSchemeResponder)>,
     open_calls: HashMap<u64, OpenCall>,
     /// The hosts asked for the background, and whether they ever answered.
     asked_hosts: HashMap<String, bool>,
@@ -248,6 +251,7 @@ impl Host {
             events,
             handle: Handle::new(),
             tabs: HashMap::new(),
+            tabs_to_open: VecDeque::new(),
             open_calls: HashMap::new(),
             asked_hosts: HashMap::new(),
             open_messages: HashMap::new(),
@@ -297,6 +301,8 @@ impl Host {
             self.close_spent_request_tabs();
             self.probe_renewal();
             self.expire_renewal();
+            // After all that closes a tab, and before `is_over`, which counts the open ones.
+            self.open_next_tab();
             self.exchange_with_pages();
             if let Some(reason) = overdue(self.background_state.is_started, started.elapsed()) {
                 self.failure = Some(reason.into());

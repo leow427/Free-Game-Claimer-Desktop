@@ -36,6 +36,7 @@ impl Host {
             Some("fetch") => self.start_fetch(call, responder),
             Some("execute") => self.start_execute(call, responder),
             Some("tabMessage") => self.start_message(call, responder),
+            Some("tabCreate") => self.tabs_to_open.push_back((call["url"].as_str().unwrap_or_default().into(), responder)),
             _ => {
                 let result = self.answer_call(call);
                 respond(responder, result);
@@ -121,7 +122,6 @@ impl Host {
                 self.registered.retain(|script| !ids.contains(&script["id"]));
                 Ok(Value::Null)
             }
-            "tabCreate" => self.create_tab(text("url")?),
             "tabGet" => self.describe_tab(call),
             "tabQuery" => Ok(self.query_tabs(call)),
             "tabUpdate" => {

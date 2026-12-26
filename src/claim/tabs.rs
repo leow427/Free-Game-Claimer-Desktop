@@ -13,6 +13,7 @@ use super::page::Page;
 use super::summary::HELD;
 use super::{Host, HostEvent, listed};
 use crate::attempts::{Event, now_ms};
+use crate::extension::respond;
 use crate::flow::QuietTry;
 use crate::store_window;
 use crate::upstream::{UPSTREAM, epic_product_key, store_host};
@@ -26,6 +27,8 @@ pub const LAST_EPIC_CHECKOUT_KEY: &str = "fgcd:lastEpicCheckout";
 const REQUEST_TAB_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a request tab stays without a request: upstream asks a host several things, each after the answer before it.
 const REQUEST_TAB_SPARE_TIME: Duration = Duration::from_secs(3);
+/// How long an open page keeps upstream's next one waiting: as long as upstream itself gives a page to load.
+const HOLD_UP_LIMIT: Duration = Duration::from_secs(60);
 
 pub struct Tab {
     pub window: WebviewWindow,
@@ -35,6 +38,8 @@ pub struct Tab {
     pub is_shown: bool,
     /// The host it makes the background's requests to; such a tab is no tab to upstream.
     pub fetches_for: Option<String>,
+    /// Stays when a renewal gives the tab a new window.
+    opened_at: Instant,
     /// When the last call to it was settled; until then, when it opened.
     pub settled_at: Instant,
     /// Epic's sign-in page, opened to renew the sign-in; no tab to upstream either.
@@ -52,7 +57,11 @@ impl Tab {
 
     /// The run waits for it. The background no longer does.
     pub fn is_waited_for(&self) -> bool {
-        self.is_upstreams() && !self.claim.as_ref().is_some_and(Claim::is_over)
+        is_waited_for(self.is_upstreams(), self.claim.as_ref())
+    }
+
+    fn holds_up_next(&self, has_open_message: bool) -> bool {
+        holds_up_next(self.is_upstreams(), self.claim.as_ref(), has_open_message, self.opened_at.elapsed())
     }
 
     /// A request tab that landed on another site.
@@ -83,7 +92,19 @@ pub struct Reload {
 }
 
 impl Host {
-    pub fn create_tab(&mut self, address: &str) -> Result<Value, String> {
+    /// Upstream waits only for Epic's pages to close before it asks for the next one, and each page is a webview of its own.
+    pub fn open_next_tab(&mut self) {
+        let has_open_message = |id: u64| self.open_messages.values().any(|(tab, ..)| *tab == id);
+        if self.tabs.iter().any(|(id, tab)| tab.holds_up_next(has_open_message(*id))) {
+            return;
+        }
+        if let Some((address, responder)) = self.tabs_to_open.pop_front() {
+            let result = self.create_tab(&address);
+            respond(responder, result);
+        }
+    }
+
+    fn create_tab(&mut self, address: &str) -> Result<Value, String> {
         // Upstream also opens its own website, after an install.
         let (title, scripts) = self.store_page(address)?;
         let key = epic_product_key(address);
@@ -156,6 +177,7 @@ impl Host {
             page: Page::awaited(url),
             is_shown,
             fetches_for,
+            opened_at: Instant::now(),
             settled_at: Instant::now(),
             is_renewal: false,
             reload: None,
@@ -257,6 +279,18 @@ impl Host {
     }
 }
 
+fn is_waited_for(is_upstreams: bool, claim: Option<&Claim>) -> bool {
+    is_upstreams && !claim.is_some_and(Claim::is_over)
+}
+
+/// Whether upstream's next page waits for this tab, whose page may hang. `has_open_message`: the page waits for the
+/// background's answer. One that claims nothing may have asked for the next page that way, as one that lists a store's games
+/// does, and closes only after that has opened. A claim's page asks for none.
+fn holds_up_next(is_upstreams: bool, claim: Option<&Claim>, has_open_message: bool, open_for: Duration) -> bool {
+    let may_be_opener = claim.is_none() && has_open_message;
+    is_waited_for(is_upstreams, claim) && !may_be_opener && open_for < HOLD_UP_LIMIT
+}
+
 /// Whether a request tab has had no call for long enough to be closed.
 fn is_spare(has_call: bool, settled_at: Instant, now: Instant) -> bool {
     !has_call && now - settled_at >= REQUEST_TAB_SPARE_TIME
@@ -274,7 +308,9 @@ pub fn tab_id(call: &Value) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::game::Report;
     use super::*;
+    use crate::storage::Storage;
 
     #[test]
     fn a_request_tab_is_closed_once_it_had_no_call_for_a_while() {
@@ -289,6 +325,25 @@ mod tests {
         let again = settled + REQUEST_TAB_SPARE_TIME;
         assert!(!is_spare(false, again, again + REQUEST_TAB_SPARE_TIME - moment), "the wait starts anew");
         assert!(is_spare(false, again, again + REQUEST_TAB_SPARE_TIME));
+    }
+
+    #[test]
+    fn a_page_of_upstreams_holds_up_the_next_until_it_is_done_or_a_minute_old() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        let mut claim = Claim::new(&storage, &"https://luna.amazon.com/claims/a-windows/dp/1".parse().unwrap());
+        let young = Duration::from_secs(5);
+        let moment = Duration::from_millis(1);
+        assert!(holds_up_next(true, None, false, young), "a page that lists or the wheel's, before it said anything");
+        assert!(!holds_up_next(true, None, true, young), "it may wait for the very page that is next");
+        assert!(holds_up_next(true, Some(&claim), true, young), "Steam's, while its game is added");
+        assert!(holds_up_next(true, Some(&claim), false, young));
+        assert!(holds_up_next(true, Some(&claim), false, HOLD_UP_LIMIT - moment));
+        assert!(!holds_up_next(true, Some(&claim), false, HOLD_UP_LIMIT));
+        assert!(!holds_up_next(false, None, false, young), "a request page, or the renewal's sign-in page");
+        claim.follow(&Report::read(&json!({ "action": "pendingRedemption", "data": { "add": { "code": "", "platform": "Windows" } } })));
+        assert!(claim.is_over());
+        assert!(!holds_up_next(true, Some(&claim), false, young), "left open for the user");
     }
 
     #[test]
