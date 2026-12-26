@@ -354,8 +354,8 @@ app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 tray of the older copy found the newer one, put it in its place and started it; its signature was still valid.
 An update was refused, and the app left as it was, when its file had one byte changed, when it was announced under a higher version than
 it was signed for, and when FGCD may not write to the folder it is in. Without an answer from the server, or when the download
-breaks off, FGCD tries again an hour later. A download that stood still was given up after 10 minutes. How it works and how a release is made: [releasing.md](releasing.md). Not tried: an update from GitHub, and one
-of a notarized app.
+breaks off, FGCD tries again an hour later. A download that stood still was given up after 10 minutes. How it works and how a release is made: [releasing.md](releasing.md). An update from
+GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 
 ## 0.1.0 is out (Dec 24 2026)
 
@@ -369,6 +369,20 @@ of a notarized app.
 - **Checked after:** the public files are the same bytes, and the website's buttons lead to them.
 - **Not tried:** the .dmg's app in use, the installers on a real computer (the `.deb` ran in a virtual machine,
   see [the first claims](#the-first-claims-on-windows-and-linux-dec-24-2026)), an Intel Mac, and an update from GitHub.
+
+## 0.1.1 is out (Dec 26 2026)
+
+- [The release](https://github.com/leow427/Free-Game-Claimer-Desktop/releases/tag/v0.1.1) is commit 5151cc0. It has fixes only, those of
+  [the states nobody meant](#the-states-nobody-meant-dec-26-2026).
+- **The first real update, by itself, on all three systems.** On fresh machines of GitHub's (Windows Server, Ubuntu 24.04, macOS) the
+  public 0.1.0 was installed and started as at login. Its tray found 0.1.1 on GitHub, put it in place within 2 s and started it 4 s
+  later. The Mac app was still signed and notarized after it, and there was no newer version then.
+- **On the owner's Mac too.** The look was due, but FGCD's window was open. After the owner had closed it, 0.1.1 was in place and
+  running 4 s later, with the settings as they were.
+- **Checked:** the four update signatures, over the files and over the version, with a script of its own; the app in the .dmg and the
+  one in the update are the same; the public files are the same bytes; the website's buttons lead to them.
+- **Not tried:** a claim at a real store with 0.1.1, and its installers opened by hand. That the old version comes back if a new one
+  does not start holds from the next update on, since the version that is there does the updating.
 
 ## The website (Dec 24 2026)
 
@@ -808,7 +822,7 @@ works; why it is built like that:
 **Tried on GitHub's machines** (Windows Server, Ubuntu 22.04 and macOS), with `.github/workflows/updates.yml`: a version was installed as
 a user would, and its tray found a newer one, put it in place and started it, also after another start. An update with one bit
 changed, an old version announced as a new one, and a signed file that installs nothing were refused, and the old version stayed.
-Not tried: an update from a real release, and one on a user's own Windows or Ubuntu computer.
+An update from a real release came with [0.1.1](#011-is-out-dec-26-2026). Not tried: one on a user's own Windows or Ubuntu computer.
 
 ## A fake store (built Dec 24 2026)
 
