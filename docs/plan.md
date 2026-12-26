@@ -226,9 +226,9 @@ bundled app.
 
 The webview reports nothing for a page that fails to load, so a request page not loaded after 10 s is closed and
 upstream's own retry opens a fresh one. A page whose process crashes, or that takes no message for 65 s, is
-closed; for the background's own page the run fails. A claim page that crashes (macOS) ends with "its page crashed", is logged as
-`page_crashed`, and the run goes on. An Epic or Steam game is then tried again in the next run, unless its attempt had begun
-(`checkout_started`), since the order may be out. Tried signed out on Dec 23 2026 with Epic and IndieGala.
+closed. When the background's own page crashes (macOS) or says nothing for 5 minutes, the run fails. A claim page that crashes
+(macOS) ends with "its page crashed", is logged as `page_crashed`, and the run goes on. The game is then tried again in the next
+run, unless its attempt had begun (`checkout_started`), since the order may be out. Tried signed out on Dec 23 2026 with Epic and IndieGala.
 `cargo build` refuses a `dist/` older than its sources, and the bundling
 fails when upstream has a content script FGCD does not list.
 
@@ -293,7 +293,8 @@ them has been needed live yet.
 - **A scheduled run waits a captcha out** instead of closing the page at once. It only waits: nothing is clicked while
   the captcha is up. Epic's security check ("Just a moment…") gets the same: upstream waits up to 10 minutes, then
   closes the page, and the game counts as needing the user. Epic's age or PIN gate still closes at once.
-- **Scheduled runs keep Epic checkouts 3 hours apart**, across runs and whatever started the last one. A game is held
+- **Scheduled runs keep Epic checkouts 3 hours apart**, across runs and whatever started the last one, also the user's own in a
+  store window. A game is held
   for a later run while the last checkout is closer than that and two more checks fit before the giveaway ends, by the
   interval set in the window (`browser_start` counts as a day; hourly checks also ask for 12 hours, so that a night
   asleep fits). Otherwise it goes now: a last chance is worth a captcha. So does a game with no known end, which could
@@ -353,8 +354,8 @@ app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 tray of the older copy found the newer one, put it in its place and started it; its signature was still valid.
 An update was refused, and the app left as it was, when its file had one byte changed, when it was announced under a higher version than
 it was signed for, and when FGCD may not write to the folder it is in. Without an answer from the server, or when the download
-breaks off, FGCD tries again an hour later. A download that stood still was given up after 10 minutes. How it works and how a release is made: [releasing.md](releasing.md). Not tried: an update from GitHub, and one
-of a notarized app.
+breaks off, FGCD tries again an hour later. A download that stood still was given up after 10 minutes. How it works and how a release is made: [releasing.md](releasing.md). An update from
+GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 
 ## 0.1.0 is out (Dec 24 2026)
 
@@ -369,6 +370,20 @@ of a notarized app.
 - **Not tried:** the .dmg's app in use, the installers on a real computer (the `.deb` ran in a virtual machine,
   see [the first claims](#the-first-claims-on-windows-and-linux-dec-24-2026)), an Intel Mac, and an update from GitHub.
 
+## 0.1.1 is out (Dec 26 2026)
+
+- [The release](https://github.com/leow427/Free-Game-Claimer-Desktop/releases/tag/v0.1.1) is commit 5151cc0. It has fixes only, those of
+  [the states nobody meant](#the-states-nobody-meant-dec-26-2026).
+- **The first real update, by itself, on all three systems.** On fresh machines of GitHub's (Windows Server, Ubuntu 24.04, macOS) the
+  public 0.1.0 was installed and started as at login. Its tray found 0.1.1 on GitHub, put it in place within 2 s and started it 4 s
+  later. The Mac app was still signed and notarized after it, and there was no newer version then.
+- **On the owner's Mac too.** The look was due, but FGCD's window was open. After the owner had closed it, 0.1.1 was in place and
+  running 4 s later, with the settings as they were.
+- **Checked:** the four update signatures, over the files and over the version, with a script of its own; the app in the .dmg and the
+  one in the update are the same; the public files are the same bytes; the website's buttons lead to them.
+- **Not tried:** a claim at a real store with 0.1.1, and its installers opened by hand. That the old version comes back if a new one
+  does not start holds from the next update on, since the version that is there does the updating.
+
 ## The website (Dec 24 2026)
 
 `site/` is one page for people who only want to install FGCD: plain HTML, CSS and a small script, with no build step. Any
@@ -376,8 +391,9 @@ static host can serve the folder as it is. Its look is the app icon's. Its fonts
 nobody but the host and GitHub.
 
 The download links come from GitHub's list of releases, pre-releases too, by the endings `.dmg`, `-setup.exe` and `_amd64.deb`.
-A release needs no change to the page as long as `scripts/release-files.sh` keeps them. Without
-such a file, or an answer from GitHub, a link leads to the releases page.
+They need no change for a release as long as `scripts/release-files.sh` keeps them. Without
+such a file, or an answer from GitHub, a link leads to the releases page. "What's new" names the version and is written by hand, so
+it goes online once the release is out.
 
 It is at [fgcd.leowalsh.dev](https://fgcd.leowalsh.dev), on the owner's Cloudflare account. `cf deploy ./site` puts the folder there, by
 hand after a change; `cloudflare.config.ts` names the address and `site/_headers` has the security headers. The page may connect
@@ -479,8 +495,9 @@ The owner asked for a window that looks like the extension, as light and fast as
   uses memory only while open. The two talk over stdin and stdout: clicks go to the tray, busy and claiming come back.
 - **It opens when the user starts FGCD and from the tray's "Open FGCD".** Start at login passes `--login` and opens
   nothing. An entry written by an earlier build lacks the flag; switch Start at login off and on once.
-- **"Claim automatically" in the window and in the menu are one setting**, upstream's `local:active`. Switching it on
-  starts a scheduled run, in which upstream decides whether one is due. While something else runs, that check waits.
+- **"Claim automatically" in the window and in the menu are one setting**, upstream's `local:active`. Switching it on in the
+  window starts a scheduled run, in which upstream decides whether one is due. While something else runs, that check waits. Switched
+  on in the menu, the next check comes when it is due.
 - **A schedule change runs upstream's own `initializeAlarms`** in the window (`schedule.js`, loaded only then), and
   "Notify about new games" its `handleNotifySwitch`. A chosen hour counts only under "Once a day"; it stays stored
   under the others, where it once made FGCD's checks early and upstream skip them.
@@ -557,9 +574,43 @@ had moved its time or started it, and there was no captcha.
   the ones before it were lost within about a day.
 - **IndieGala:** signed out, so its new freebie was left. The sign-in from Dec 23 worked on Dec 24 at 01:16 and was gone on Dec 25 at
   01:19. In between, two scheduled runs got a server error from its freebies page (502 and 500), which answered normally without a
-  sign-in. Whether the two belong together is not known.
+  sign-in. Whether the two belong together is not known. A new sign-in is refused since, and not only in FGCD: see
+  "IndieGala refuses the sign-in".
 
 Whether the display was locked was not noted.
+
+## IndieGala refuses the sign-in (Dec 26 2026)
+
+After the sign-in from Dec 23 was gone, IndieGala answered the owner's email and password in FGCD's window on the Mac with "Invalid
+username or password." The same account was in use in Safari and on a phone, so FGCD looked like the cause. **It is not:** a new
+sign-in is refused in ordinary browsers too. All tries were on Dec 26, on the same Mac, by the owner by hand:
+
+| Where | Result |
+|---|---|
+| The installed app | refused |
+| A debug copy under a name of its own, 0 cookies at its start, twice | refused both times, `invalid_username_password`, code `e250` |
+| Chrome, email and password | refused |
+| Chrome, "Sign in with Google" | back on the home page, not signed in |
+| Safari, a new private window | refused |
+
+- **Not the cause of the refusal:** cookies left in FGCD's store, FGCD's scripts and the webview. So FGCD does not clear a store's
+  cookies before a sign-in: the empty copy was refused as well.
+- **IndieGala's IP check** is on for the account: for a visit from an address it does not expect, it opens no session and emails a code
+  to enter on its sign-in page. The saved sign-in in FGCD seems to set it off. Four such emails came 6 to 9 s after FGCD had opened
+  IndieGala: a scheduled run on Dec 24 at 01:15, and its sign-in window on Dec 25 at 10:16 and on Dec 26 at 11:38 and 12:30. The empty
+  copy set off none. The owner entered the codes several times, on the usual connection and over a VPN: still not signed in.
+- **Why the sign-in from Dec 23 was lost, most likely:** it was made from another address than the one FGCD's runs come from, and
+  the first run after it set off the check. The run still spun the wheel; by Dec 25 at 01:19 the sign-in was gone.
+- **Not known:** why IndieGala refuses the password, and why its code does not help. It may be the account, the IP check, or
+  IndieGala's sign-in as a whole. A mistyped password is unlikely: Google's way in, which needs none of IndieGala, failed as well.
+  New test accounts got the same message on Dec 24, which speaks against something in the owner's account alone. IndieGala had a data
+  breach and made its members set new passwords in December 2026; whether that is the reason is not confirmed. The owner's question
+  is with IndieGala's support since Dec 26.
+- **Safari and the phone** may only have been signed in from before. When they last signed in anew is not known.
+- **Not said by the page:** its sign-in script has messages of its own for a wrong captcha, a blocked account and an expired password.
+  None of them was seen.
+
+The debug copy read only the code and the message on the page, never a field, and is deleted.
 
 ## Bug reports (Dec 24 2026)
 
@@ -751,8 +802,7 @@ window themself, with the same cookies: it stayed on the form as well. So Epic h
 **Not tried:** a claim that goes through a checkout after a renewal; Windows and Linux, where the window that comes back may take the focus.
 
 **Known limits:** upstream's script reads the sign-in state for at most 5 s per page, so a store page that shows it later counts
-as not renewed, and the user is asked. A claim page that does not load again after a renewal costs the game its usual wait of a
-day, like any Epic page that does not load (todo.md).
+as not renewed, and the user is asked.
 
 ## Upstream's newest version, checked every night (Dec 23 2026)
 
@@ -806,7 +856,7 @@ works; why it is built like that:
 **Tried on GitHub's machines** (Windows Server, Ubuntu 22.04 and macOS), with `.github/workflows/updates.yml`: a version was installed as
 a user would, and its tray found a newer one, put it in place and started it, also after another start. An update with one bit
 changed, an old version announced as a new one, and a signed file that installs nothing were refused, and the old version stayed.
-Not tried: an update from a real release, and one on a user's own Windows or Ubuntu computer.
+An update from a real release came with [0.1.1](#011-is-out-dec-26-2026). Not tried: one on a user's own Windows or Ubuntu computer.
 
 ## A fake store (built Dec 24 2026)
 
@@ -871,3 +921,31 @@ page's start 13 times, and each was made up for.
 captcha it is clear what to do and what follows, and nothing covers it. The main window says "Checking…" for up to a second after "Check
 finished". On the bare Linux desktop of GitHub's machines (Openbox) a sign-in window opens behind the main window; on Ubuntu's it came
 to the front.
+
+## The states nobody meant (Dec 26 2026)
+
+[state-machines.md](state-machines.md) lists the 81 lifecycles in FGCD and the extension that no type names, with 127 places where
+they reach a state nobody meant, and says what became of each. What was decided while they were fixed:
+
+- **A run that failed counts as not done.** Its check comes again within the hour, not a whole interval later. The background page
+  says every 20 s that it is there, and a run whose background has been silent for 5 minutes fails, so that a page that hangs no
+  longer holds everything up for 2 hours. The computer's sleep does not count.
+- **A claim run that ends without a result has an exit code of its own,** 6. The tray then no longer points to "Last run", which
+  would be the run before.
+- **What the user clicks while something runs waits its turn,** in one queue in the tray, and each click is answered. The tray also
+  sees what an FGCD before it left running, by asking whether `webview.lock` is held. A click that a closing store window no longer
+  takes opens it anew.
+- **A code goes on the list before anything can lose it.** FGCD reads it from the address as Prime Gaming's page leaves for the store
+  that redeems it, and hands it to upstream's own list; upstream takes it off once it is redeemed. A gift won on IndieGala's wheel
+  goes there as its page opens.
+- **A store window is read once more after the user closed it,** hidden and for 5 s at most, so that a sign-in made just before
+  counts. On macOS, Cmd+Q in a claim run's or a store's window closes that window like Cmd+W, instead of ending the process.
+- **Lists that two processes change** are changed by what was added and removed, never written back whole.
+- **Upstream hears of an install or an update until it has dealt with it.** Its version is stored after that, not before.
+- **The old version waits beside the new one until that has answered `fgcd version`,** on all three systems, and comes back if it
+  does not. Only the look-up and the download have a limit for the whole of them; putting the new version in place is not ended
+  halfway. One gap is left: after a power cut while Windows' installer writes, somebody has to start `fgcd-old.exe`, which repairs
+  `fgcd.exe` and goes on as that. On macOS it is a power cut before a new version that does not start has been asked.
+
+Tested without a window only, but for two things on GitHub's machines: a code whose page never comes, as a new case of the fake
+store, and on Windows a damaged `fgcd.exe` that the old program puts right, as a part of `updates.yml`.

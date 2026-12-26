@@ -14,13 +14,14 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tauri::{Manager, RunEvent, Url, WebviewWindow, WindowEvent};
 
-use crate::attempts::{self, Event, Log, Tracker, now_ms};
-use crate::claim::link;
+use crate::attempts::{self, Event, Log, Outcome, Tracker, now_ms};
+use crate::claim::{LAST_EPIC_CHECKOUT_KEY, link};
+use crate::flow::Pending;
 use crate::pages;
 use crate::storage::{BADGE_KEY, Storage};
 use crate::store_window::{self, Handle, PageEvent};
 use crate::tray;
-use crate::upstream::{Store, UPSTREAM, https_host, store_host};
+use crate::upstream::{Store, UPSTREAM, epic_product_key, https_host, store_host};
 
 const WINDOW: &str = "signin";
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -31,6 +32,8 @@ const REDEEM_SCRIPTS: [&str; 2] = ["microsoft", "legacygames"];
 
 /// How long the store has to say "signed in" before the window closes: cookies are written up to 5 s late.
 const CLOSE_AFTER: Duration = Duration::from_secs(5);
+/// How long the page of a window the user closed has to answer once more.
+const LAST_READING_LIMIT: Duration = Duration::from_secs(1);
 
 /// What the window is there for at the moment, for its title.
 #[derive(Clone, Copy)]
@@ -43,14 +46,24 @@ enum Showing {
     Linked,
 }
 
+/// The user has closed the window. It lives on hidden for a moment, since the page may have a sign-in to tell.
+struct Closed {
+    at: Instant,
+    /// The page has been read since.
+    is_read: bool,
+}
+
 enum SigninEvent {
-    Page(PageEvent),
+    /// `is_after_close`: asked for once the user had closed the window.
+    Page { event: PageEvent, is_after_close: bool },
     Probed(String),
     Popup(Url),
-    Closed,
+    CloseAsked,
+    Destroyed,
 }
 
 pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, data_dir: &Path, log: Log, mut storage: Storage) -> ! {
+    let was_signed_out = *storage.get(&format!("local:{}", store.login_key)) == false;
     if is_sign_in {
         turn_on(store, &mut storage);
         forget_sign_in(store, &mut storage);
@@ -60,7 +73,10 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
     let data_dir = data_dir.to_path_buf();
     let (events, received) = mpsc::channel();
     let closed = events.clone();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = crate::app_menu::with_menu(builder);
+    let app = builder
         .setup(move |app| {
             // The Dock icon is the way back to a window that got covered or minimized.
             #[cfg(target_os = "macos")]
@@ -97,12 +113,12 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
                 store_window::open_popup(&opener, WINDOW, &label, features)
             };
             let on_event = move |event| {
-                let _ = pages.send(SigninEvent::Page(event));
+                let _ = pages.send(SigninEvent::Page { event, is_after_close: false });
             };
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let mut signin = Signin { store, is_sign_in, showing, site, link_page, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None };
+                let mut signin = Signin { store, is_sign_in, was_signed_out, closed: None, showing, site, link_page, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
             });
@@ -123,8 +139,14 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
                 store_window::show(&window);
             }
         }
+        RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { api, .. }, .. } if label == WINDOW => {
+            // With the thread above gone, nobody would close it later.
+            if closed.send(SigninEvent::CloseAsked).is_ok() {
+                api.prevent_close();
+            }
+        }
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == WINDOW => {
-            let _ = closed.send(SigninEvent::Closed);
+            let _ = closed.send(SigninEvent::Destroyed);
         }
         // The thread above ends it, once the log is written.
         RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
@@ -154,12 +176,18 @@ fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
 }
 
 /// Since when the store has said that the user is signed in, now that its page `recorded` whether they are.
-fn signed_in_since(before: Option<Instant>, is_sign_in: bool, recorded: &Value, now: Instant) -> Option<Instant> {
-    (is_sign_in && *recorded == true).then(|| before.unwrap_or(now))
+fn signed_in_since(before: Option<Instant>, recorded: &Value, now: Instant) -> Option<Instant> {
+    (*recorded == true).then(|| before.unwrap_or(now))
 }
 
-fn is_done(signed_in_since: Option<Instant>, now: Instant) -> bool {
-    signed_in_since.is_some_and(|since| now.duration_since(since) >= CLOSE_AFTER)
+/// Whether the window ends: by itself after a sign-in it was opened for, and in any case soon after the user closed it.
+fn is_done(is_sign_in: bool, signed_in_since: Option<Instant>, closed: Option<&Closed>, now: Instant) -> bool {
+    let may_lose_cookies = signed_in_since.is_some_and(|since| now.duration_since(since) < CLOSE_AFTER);
+    let is_due = match closed {
+        Some(closed) => closed.is_read || now.duration_since(closed.at) >= LAST_READING_LIMIT,
+        None => is_sign_in && signed_in_since.is_some(),
+    };
+    is_due && !may_lose_cookies
 }
 
 /// Signing in also switches a store on, for whoever starts from the tray: upstream leaves all but Epic and Steam off. These are the switches its popup would turn on.
@@ -184,10 +212,12 @@ fn forget_sign_in(store: &Store, storage: &mut Storage) {
 }
 
 /// Only a run records these again, so they would stay in the tray after the sign-in they asked for: upstream's "!",
-/// and "signed out" for Prime Gaming, whose page may not have said otherwise before the window closed.
+/// "signed out" for Prime Gaming, whose page may not have said otherwise before the window closed, and once it has, that the
+/// account has no Prime: it may be another account, and upstream reads no value as not known yet.
 fn forget_problem(store: &Store, storage: &mut Storage) {
     let login_key = format!("local:{}", store.login_key);
     let forgotten: &[&str] = match storage.get(&login_key) {
+        Value::Bool(true) if store.id == "prime" => &[BADGE_KEY, "local:primeGamingHasPrime"],
         Value::Bool(true) => &[BADGE_KEY],
         _ if store.id == "prime" => &[&login_key, BADGE_KEY],
         _ => &[],
@@ -195,6 +225,32 @@ fn forget_problem(store: &Store, storage: &mut Storage) {
     for key in forgotten {
         if let Err(error) = storage.set(key, Value::Null) {
             eprintln!("fgcd: could not clear {key}: {error}");
+        }
+    }
+}
+
+/// Whether the user came to sign in, or did so in a window opened to look around.
+fn is_about_sign_in(is_sign_in: bool, was_signed_out: bool, store: &Store, storage: &Storage) -> bool {
+    is_sign_in || was_signed_out && *storage.get(&format!("local:{}", store.login_key)) == true
+}
+
+/// A checkout by hand counts for the time between two of Epic's, and a game claimed by hand waits for the user no more.
+/// `address`: of the page that `events` are from. Only looked up, since the page itself gave it.
+fn note_checkout(events: &[Event], address: &str, now: u64, storage: &mut Storage, data_dir: &Path) {
+    if events.iter().any(|event| matches!(event, Event::CheckoutStarted { .. }))
+        && let Err(error) = storage.set(LAST_EPIC_CHECKOUT_KEY, json!(now))
+    {
+        eprintln!("fgcd: could not save {LAST_EPIC_CHECKOUT_KEY}: {error}");
+    }
+    let is_claimed = events.iter().any(|event| matches!(event, Event::AttemptEnded { outcome: Outcome::Claimed, .. }));
+    let Some(key) = epic_product_key(address).filter(|_| is_claimed) else {
+        return;
+    };
+    let mut pending = Pending::read(data_dir);
+    if pending.games.contains_key(&key) {
+        pending.settle(&key);
+        if let Err(error) = pending.save(data_dir) {
+            eprintln!("fgcd: could not save what waits for the user: {error}");
         }
     }
 }
@@ -210,6 +266,9 @@ struct Signin {
     store: &'static Store,
     /// Not so for a window only opened to look around.
     is_sign_in: bool,
+    /// The store was recorded as signed out when the window opened.
+    was_signed_out: bool,
+    closed: Option<Closed>,
     /// The offer whose claim here shows that the Epic account is linked.
     link_page: Option<Url>,
     showing: Showing,
@@ -234,27 +293,33 @@ impl Signin {
         let mut polled_at = None;
         let mut acks = Vec::new();
         let mut answers = Vec::new();
-        while started.elapsed() < TIME_LIMIT && !is_done(self.signed_in_since, Instant::now()) {
+        while started.elapsed() < TIME_LIMIT && !self.is_done() {
             if polled_at.is_none_or(|at: Instant| at.elapsed() >= POLL_INTERVAL) {
                 polled_at = Some(Instant::now());
-                let events = self.events.clone();
-                self.handle.exchange(&self.window, &acks, &answers, move |event| {
-                    let _ = events.send(SigninEvent::Page(event));
-                });
-                answers.clear();
-                store_window::close_finished_popups(self.window.app_handle());
                 if tray::take_request(&self.data_dir, tray::SIGN_IN_REQUEST) {
+                    self.closed = None;
                     store_window::show_with_popups(&self.window);
                 }
+                // Before the exchange, whose answer may be the last thing this loop waits for.
                 if self.store.platform == attempts::EPIC {
                     let events = self.events.clone();
                     let _ = self.window.eval_with_callback(attempts::PROBE, move |raw| {
                         let _ = events.send(SigninEvent::Probed(raw));
                     });
                 }
+                let (events, is_after_close) = (self.events.clone(), self.closed.is_some());
+                self.handle.exchange(&self.window, &acks, &answers, move |event| {
+                    let _ = events.send(SigninEvent::Page { event, is_after_close });
+                });
+                answers.clear();
+                if self.closed.is_some() {
+                    store_window::close_popups(self.window.app_handle());
+                } else {
+                    store_window::close_finished_popups(self.window.app_handle());
+                }
             }
             match received.recv_timeout(POLL_INTERVAL) {
-                Ok(SigninEvent::Page(PageEvent::Exchanged(raw))) => {
+                Ok(SigninEvent::Page { event: PageEvent::Exchanged(raw), is_after_close }) => {
                     let Some(exchange) = pages::parse_exchange(&raw, pages::MAX_STORE_BYTES) else {
                         continue;
                     };
@@ -263,20 +328,32 @@ impl Signin {
                     if let Some(reply) = exchange.reply {
                         acks = reply.entries.iter().map(|entry| (entry.page.clone(), entry.id)).collect();
                         answers = reply.entries.iter().map(|entry| self.answer(&exchange.url, entry)).collect();
+                        if let Some(closed) = &mut self.closed {
+                            closed.is_read |= is_after_close;
+                        }
                     }
                 }
                 Ok(SigninEvent::Probed(raw)) => self.observe(&raw),
                 // Only the origin: a sign-in address carries tokens.
                 Ok(SigninEvent::Popup(url)) => self.log.record(&Event::Popup { origin: url.origin().ascii_serialization() }),
-                Ok(SigninEvent::Page(_)) | Err(RecvTimeoutError::Timeout) => {}
-                Ok(SigninEvent::Closed) | Err(RecvTimeoutError::Disconnected) => break,
+                Ok(SigninEvent::CloseAsked) => {
+                    self.closed.get_or_insert(Closed { at: Instant::now(), is_read: false });
+                    let _ = self.window.hide();
+                    polled_at = None;
+                }
+                Ok(SigninEvent::Page { .. }) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(SigninEvent::Destroyed) | Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        if self.is_sign_in {
+        if is_about_sign_in(self.is_sign_in, self.was_signed_out, self.store, &self.storage) {
             forget_problem(self.store, &mut self.storage);
         }
         self.tracker.close().iter().for_each(|event| self.log.record(event));
         self.log.record(&Event::WindowClosed);
+    }
+
+    fn is_done(&self) -> bool {
+        is_done(self.is_sign_in, self.signed_in_since, self.closed.as_ref(), Instant::now())
     }
 
     /// The next run would say so too, but until then the tray would still ask for the link.
@@ -307,8 +384,8 @@ impl Signin {
 
     fn note_sign_in(&mut self, recorded: &Value) {
         let before = self.signed_in_since;
-        self.signed_in_since = signed_in_since(before, self.is_sign_in, recorded, Instant::now());
-        if self.signed_in_since.is_some() != before.is_some() {
+        self.signed_in_since = signed_in_since(before, recorded, Instant::now());
+        if self.is_sign_in && self.signed_in_since.is_some() != before.is_some() {
             self.show(if self.signed_in_since.is_some() { Showing::SignedIn } else { Showing::SignIn });
         }
     }
@@ -339,7 +416,10 @@ impl Signin {
             self.log.record(&Event::UserAgent { value: probe.user_agent.clone() });
             self.user_agent = Some(probe.user_agent);
         }
-        self.tracker.observe(probe.page, now_ms()).iter().for_each(|event| self.log.record(event));
+        let (address, now) = (format!("{}{}", probe.page.origin, probe.page.path), now_ms());
+        let events = self.tracker.observe(probe.page, now);
+        events.iter().for_each(|event| self.log.record(event));
+        note_checkout(&events, &address, now, &mut self.storage, &self.data_dir);
     }
 }
 
@@ -432,20 +512,94 @@ mod tests {
         let start = Instant::now();
         let at = |seconds| start + Duration::from_secs(seconds);
         let (yes, no) = (json!(true), json!(false));
-        assert!(!is_done(None, at(3600)), "nothing recorded");
+        let is_open_done = |since, now| is_done(true, since, None, now);
+        assert!(!is_open_done(None, at(3600)), "nothing recorded");
 
-        let since = signed_in_since(None, true, &yes, at(0));
-        assert!(!is_done(since, at(4)), "the cookies may not be written yet");
-        assert!(is_done(since, at(5)));
-        assert_eq!(signed_in_since(since, true, &yes, at(3)), since, "the next page says so too, which starts no new wait");
+        let since = signed_in_since(None, &yes, at(0));
+        assert!(!is_open_done(since, at(4)), "the cookies may not be written yet");
+        assert!(is_open_done(since, at(5)));
+        assert!(!is_done(false, since, None, at(3600)), "\"Open store\" stays open");
+        assert_eq!(signed_in_since(since, &yes, at(3)), since, "the next page says so too, which starts no new wait");
 
-        let since = signed_in_since(since, true, &no, at(4));
-        assert!(!is_done(since, at(60)), "signed out after all");
-        let since = signed_in_since(since, true, &yes, at(60));
-        assert!(!is_done(since, at(64)));
-        assert!(is_done(since, at(65)));
+        let since = signed_in_since(since, &no, at(4));
+        assert!(!is_open_done(since, at(60)), "signed out after all");
+        let since = signed_in_since(since, &yes, at(60));
+        assert!(!is_open_done(since, at(64)));
+        assert!(is_open_done(since, at(65)));
+    }
 
-        assert_eq!(signed_in_since(None, false, &yes, at(0)), None, "\"Open store\" stays open");
+    #[test]
+    fn a_window_the_user_closed_ends_once_its_page_was_read_and_the_cookies_are_written() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        for is_sign_in in [true, false] {
+            let is_done = |since, is_read, now| is_done(is_sign_in, since, Some(&Closed { at: at(10), is_read }), now);
+            assert!(!is_done(None, false, at(10)), "the page may have a sign-in to tell");
+            assert!(is_done(None, true, at(10)), "it had none");
+            assert!(is_done(None, false, at(11)), "it hangs");
+            assert!(!is_done(Some(at(10)), true, at(14)), "signed in just before");
+            assert!(is_done(Some(at(10)), true, at(15)));
+            assert!(is_done(Some(at(10)), false, at(15)), "it hangs after that");
+            assert!(!is_done(Some(at(2)), false, at(10)), "the page may take it back");
+            assert!(is_done(Some(at(2)), true, at(10)), "signed in long ago");
+        }
+    }
+
+    #[test]
+    fn a_sign_in_while_looking_around_counts_too() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        let epic = store("epic");
+        assert!(is_about_sign_in(true, false, epic, &storage));
+        storage.set("local:epicLoggedIn", json!(false)).unwrap();
+        assert!(!is_about_sign_in(false, true, epic, &storage), "still signed out");
+        storage.set("local:epicLoggedIn", json!(true)).unwrap();
+        assert!(is_about_sign_in(false, true, epic, &storage));
+        assert!(!is_about_sign_in(false, false, epic, &storage), "the problem is another one");
+    }
+
+    #[test]
+    fn a_new_sign_in_to_prime_gaming_may_have_prime() {
+        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage.set("local:primeGamingHasPrime", json!(false)).unwrap();
+        forget_problem(store("prime"), &mut storage);
+        assert_eq!(storage.get("local:primeGamingHasPrime"), false, "not signed in");
+        storage.set("local:primeGamingLoggedIn", json!(true)).unwrap();
+        storage.set("local:epicLoggedIn", json!(true)).unwrap();
+        forget_problem(store("epic"), &mut storage);
+        assert_eq!(storage.get("local:primeGamingHasPrime"), false, "another store");
+        forget_problem(store("prime"), &mut storage);
+        assert_eq!(storage.get("local:primeGamingHasPrime"), &Value::Null);
+    }
+
+    #[test]
+    fn a_claim_by_hand_settles_the_game_and_counts_as_a_checkout() {
+        let data_dir = std::env::temp_dir().join(format!("fgcd-by-hand-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data_dir);
+        let mut storage = Storage::open(data_dir.join("storage.json")).unwrap();
+        let mut pending = Pending::default();
+        pending.needs_user("p/some-game", "Some Game", None, true, 0);
+        pending.needs_user("p/other-game", "Other Game", None, true, 0);
+        pending.save(&data_dir).unwrap();
+        let waiting = || Pending::read(&data_dir).games.into_keys().collect::<Vec<_>>();
+        let mut tracker = Tracker::default();
+        let mut see = |checkout_path: Value, owned: u32, now: u64| {
+            let page = json!({
+                "origin": "https://store.epicgames.com", "path": "/en-US/p/some-game", "signed_in": true, "security_check": false,
+                "captcha": false, "checkout_path": checkout_path, "order": null, "done": null, "owned": owned, "user_agent": "UA",
+            });
+            let page = attempts::parse_probe(&json!(page.to_string()).to_string()).unwrap().page;
+            let address = format!("{}{}", page.origin, page.path);
+            note_checkout(&tracker.observe(page, now), &address, now, &mut storage, &data_dir);
+            storage.get(LAST_EPIC_CHECKOUT_KEY).clone()
+        };
+        assert_eq!(see(Value::Null, 0, 1000), Value::Null);
+        assert_eq!(see(json!("/purchase"), 0, 2000), 2000);
+        assert_eq!(waiting(), ["p/other-game", "p/some-game"], "not claimed yet");
+        assert_eq!(see(Value::Null, 1, 3000), 2000, "when it started");
+        assert_eq!(waiting(), ["p/other-game"]);
+        std::fs::remove_dir_all(&data_dir).unwrap();
     }
 
     #[test]

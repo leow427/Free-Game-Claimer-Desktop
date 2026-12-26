@@ -7,6 +7,9 @@ use serde_json::Value;
 use super::{EPIC, parse_utc};
 use crate::flow::CHECKOUT_SPACING_MS;
 
+/// How much later than the time an attempt keeps the line of its start can be.
+const START_LINE_DELAY_MS: u64 = 1000;
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Summary {
     pub attempts: u32,
@@ -18,7 +21,22 @@ pub struct Summary {
     pub unknown: u32,
     /// Checkouts whose end was never logged: the app stopped without quitting.
     pub unfinished: u32,
-    started: u32,
+    /// The times of the starts without an end so far.
+    open: Vec<u64>,
+}
+
+impl Summary {
+    /// `started_at`: none in old lines, whose start is taken for the last one.
+    fn end_checkout(&mut self, started_at: Option<u64>) {
+        let start = match started_at {
+            Some(time) => self.open.iter().position(|at| (time..time + START_LINE_DELAY_MS).contains(at)),
+            None => self.open.len().checked_sub(1),
+        };
+        // Without one: it went with the log's oldest lines.
+        if let Some(start) = start {
+            self.open.remove(start);
+        }
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -53,8 +71,8 @@ pub fn summarize(log: &str) -> Summaries {
         // Lines from before claim runs existed have no mode: the owner clicked.
         // Lines from before the other stores existed name none: Epic's.
         let store = entry["store"].as_str().unwrap_or(EPIC).to_string();
+        let time = |name: &str| entry[name].as_str().and_then(parse_utc);
         if store == EPIC {
-            let time = |name: &str| entry[name].as_str().and_then(parse_utc);
             match entry["event"].as_str() {
                 Some("checkout_started") => epic_starts.extend(time("at")),
                 Some("attempt_ended") if entry["mode"] == "auto" => {
@@ -75,8 +93,9 @@ pub fn summarize(log: &str) -> Summaries {
             _ => &mut summaries.manual,
         };
         match entry["event"].as_str() {
-            Some("checkout_started") => summary.started += 1,
+            Some("checkout_started") => summary.open.push(time("at").unwrap_or_default()),
             Some("attempt_ended") => {
+                summary.end_checkout(time("checkout_at"));
                 summary.attempts += 1;
                 summary.captcha += u32::from(entry["captcha"] == true);
                 summary.captcha_passed += u32::from(entry["captcha_passed"] == true);
@@ -91,7 +110,7 @@ pub fn summarize(log: &str) -> Summaries {
         }
     }
     for summary in std::iter::once(&mut summaries.manual).chain(summaries.auto.values_mut()).chain(summaries.dry_run.values_mut()) {
-        summary.unfinished = summary.started.saturating_sub(summary.attempts);
+        summary.unfinished = summary.open.len() as u32;
     }
     summaries
 }
@@ -180,10 +199,25 @@ mod tests {
                 not_claimed: 0,
                 unknown: 0,
                 unfinished: 1,
-                started: 4,
+                open: vec![0],
             }
         );
         assert!(summaries.auto.is_empty());
+    }
+
+    #[test]
+    fn an_end_belongs_to_the_start_at_its_time() {
+        let unfinished = |starts: &[u64], ends: &[Option<u64>]| {
+            let mut summary = Summary { open: starts.to_vec(), ..Summary::default() };
+            ends.iter().for_each(|end| summary.end_checkout(*end));
+            summary.open
+        };
+        assert_eq!(unfinished(&[5001, 9000], &[Some(5000)]), [9000], "its line may be a moment later");
+        assert_eq!(unfinished(&[5000, 5400], &[Some(5400), Some(5000)]), [0; 0], "two at once, the later one ends first");
+        assert_eq!(unfinished(&[5000], &[Some(1000)]), [5000], "its start was cut off");
+        assert_eq!(unfinished(&[5000], &[Some(5001)]), [5000], "a start is never before its attempt");
+        assert_eq!(unfinished(&[5000, 9000], &[None]), [5000], "an old line without the time");
+        assert_eq!(unfinished(&[], &[None, Some(1000)]), [0; 0]);
     }
 
     #[test]

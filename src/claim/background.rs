@@ -2,9 +2,16 @@
 
 use std::time::{Duration, Instant};
 
+/// The page says that it is there every 20 s (page/background.ts). Much longer than that, since Chromium, and so WebView2,
+/// lets the timers of a page that has been hidden for a while run only once a minute.
+const SILENT_LIMIT: Duration = Duration::from_secs(5 * 60);
+/// A turn of the run's loop takes a moment. One that took longer had the computer's sleep in it, and the page slept too.
+const LONGEST_TURN: Duration = Duration::from_secs(1);
+
 #[derive(Default)]
 pub struct BackgroundState {
     pub is_started: bool,
+    silent_for: Duration,
     /// Messages and storage changes.
     sent: u64,
     idle_since: Option<Instant>,
@@ -20,6 +27,19 @@ impl BackgroundState {
         self.idle_since = None;
         self.sent += 1;
         true
+    }
+
+    /// The page called.
+    pub fn hear(&mut self) {
+        self.silent_for = Duration::ZERO;
+    }
+
+    /// One more turn of the run's loop is over. Whether the page has said nothing for so long that it hangs or is gone.
+    pub fn is_silent_after(&mut self, turn: Duration) -> bool {
+        if self.is_started {
+            self.silent_for += turn.min(LONGEST_TURN);
+        }
+        self.silent_for >= SILENT_LIMIT
     }
 
     /// The page has nothing to do and got `received` things. Fewer than it was sent: it will say so again.
@@ -57,5 +77,23 @@ mod tests {
         assert!(state.idle_for().is_some());
         state.tell();
         assert_eq!(state.idle_for(), None);
+    }
+
+    /// F1.1
+    #[test]
+    fn a_page_that_hangs_is_noticed_and_one_the_computer_slept_through_is_not() {
+        let turn = Duration::from_millis(250);
+        let mut state = BackgroundState { is_started: true, ..BackgroundState::default() };
+        let turns = |state: &mut BackgroundState, time: Duration| {
+            (0..time.as_millis() / turn.as_millis()).any(|_| state.is_silent_after(turn))
+        };
+        assert!(!turns(&mut state, SILENT_LIMIT - turn));
+        state.hear();
+        assert!(!turns(&mut state, SILENT_LIMIT - turn), "it said something");
+        assert!(turns(&mut state, turn * 2));
+        state.hear();
+        assert!(!state.is_silent_after(Duration::from_secs(8 * 60 * 60)), "a night asleep");
+        let mut unstarted = BackgroundState::default();
+        assert!(!turns(&mut unstarted, SILENT_LIMIT * 2), "START_TIMEOUT is for that");
     }
 }

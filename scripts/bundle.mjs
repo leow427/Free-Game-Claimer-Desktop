@@ -8,10 +8,11 @@
 //   schedule.js         upstream's alarm rules, loaded by that window when the schedule changes
 //   upstream.json       upstream's values the Rust side uses
 import * as esbuild from "esbuild";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+const startedAt = new Date();
 const root = fileURLToPath(new URL("..", import.meta.url));
 const upstream = path.join(root, "upstream", "wxt-dev-wxt");
 const dist = path.join(root, "dist");
@@ -240,7 +241,10 @@ async function writeUpstreamValues(frameInputs) {
         if (typeof value === "object" && value !== null) Object.entries(value).forEach(([key, inner]) => check(inner, `${at}.${key}`));
     };
     check(values, "upstream.json");
-    await writeFile(path.join(dist, "upstream.json"), `${JSON.stringify(values, null, 2)}\n`);
+    const file = path.join(dist, "upstream.json");
+    await writeFile(file, `${JSON.stringify(values, null, 2)}\n`);
+    // So a source that was saved since then is newer than the bundle, which may have the text from before.
+    await utimes(file, startedAt, startedAt);
 }
 
 await rm(dist, { recursive: true, force: true });

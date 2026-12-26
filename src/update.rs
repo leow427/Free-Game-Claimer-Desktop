@@ -7,17 +7,18 @@
 #[cfg_attr(target_os = "linux", path = "update/linux.rs")]
 mod platform;
 
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use tauri_plugin_updater::{Error, UpdaterExt};
 
 use crate::attempts::{Event, Log};
-#[cfg(not(target_os = "macos"))]
-pub use platform::clean_up;
-#[cfg(target_os = "linux")]
-pub use platform::hand_over;
 pub use platform::is_installed;
+#[cfg(not(target_os = "macos"))]
+pub use platform::{clean_up, hand_over};
 
 /// A newer version is in place.
 pub const EXIT_UPDATED: i32 = 4;
@@ -26,8 +27,12 @@ pub const EXIT_NOT_INSTALLED: i32 = 5;
 
 /// For the look-up and the download each.
 const NETWORK_LIMIT: Duration = Duration::from_secs(10 * 60);
-/// For all of it: no claim run starts meanwhile, also when FGCD is quit and opened again. Longer than the two above.
+/// For the two together: no claim run starts meanwhile, also when FGCD is quit and opened again. Longer than their own.
 const LIMIT: Duration = Duration::from_secs(25 * 60);
+/// For each step of putting it in place that may wait for something: from there on the process is never ended halfway.
+const STEP_LIMIT: Duration = Duration::from_secs(5 * 60);
+/// For a program to say its version. A virus scanner may look through a new one first.
+const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 
 const INTERVAL_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -67,23 +72,45 @@ fn replaced(exe: &Path) -> Option<PathBuf> {
 }
 
 /// Whether the program at `exe` runs on this computer, and is `version`.
-#[cfg(not(target_os = "macos"))]
 fn starts_as(exe: &Path, version: &str) -> bool {
-    let output = std::process::Command::new(exe).arg("version").output();
-    output.is_ok_and(|output| output.status.success() && output.stdout.trim_ascii() == version.as_bytes())
+    version_of(exe, ANSWER_LIMIT).is_some_and(|own| own == version)
+}
+
+/// None: it does not start on this computer, or does not answer within `limit`.
+fn version_of(exe: &Path, limit: Duration) -> Option<String> {
+    let mut asked = Command::new(exe);
+    let mut child = asked.arg("version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let status = wait(&mut child, limit).ok()?;
+    let mut version = String::new();
+    child.stdout.take()?.read_to_string(&mut version).ok()?;
+    status.success().then(|| version.trim_ascii().into())
+}
+
+/// Kills `child` if it is still going after `limit`.
+fn wait(child: &mut Child, limit: Duration) -> io::Result<ExitStatus> {
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if started.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::other("it took too long"));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log) -> ! {
-    std::thread::spawn(|| {
-        std::thread::sleep(LIMIT);
-        // Only putting it in place can take that long, as when macOS refuses it and the updater wants a password after all.
-        std::process::exit(EXIT_NOT_INSTALLED)
-    });
+    // The one in place runs, so nothing else is needed. Not by the tray, which can start in the middle of an update.
+    #[cfg(target_os = "macos")]
+    platform::clean_up();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .build(context)
         .expect("the app starts");
-    let code = match tauri::async_runtime::block_on(update(app.handle(), data_dir)) {
+    let code = match update(app.handle(), data_dir) {
         Ok(None) => 0,
         Ok(Some(version)) => {
             log.record(&Event::Updated { version });
@@ -113,10 +140,11 @@ enum Failed {
 }
 
 /// The version installed, or none when this is the newest.
-async fn update(app: &tauri::AppHandle, data_dir: &Path) -> Result<Option<String>, Failed> {
+fn update(app: &tauri::AppHandle, data_dir: &Path) -> Result<Option<String>, Failed> {
+    let started = Instant::now();
     let check = |error: Error| Failed::Check(error.to_string());
     let updater = app.updater_builder().timeout(NETWORK_LIMIT).build().map_err(check)?;
-    let Some(mut update) = updater.check().await.map_err(check)? else {
+    let Some(mut update) = within(LIMIT, async move { updater.check().await }).map_err(check)? else {
         return Ok(None);
     };
     // The look-up's is not handed on to it.
@@ -126,8 +154,10 @@ async fn update(app: &tauri::AppHandle, data_dir: &Path) -> Result<Option<String
     if !platform::is_replaceable() {
         return Err(Failed::Install { version, reason: "FGCD may not replace itself where it is" });
     }
+    let offered = update.clone();
     // This checks its signature.
-    let file = update.download(|_, _| {}, || {}).await.map_err(|error| match error {
+    let download = async move { offered.download(|_, _| {}, || {}).await };
+    let file = within(LIMIT.saturating_sub(started.elapsed()), download).map_err(|error| match error {
         Error::Reqwest(_) | Error::Network(_) => Failed::Download { version: version.clone(), error: error.to_string() },
         _ => {
             eprintln!("fgcd: the update is refused: {error}");
@@ -140,9 +170,44 @@ async fn update(app: &tauri::AppHandle, data_dir: &Path) -> Result<Option<String
     }
 }
 
+fn within<T: Send + 'static>(
+    limit: Duration,
+    work: impl Future<Output = Result<T, Error>> + Send + 'static,
+) -> Result<T, Error> {
+    let (sender, receiver) = mpsc::channel();
+    tauri::async_runtime::spawn(async move { sender.send(work.await) });
+    receiver.recv_timeout(limit).unwrap_or_else(|_| Err(Error::Network("it took too long".into())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looking_and_downloading_end_at_their_limit() {
+        assert_eq!(within(Duration::from_secs(60), async { Ok(1) }).unwrap(), 1);
+        let endless = within(Duration::from_millis(20), std::future::pending::<Result<(), Error>>());
+        assert!(matches!(endless, Err(Error::Network(_))), "a download that did not finish");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_does_not_answer_is_ended() {
+        let mut hanging = Command::new("sleep").arg("60").spawn().unwrap();
+        let started = Instant::now();
+        assert!(wait(&mut hanging, Duration::from_millis(50)).is_err());
+        assert!(started.elapsed() < Duration::from_secs(30));
+        assert!(hanging.try_wait().unwrap().is_some_and(|status| !status.success()));
+        assert!(wait(&mut Command::new("true").spawn().unwrap(), Duration::from_secs(60)).unwrap().success());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_program_that_says_the_version_starts_as_it() {
+        assert!(starts_as(Path::new("/bin/echo"), "version"));
+        assert!(!starts_as(Path::new("/bin/echo"), "9.0.0"));
+        assert!(!starts_as(Path::new("/nonexistent"), "version"));
+    }
 
     #[test]
     fn a_check_without_an_answer_is_due_again_in_an_hour() {

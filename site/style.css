@@ -64,9 +64,10 @@ a { color: inherit; text-underline-offset: .2em; }
 .pad > div { min-height: 180px; padding: 8px 28px; display: flex; flex-direction: column; justify-content: center; }
 .pad h3 { margin-bottom: 8px; font-size: 1.5rem; }
 
-.origin { background: var(--box); padding: 96px var(--side) 104px; }
-.origin p { max-width: 36em; margin-top: 20px; font-size: 1.25rem; }
-.origin h2 + p { margin-top: 32px; }
+.origin { background: var(--box); }
+.origin, .news { padding: 96px var(--side) 104px; }
+.origin p, .news p { max-width: 36em; margin-top: 20px; font-size: 1.25rem; }
+.origin h2 + p, .news h2 + p { margin-top: 32px; }
 
 .install, footer { background: var(--pad); color: var(--box); }
 .install { padding: 104px var(--side) 72px; }
@@ -91,7 +92,7 @@ footer p:first-child a { margin-right: 24px; }
   .ribbon ul { justify-content: flex-start; }
 }
 @media (max-width: 700px) {
-  .setup, .facts, .origin, .install { padding-block: 72px; }
+  .setup, .facts, .origin, .news, .install { padding-block: 72px; }
   /* Too narrow for the corners: one bar down the side. */
   .pad { grid-template-columns: 1fr; gap: 36px; padding: 40px 28px 40px 92px; border-radius: 44px; }
   .pad::before { left: 20px; width: 52px; inset-block: 24px; border-radius: 16px; background-size: 24px 17px; background-position: center 16px, center calc(100% - 16px); }

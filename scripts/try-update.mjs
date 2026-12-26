@@ -156,9 +156,9 @@ function update() {
     return new Promise((resolve) => spawn(system.program, ["update"], { stdio: "inherit" }).on("exit", resolve));
 }
 
-function startTray() {
+function startTray(program = system.program) {
     const output = openSync(path.join(made, "tray.log"), "a");
-    spawn(system.program, ["--login"], { detached: true, stdio: ["ignore", output, output] }).unref();
+    spawn(program, ["--login"], { detached: true, stdio: ["ignore", output, output] }).unref();
 }
 
 async function stopTray() {
@@ -220,6 +220,17 @@ try {
     same(await update(), 0, "there is no newer one");
     await stopTray();
 
+    if (process.platform === "win32") {
+        // As an update leaves it that is cut off while the installer writes.
+        const oldProgram = system.program.replace("fgcd.exe", "fgcd-old.exe");
+        copyFileSync(system.program, oldProgram);
+        writeFileSync(system.program, "damaged");
+        startTray(oldProgram);
+        await until("the old program put the damaged one right", () => events("app_started").length === 4);
+        await until("the old program is gone again", () => !existsSync(oldProgram));
+        same(system.installedVersion(), NEW, "put right");
+        await stopTray();
+    }
     if (process.platform === "linux") {
         writeFileSync(path.join(system.data, "versions", NEW, "usr/bin/fgcd"), "damaged");
         startTray();

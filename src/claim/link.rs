@@ -31,14 +31,19 @@ pub fn attempts_once_linked(storage: &Storage) -> Option<Value> {
     is_asked_for.then(|| listed::without_attempts(storage.get(ATTEMPTS_KEY), is_for_epic))
 }
 
-/// Where the user can link the account, while that is needed: not once the offer is over or claimed some other way, nor
-/// with these offers switched off.
+/// Where the user can link the account, while that is needed: the offer that asked for it or, once that is over or claimed
+/// some other way, another one for Epic. Nowhere with these offers switched off.
 pub fn page(storage: &Storage) -> Option<Url> {
-    let page = storage.get(LINK_PAGE_KEY).as_str().filter(|page| store_host(page).is_some())?;
-    let page = Url::parse(page).ok()?;
-    let is_on = ["local:primeGamingCheck", "local:primeGamingClaimEpic"].iter().all(|toggle| *storage.get(toggle) == true);
-    let is_open = listed::find_game(storage, &page).is_some_and(|game| game["claimed"] != true);
-    (is_on && is_open).then_some(page)
+    let asked_at = storage.get(LINK_PAGE_KEY).as_str()?;
+    if !["local:primeGamingCheck", "local:primeGamingClaimEpic"].iter().all(|toggle| *storage.get(toggle) == true) {
+        return None;
+    }
+    let offers = storage.get("local:primeGamingGames").as_array().into_iter().flatten().filter_map(|game| game["link"].as_str());
+    let pages = std::iter::once(asked_at).chain(offers.filter(|offer| is_for_epic(offer)));
+    pages
+        .filter(|page| store_host(page).is_some())
+        .filter_map(|page| Url::parse(page).ok())
+        .find(|page| listed::find_game(storage, page).is_some_and(|game| game["claimed"] != true))
 }
 
 /// Whether the store window, now at `url`, shows that the offer of `page` was claimed: upstream's `isClaimSuccessUrl`.
@@ -89,6 +94,11 @@ mod tests {
         assert_eq!(needed(&[("local:primeGamingCheck", json!(false))]), None);
         assert_eq!(needed(&[("local:primeGamingGames", json!([]))]), None, "the offer is over");
         assert_eq!(needed(&[("local:primeGamingGames", json!([{ "title": "A", "link": PAGE, "claimed": true }]))]), None);
+        // F14.1
+        let another = "https://luna.amazon.com/claims/b-epic/dp/2";
+        let listed = |claimed: bool| json!([{ "title": "C", "link": "https://luna.amazon.com/claims/c-aga/dp/3" }, { "title": "B", "link": another, "claimed": claimed }]);
+        assert_eq!(needed(&[("local:primeGamingGames", listed(false))]).as_deref(), Some(another), "the account is still not linked");
+        assert_eq!(needed(&[("local:primeGamingGames", listed(true))]), None);
         for other in ["https://evil.example/claims/a-epic/dp/1", "http://luna.amazon.com/claims/a-epic/dp/1", "file:///etc/passwd"] {
             let listed = json!([{ "title": "A", "link": other }]);
             assert_eq!(needed(&[(LINK_PAGE_KEY, json!(other)), ("local:primeGamingGames", listed)]), None, "{other}");

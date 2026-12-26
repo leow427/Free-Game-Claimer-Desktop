@@ -61,6 +61,20 @@ export const cases = [
         },
     },
     {
+        name: "a GOG code whose page never comes",
+        async play({ store, app, server }) {
+            const code = "MADEUP7D62AF07ADCE";
+            store.offers = [offer("Silver Burrow", "gog", { code })];
+            store.isRedeemDead = true;
+            const isAsked = () => server.requests.some(({ path }) => path === "/en/redeem");
+            await app.run({ storage: FOR_GOG, when: isAsked, then: () => setTimeout(app.kill, 2000) });
+            // Amazon counts the offer as claimed, so nothing else would tell the user of the code.
+            const kept = app.stored()["local:pendingRedemptions"] ?? [];
+            deepEqual(kept.map(({ code, platform, title }) => ({ code, platform, title })), [{ code, platform: "GOG", title: "Silver Burrow" }]);
+            ok(!app.output.includes(code), "the code is in the output");
+        },
+    },
+    {
         name: "Prime signed out",
         async play({ store, app }) {
             store.offers = [offer("Amber Relay", "aga")];

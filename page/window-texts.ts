@@ -36,7 +36,8 @@ const texts = (giftBox: string, startsAtLogin: boolean): Record<string, string> 
     loginUncheckedTooltip: "Not checked yet. Click to sign in. Already done? FGCD sees it at its next check.",
     // Shown above the list, which may well have free games in it.
     newGamesNone: "no new games",
-    notificationsRequestFailed: "FGCD could not turn notifications on.",
+    // The one way it fails (page/window-browser.ts).
+    notificationsRequestFailed: "Your system doesn't let FGCD show notifications. Allow them in its settings, then turn this on.",
     // As in the gift box's menu.
     pendingTitle: "Codes to redeem yourself",
     primeClaimOffersFor:

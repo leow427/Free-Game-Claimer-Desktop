@@ -7,19 +7,23 @@ and Linux are built by GitHub. Every release needs the owner's word (AGENTS.md).
 
 - The tray looks once a day, first soon after it starts, by running `fgcd update` as a process of its own. It does so only
   while no claim run and no window of FGCD's is open, and no claim run starts meanwhile. Without an answer or a whole
-  download, as right after waking, it tries again an hour later. After 25 minutes an update is given up in any case.
+  download, as right after waking, or when FGCD was quit meanwhile, it tries again an hour later. The look-up and the download have
+  25 minutes. What puts the new version in place is not ended halfway; each step of it that may wait for something has 5.
 - `fgcd update` reads `latest.json` from the newest release on GitHub. A higher version is downloaded, its signature checked,
-  and put in place. The tray then ends and starts the new version, without a window. If FGCD was quit and
-  opened again during the update, the old tray goes on until its next start, but its claim runs are the new version's.
+  and put in place. The tray then ends and starts the new version, without a window, and says so if that one ends at once. If FGCD
+  was quit and opened again during the update, the old tray does not hear that it is done. It names its own version with each look
+  (`fgcd update --from <version>`), so the next one tells it, and it makes way then.
 - How the new version takes its place is each system's own (`src/update/`):
-  - **macOS:** the app is exchanged in one step.
+  - **macOS:** the app is exchanged in one step. A copy of the old one waits beside it, as `.<name>.app.old`, and comes back if the
+    new one does not start.
   - **Windows:** the new installer runs unseen, into the folder FGCD is in. Since it would end a running FGCD to write over it, the
-    running program is first renamed to `fgcd-old.exe`, which the new version removes. If the installer fails, or what it
-    installed does not start, the old program gets its name back.
+    running program is first renamed to `fgcd-old.exe`, which the new version removes, and a copy takes its name. If the installer
+    fails, or what it installed does not start, the old program gets its name back. An update that is cut off, as by a power cut,
+    can leave no `fgcd.exe` that starts: starting `fgcd-old.exe` in FGCD's folder then puts it right.
   - **Linux:** the package's files belong to root, and FGCD never asks for a password. So the new `.deb` is unpacked into
     `versions/<version>` in FGCD's data folder, and `/usr/bin/fgcd` hands over to the newest version there whenever it starts. A
     newer package installed by hand wins over it. `apt` goes on naming the version it installed itself.
-  - On Windows and Linux the new version has to answer `fgcd version` before it is used. So every version has to know that command.
+  - The new version has to answer `fgcd version` within 30 s, or the old one stays. So every version has to know that command.
 - Only a file signed with the update key gets installed. The signature also holds the version, so that nobody who can answer in
   GitHub's place can pass off an old release as a new one.
 - Where FGCD may not replace itself, such as on the disk image it came on, it says once a day that there is a new version. It
@@ -79,6 +83,8 @@ Both are set up since Dec 23 2026. On a new Mac, do the first step again and cop
    gh release create v<version> target/release-files/FGCD_<version>* target/release-files/latest.json \
        --target "$(git rev-parse HEAD)" --title "FGCD <version>" --notes-file docs/release-notes/<version>.md
    ```
+
+6. Put the website online, whose "What's new" (`site/index.html`) names the version: `cf deploy ./site`.
 
 Installed copies read the release without signing in to GitHub, so updates work only once the repository is public.
 

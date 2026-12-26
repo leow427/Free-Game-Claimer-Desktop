@@ -35,7 +35,7 @@ pub struct Tab {
     pub fetches_for: Option<String>,
     /// Epic's sign-in page, opened to renew the sign-in; no tab to upstream either.
     pub is_renewal: bool,
-    /// Loaded again after a renewal, and its new page is yet to be told to claim.
+    /// Loaded again, after a renewal or by itself, and its new page is yet to be told to claim.
     pub reload: Option<Reload>,
     pub mailbox: Mailbox,
     pub claim: Option<Claim>,
@@ -44,6 +44,11 @@ pub struct Tab {
 impl Tab {
     pub fn is_upstreams(&self) -> bool {
         self.fetches_for.is_none() && !self.is_renewal
+    }
+
+    /// The run waits for it. The background no longer does.
+    pub fn is_waited_for(&self) -> bool {
+        self.is_upstreams() && !self.claim.as_ref().is_some_and(Claim::is_over)
     }
 
     /// A request tab that landed on another site.

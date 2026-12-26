@@ -24,7 +24,11 @@ it only when a captcha or a store needs them; and when updates reach them. What 
 
 - [ ] **Sign-ins that last.** In the installed app the owner signed in to Epic at 22:06 and to Steam at 22:36 on Dec 23 2026.
   Check both daily for a week and after a restart of the Mac. For Steam a fix is described in plan.md, in case it has forgotten
-  the user. Epic's still held on Dec 25 at 19:21. IndieGala's, from Dec 23, was gone on Dec 25 at 01:19; why is not known.
+  the user. Epic's still held on Dec 25 at 19:21. IndieGala's, from Dec 23, was gone on Dec 25 at 01:19, most likely
+  through its IP check ([plan.md](plan.md#indiegala-refuses-the-sign-in-dec-26-2026)).
+- [ ] **Sign in to IndieGala again** (**owner**). Since Dec 26 2026 it refuses the owner's account in Safari and Chrome as well, and the
+  codes it emails do not help. Its support was asked the same day ([plan.md](plan.md#indiegala-refuses-the-sign-in-dec-26-2026)). Once a
+  private window of an ordinary browser lets the owner in, sign in in FGCD, on the connection its runs use.
 - [ ] **See Epic's sign-in renewed without the user.** The first real try, on Dec 23 2026 at 19:13, failed after its 60 s
   ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
@@ -72,8 +76,7 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Try linking with an Epic account that is not linked at Amazon** (**owner** wants it easy). FGCD now says that it is needed
   and leads there, and the popup closes itself ([plan.md](plan.md#linking-the-epic-account-at-amazon-dec-23-2026)); none of it
   has met the real pages. `link_needed` in the log shows that FGCD saw it.
-- [ ] **See an installed FGCD update itself from GitHub,** on each system. It works with test copies (plan.md); the release after
-  0.1.0 will show it.
+- [ ] **See a claim at a real store with 0.1.1,** above all a Prime Gaming code ([plan.md](plan.md#011-is-out-dec-26-2026)).
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` ([claiming.md](claiming.md)), at the latest when a store
   stops claiming or the nightly check on GitHub fails. It has not taken an update that changes store code yet; that one also
   needs a dry run.
@@ -93,6 +96,10 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Look at the macOS side of the audit's fixes:** notifications and the menu were not seen there.
 - [ ] **Sign in with Google, to the end** (**owner**, by hand), on macOS and Linux. Done for Epic on Windows on Dec 24 2026. Its page opens
   on all three systems. Once it is sure to work, the sign-in windows' titles can stop asking for email and password.
+- [ ] **Report upstream's findings to its developer** (**owner** decides): 42 places in the extension reach a state nobody meant, listed
+  in [state-machines.md](state-machines.md#upstreams-machines-as-they-run-in-fgcd). FGCD guards against 8 of them from outside.
+- [ ] **Look at three of the state machines' fixes by hand,** on macOS: Cmd+Q in a claim run's window, the first question for
+  notifications with a new user, and a sign-in window closed within a second of signing in.
 - [ ] Languages other than English.
 - [ ] The smaller limits marked `shortcut:` in the code.
 
@@ -152,6 +159,10 @@ Solved, but each cost time and could again.
   Windows and Linux. Another name means signed out. A test copy without `FGCD_DATA_DIR` on Windows or Linux opens the real ones.
   `storage.json` is shared by all of them, so the tray forgets every "signed in" at its start when `fgcd:sessionsOf` is not its own
   name. `fgcd claim` or `fgcd signin` run by hand from another build can still leave a wrong one: give it an `FGCD_DATA_DIR`.
+- A store that refuses a sign-in in FGCD may refuse it everywhere. Try it first in a new private window of an ordinary browser, with
+  the same details pasted: a browser that is still signed in proves nothing about a new sign-in.
+- IndieGala can hold back a sign-in when the internet address changes, as when a VPN goes on or off, and emails a code. An email
+  "Someone is trying to access your Indiegala Profile" can come from FGCD's own run: compare its time with `attempts.jsonl`.
 - A cookie without an expiry date is gone when FGCD's process ends. That is what "Remember me" changes.
 - WebKit writes a new cookie 1 to 5 s late. Give a sign-in a few seconds before closing its window.
 
@@ -167,12 +178,14 @@ Solved, but each cost time and could again.
 
 **Upstream**
 
-- It notes a try before it opens the page, then waits a day. FGCD takes that note back for a Steam or Epic game whose page
+- It notes a try before it opens the page, then waits a day. FGCD takes that note back for a game of any store whose page
   was not reached or crashed before the attempt began, for a Steam game that found the store signed out, and for an Epic game held for a later run. Upstream does
   so itself for an Epic game that found the store signed out. Match an Epic note by product: upstream opens the page with
   `?lang=en-US` added to the link it noted.
 - A run that ended "signed out" still counts as the last check. After signing in, the next one comes only after the interval;
   [claiming.md](claiming.md#making-a-check-due-now) says how to have it now.
+- Its listener for an install lists all games before it is done, which takes minutes. Whatever waits for that listener comes late.
+- One page's script may put another page's code on the list of codes: Microsoft's first saves an earlier code that nobody read.
 - "Captcha passed" only means that it is gone. "Claimed" for Steam only means that Steam answered OK.
 - `local:epicCheck: false` does not stop the request for Epic's list.
 - It lists games on Steam, never add-ons.
@@ -194,6 +207,7 @@ Solved, but each cost time and could again.
 - On GitHub's Windows everything has an administrator's rights, the desktop too, and its taskbar then takes no icon from a program
   without them. `fake-store/as-user.ps1` closes the desktop, and the test user stands in for the taskbar.
 - Windows has no command line yet for a process that just started, and soon gives an ended one's id to another.
+- To ask whether a lock is held is to take it for a moment, and a process that starts in that moment is refused.
 - What a script is told before its page has run any (`eval` right after a window is made) is lost without an error, on Linux most often.
 - A second start of an app on a Mac goes through macOS, which knows the app by its bundle. A copy of the bare program has none.
 - WebView2 now and then never says that a page has started (`ContentLoading`), only that it has loaded, so nothing may rest on the
