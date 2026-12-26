@@ -47,13 +47,16 @@ COPY container/rootfs/ /
 ENV SECURE_CONNECTION=1 WEB_AUTHENTICATION=1 WEB_AUTHENTICATION_USERNAME=fgcd VNC_LISTENING_PORT=-1 \
     KEEP_APP_RUNNING=1
 RUN set-cont-env APP_NAME "Free Game Claimer Desktop"
+# FGCD's window stands at the right, beside a sign-in or a captcha and never on top of it, and what opens gets the keyboard.
+RUN sed-patch 's|^</applications>|  <application type="normal"><focus>yes</focus></application>\n  <application title="Free Game Claimer Desktop"><position force="yes"><x>-80</x><y>center</y></position><layer>below</layer></application>\n</applications>|' \
+    /opt/base/etc/openbox/rc.xml.template
 LABEL org.opencontainers.image.title="Free Game Claimer Desktop" \
     org.opencontainers.image.source="https://github.com/leow427/Free-Game-Claimer-Desktop" \
     org.opencontainers.image.licenses="GPL-3.0-only"
 
 # The fake store (docs/claiming.md) in the finished image, on its desktop: container/play.sh
 FROM fgcd AS play
-RUN add-pkg gcc libc6-dev pkg-config libwebkit2gtk-4.1-dev dbus-daemon imagemagick
+RUN add-pkg gcc libc6-dev pkg-config libwebkit2gtk-4.1-dev dbus-daemon imagemagick iproute2
 COPY --from=pages /usr/local/bin/node /usr/local/bin/node
 COPY fake-store /fgcd/fake-store
 COPY upstream/wxt-dev-wxt /fgcd/upstream/wxt-dev-wxt
