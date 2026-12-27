@@ -153,11 +153,23 @@ function checkout(game) {
         `<template id="priced">${game.price ? paid(game) : app}</template>${inline(checkoutScript, game.id)}</body>`);
 }
 
+/** "Sign in with Google": a popup that goes to Google and comes back to Epic, which tells the page that opened it and closes. */
+const googleButton = `<button type="button" onclick="window.open('/id/login/google', '', 'width=500,height=600')">Sign in with Google</button>
+<script>window.addEventListener("message", ({ origin, data }) => {
+    if (origin === location.origin && data === "signed-in") location.href = new URLSearchParams(location.search).get("redirectUrl");
+});</script>`;
+
+const googlePage = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sign in - Google Accounts</title></head><body><h1>Choose an account</h1>
+<button type="button" onclick="location.href = 'https://www.epicgames.com/id/login/google/callback?code=made-up'">Made-up account</button></body></html>`;
+
+const googleCallback = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Epic Games</title></head><body>
+<script>window.opener.postMessage("signed-in", location.origin); window.close();</script></body></html>`;
+
 function signInPage() {
     const renew = `setTimeout(() => fetch("/id/api/renew", { method: "POST" }).then((answer) => answer.json())
         .then(({ isRenewed }) => { if (isRenewed) location.href = new URLSearchParams(location.search).get("redirectUrl"); }), 1500)`;
     return `<!DOCTYPE html><html lang="en-US"><head><meta charset="utf-8"><title>Sign in to Your Epic Games account | Epic Games</title></head><body>
-<div id="root"><h1>Sign in to Epic Games</h1>${signInForm({ path: "/id/api/login", nameLabel: "Email Address", buttonLabel: "Continue" })}</div>
+<div id="root"><h1>Sign in to Epic Games</h1>${signInForm({ path: "/id/api/login", nameLabel: "Email Address", buttonLabel: "Continue" })}${googleButton}</div>
 <iframe height="1" width="1" style="display:none;visibility:hidden"></iframe>
 <div role="presentation" class="MuiDialog-root MuiModal-root" style="visibility:hidden"><h1>One more step</h1>
 <h4>Please complete a security check to continue</h4><button type="button">TRY AGAIN</button></div>
@@ -208,10 +220,16 @@ export function epic(store) {
         "www.epicgames.com": ({ url, body }) => {
             if (url.pathname === "/id/login") return { html: signInPage() };
             if (url.pathname === "/id/api/login") return signIn(store, "epic", body);
+            if (url.pathname === "/id/login/google") return { status: 302, headers: { Location: "https://accounts.google.com/" }, html: "" };
+            if (url.pathname === "/id/login/google/callback") {
+                store.signedIn.add("epic");
+                return { html: googleCallback };
+            }
             if (url.pathname !== "/id/api/renew") return null;
             if (store.isRenewable) store.signedIn.add("epic");
             return { json: { isRenewed: store.signedIn.has("epic") } };
         },
+        "accounts.google.com": () => ({ html: googlePage }),
         async "store.epicgames.com"({ method, url, body }) {
             const path = url.pathname.replace(/^\/en-US(?=\/|$)/, "");
             if (method === "HEAD" || path === "" || path === "/") return { headers, html: page(store, "/", "Download and play PC games", "<main></main>") };

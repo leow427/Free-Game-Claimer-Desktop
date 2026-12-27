@@ -27,18 +27,23 @@ static void send_to_fake_store(WebKitWebContext *context) {
 /// In user-linux.c.
 void listen_to_user(void);
 
-/// For the test user, who runs no script in a window before that.
-static void on_load(WebKitWebView *view, WebKitLoadEvent event, gpointer data) {
-    if (event < WEBKIT_LOAD_COMMITTED) return;
-    g_object_set_data(G_OBJECT(view), "has-page", view);
-    listen_to_user();
+/// For the test user, who runs no script in a window before that. Hears of every webview: a popup gets its page from WebKit,
+/// without one of the calls below.
+static gboolean on_load(GSignalInvocationHint *hint, guint count, const GValue *values, gpointer data) {
+    if (g_value_get_enum(&values[1]) >= WEBKIT_LOAD_COMMITTED) {
+        GObject *view = g_value_get_object(&values[0]);
+        g_object_set_data(view, "has-page", view);
+        listen_to_user();
+    }
+    return TRUE;
 }
 
 static void before_load(WebKitWebView *view) {
+    static gboolean is_following;
     send_to_fake_store(webkit_web_view_get_context(view));
-    if (g_object_get_data(G_OBJECT(view), "is-followed")) return;
-    g_object_set_data(G_OBJECT(view), "is-followed", view);
-    g_signal_connect(view, "load-changed", G_CALLBACK(on_load), NULL);
+    if (is_following) return;
+    is_following = TRUE;
+    g_signal_add_emission_hook(g_signal_lookup("load-changed", WEBKIT_TYPE_WEB_VIEW), 0, on_load, NULL, NULL);
 }
 
 // Each webview's context passes one of these before its first page.

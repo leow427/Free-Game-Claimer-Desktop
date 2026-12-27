@@ -3,6 +3,7 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { epicGame, freebie } from "../made-up.mjs";
 import { ACCOUNT } from "../sign-in.mjs";
+import { until } from "../user.mjs";
 
 /** Signs in as a person would. `fields`: the names the page gives them. */
 async function signIn(user, window, { name, button }, password = ACCOUNT.password) {
@@ -29,6 +30,24 @@ export const cases = [
             equal(await run.ended, 0);
             equal(app.stored()["local:epicLoggedIn"], true);
             equal((await app.run()).summary, "claimed: Lantern Keeper");
+        },
+    },
+    {
+        name: "sign in with Google, at the second try",
+        async play({ store, app }) {
+            store.signedIn.clear();
+            const run = app.start(["signin", "epic"]);
+            const window = await app.user.window("Sign in to Epic Games");
+            const popups = () => run.events().filter(({ event }) => event === "popup_closed").map(({ site, by }) => [site, by]);
+            await app.user.click(window, "Sign in with Google");
+            await app.user.close(await app.user.window("Google Accounts"));
+            await until("the log's line on the popup", () => popups().length > 0);
+            deepEqual(popups(), [["accounts.google.com", "user"]]);
+            await app.user.click(window, "Sign in with Google");
+            await app.user.click(await app.user.window("Google Accounts"), "Made-up account");
+            equal(await run.ended, 0);
+            equal(app.stored()["local:epicLoggedIn"], true);
+            deepEqual(popups()[1], ["www.epicgames.com", "page"]);
         },
     },
     {

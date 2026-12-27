@@ -406,7 +406,7 @@ opening → asks to sign in → signed in (closes after 5 s) · looking around �
 
 #### F29
 **A sign-in popup.** Implicit: a window's label, its title and the page's `window.closed`. empty → loaded → finished → gone. No
-hazard proven.
+hazard proven. Its end is in the log, with the last site and who closed it (`src/signin/popups.rs`).
 
 #### F30
 **The "signed in" record of each store.** Half-explicit: upstream's `LoginState` is true, false or null

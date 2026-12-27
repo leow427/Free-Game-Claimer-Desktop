@@ -59,6 +59,9 @@ pub enum Event {
     WindowClosed,
     UserAgent { value: String },
     Popup { origin: String },
+    /// `site`: the last one it was on, none if it stayed empty. `by`: "page", "user", or "window" if the window that opened
+    /// it took it along.
+    PopupClosed { site: Option<String>, by: &'static str },
     Page(PageState),
     /// `path`: the checkout's path for a manual attempt; for an automated one Epic's product ("p/<slug>") or the
     /// page's address without its query. An Epic attempt starts with its checkout, another store's as its claim

@@ -967,7 +967,9 @@ store plays a person with nothing but a browser at it, wide and as on a phone (`
   A build from nothing passed with 2 GB of memory and no swap.
 - **Signed in to Epic** (Dec 27 2026, the owner by hand, with "Sign in with Google"). The first try came to nothing: Google's popup opened, and
   77 s later the owner closed the window with Epic still not signed in. The second went through 15 s after its popup opened. Why the
-  first failed is not known: the log has a popup's opening, not which sites it went to or how it ended.
+  first failed is not known: the log had a popup's opening, not how it ended. Since then it has a line for that too, `popup_closed`: the site
+  the popup was on last, and whether the page, the user or the end of the store's window closed it. A site that is neither a store's nor a
+  known sign-in service's is "(other)", since an employer's or a school's would say who the user is.
 - **A dry run, signed in to Epic** (a minute later): all 7 free games were already in the account, each page answered, no captcha. So it never got to a
   checkout, and whether Epic asks for a captcha there is still open.
 - **Not tried:** a checkout and a claim in it; a rented server; a server with a graphics card passed on; Podman and the NAS makers' own
