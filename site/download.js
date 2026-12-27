@@ -41,7 +41,7 @@ async function linkDownloads() {
     const files = releases.flatMap((release) => release.assets);
     if (releases[0]) {
         const changes = document.getElementById("changes");
-        changes.textContent = `See what’s new in ${releases[0].tag_name.replace(/^v/, "")}`;
+        changes.textContent = `What’s new in ${releases[0].tag_name.replace(/^v/, "")}`;
         changes.href = releases[0].html_url;
     }
     for (const [key, ending] of Object.entries(endings)) {

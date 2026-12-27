@@ -388,23 +388,26 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 
 ## The website (Dec 24 2026, new design Dec 27 2026)
 
-`site/` is one page for people who only want to install FGCD: plain HTML, CSS and two small scripts, with no build step. Any
-static host can serve the folder as it is. Its fonts are in the folder, so a visitor's browser asks nobody but the host and GitHub.
+`site/` is one page for people who only want to install FGCD: plain HTML, CSS and one small script, with no build step. Any
+static host can serve the folder as it is. It uses the visitor's system font, as the app does, so their browser asks nobody but the
+host and GitHub.
 
 The first page was for the owner's friends. The new one is for strangers, and has one job: say why somebody would install FGCD and not the
-extension. So the answer comes first and in one line, claiming with the browser closed. The small desktop under it (`site/desk.js`) shows
-it: its browser closes once by itself, the extension stops, and FGCD still runs. "Should you get the app or the extension?" also
-says who is better off with the extension. What it says about the extension is from upstream's README and `background.ts`.
+extension. So the headline is claiming with the browser closed, and "App or extension?" has the differences in three lines. What it
+says about the extension is from upstream's README and `background.ts`.
 
-What it says about FGCD has to be true of a real claim. "Download the beta" names the stores each system has claimed from, and that on
-Steam it was only a free add-on. The menu in the small desktop has the app's own words and [a real
-claim](#the-first-unattended-claim-dec-22-2026).
+The owner's wishes for it (Dec 27 2026): very little text, nothing that scares people off, no artwork, and the app's colours without
+the grey. That stores may not like claims made by a program is in the README, not here. The page names the extension once, with its
+stars on GitHub, because that gives a stranger a reason to trust the app.
 
-Its look is the app icon's as a wrapped gift: marigold paper, red ribbon, and wine red for text. The font is Mona Sans.
+What it says about FGCD has to be true of a real claim. All three systems get the same five stores, so "Download the beta" says that
+the Mac is the most tested.
+
+Its look is the icon's yellow and cream on a black with a little yellow in it. The only picture is the app's window.
 
 The download links come from GitHub's list of releases, pre-releases too, by the endings `.dmg`, `-setup.exe` and `_amd64.deb`.
 They need no change for a release as long as `scripts/release-files.sh` keeps them. Without
-such a file, or an answer from GitHub, a link leads to the newest release's page. "See what's new" takes its version from there too.
+such a file, or an answer from GitHub, a link leads to the newest release's page. "What's new" takes its version from there too.
 
 `site/social.jpg` is the picture that a link to the page shows in a chat. It is a screenshot, so a new headline needs a new one.
 

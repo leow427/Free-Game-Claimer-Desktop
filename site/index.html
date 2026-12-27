@@ -4,206 +4,78 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Free Game Claimer Desktop: free games with your browser closed</title>
-<meta name="description" content="An app for Mac, Windows and Ubuntu that claims the free games from Epic Games, Steam, GOG, IndieGala and Prime Gaming. It doesn’t need a browser or an extension.">
-<meta property="og:title" content="Claim free games with your browser closed">
-<meta property="og:description" content="Free Game Claimer Desktop checks five game stores every 6 hours and adds what’s free to your account.">
+<meta name="description" content="An app for Mac, Windows and Ubuntu that claims the free games from Epic Games, Steam, GOG, IndieGala and Prime Gaming, even with your browser closed.">
+<meta property="og:title" content="Free games, even with your browser closed">
+<meta property="og:description" content="Free Game Claimer Desktop checks five stores every 6 hours. For Mac, Windows and Ubuntu.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://fgcd.leowalsh.dev/">
 <meta property="og:image" content="https://fgcd.leowalsh.dev/social.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#14110a">
 <link rel="canonical" href="https://fgcd.leowalsh.dev/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="preload" href="fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="download.js" defer></script>
-<script src="desk.js" defer></script>
 </head>
 <body>
 
 <header class="top">
   <a class="name" href="#top"><img src="icon.svg" alt="" width="40" height="40">Free Game Claimer Desktop</a>
-  <nav aria-label="This page">
-    <a href="#compare">App or extension?</a>
-    <a href="#safe">Is it safe?</a>
-    <a href="#download">Download</a>
-  </nav>
 </header>
 
 <main>
 
 <section class="hero">
-  <h1>Claim free games with your browser closed</h1>
   <div class="pitch">
-    <p class="lead">Epic Games, Steam and three other stores give games away for a few days at a time. This app checks them every 6 hours and adds the free ones to your account. You don’t need a browser extension for it, or even an open browser.</p>
-    <div class="get">
-      <a class="button" id="get" href="#download">Download the beta</a>
-      <p id="note">Free and open source, for Mac, Windows 11 and Ubuntu 24.04</p>
-    </div>
+    <h1>Free games, even with your browser closed</h1>
+    <p class="lead">Checks five stores every 6 hours.</p>
+    <a class="button" id="get" href="#download">Download the beta</a>
+    <p id="note">Free for Mac, Windows 11 and Ubuntu 24.04</p>
+    <ul class="stores" aria-label="Stores">
+      <li>Epic Games</li><li>Steam</li><li>GOG</li><li>IndieGala</li><li>Prime Gaming</li>
+    </ul>
   </div>
+  <div class="stage"><img src="window.webp" width="720" height="1200" alt="The app’s window, with a list of this week’s free games"></div>
 </section>
 
-<figure class="demo">
-  <div class="desk" id="desk" data-browser="open">
-    <div class="ribbon-down"></div>
-    <div class="ribbon-across"></div>
-    <svg class="bow" viewBox="0 0 560 420" aria-hidden="true">
-      <defs>
-        <linearGradient id="loop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef5f67"/><stop offset=".45" stop-color="#d93644"/><stop offset="1" stop-color="#b01f33"/></linearGradient>
-        <linearGradient id="inside" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a51a2e"/><stop offset="1" stop-color="#6b0d1f"/></linearGradient>
-        <linearGradient id="tail" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a81c30"/><stop offset=".35" stop-color="#dc3c49"/><stop offset="1" stop-color="#c92c3c"/></linearGradient>
-        <linearGradient id="knot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2727a"/><stop offset=".5" stop-color="#dc3a48"/><stop offset="1" stop-color="#b52237"/></linearGradient>
-        <g id="half">
-          <path d="M272 214C256 270 214 330 142 384L206 380L232 418C282 356 304 288 306 226Z" fill="url(#tail)"/>
-          <path d="M280 200C236 72 128 4 58 44C-8 82 6 214 78 244C146 272 232 244 280 200Z" fill="url(#loop)"/>
-          <path d="M262 190C216 112 134 66 90 92C54 114 60 184 102 202C146 220 214 212 262 190Z" fill="url(#inside)"/>
-          <path d="M262 190C216 112 134 66 90 92C82 97 76 104 72 112C120 100 196 134 262 190Z" fill="#5a0a19" opacity=".55"/>
-        </g>
-      </defs>
-      <use href="#half"/>
-      <use href="#half" transform="matrix(-1 0 0 1 560 0)"/>
-      <rect x="238" y="158" width="84" height="88" rx="26" fill="url(#knot)"/>
-      <path d="M262 164C258 190 258 214 264 242M298 164C302 190 302 214 296 242" fill="none" stroke="#a81c30" stroke-width="4" stroke-linecap="round" opacity=".6"/>
-    </svg>
-
-    <img class="app" src="window.webp" width="720" height="1200" alt="The app’s window, with a list of this week’s free games from Epic Games and Prime Gaming">
-
-    <div class="browser" aria-hidden="true">
-      <div class="tabs">
-        <span class="lights"><i id="close"></i><i></i><i></i></span>
-        <span class="tab">Your browser</span>
-      </div>
-      <div class="address"><span></span><b><svg viewBox="0 0 24 24"><path d="M9 4.5a2.2 2.2 0 0 1 4.4 0V6H17a1.5 1.5 0 0 1 1.5 1.5v3h1a2.2 2.2 0 0 1 0 4.4h-1V19a1.5 1.5 0 0 1-1.5 1.5h-3.4v-1.2a2.2 2.2 0 0 0-4.4 0v1.2H5.5A1.5 1.5 0 0 1 4 19v-3.6h1.2a2.2 2.2 0 0 0 0-4.4H4V7.5A1.5 1.5 0 0 1 5.5 6H9Z"/></svg></b></div>
-      <div class="page">
-        <p>The extension runs in here.</p>
-        <p>Close the browser and it stops until you open it again.</p>
-      </div>
-    </div>
-
-    <div class="bar" aria-hidden="true">
-      <svg viewBox="82 70 860 860"><path d="M512 340C498 248 420 182 346 194C278 206 280 298 342 320C398 338 456 340 512 340C568 340 626 338 682 320C744 298 746 206 678 194C604 182 526 248 512 340Z" fill="none" stroke="currentColor" stroke-width="52" stroke-linejoin="round"/><path fill="currentColor" d="M192 408a88 88 0 0 1 88 -88H480V544H192ZM544 320H744a88 88 0 0 1 88 88V544H544ZM192 608H480V832H280a88 88 0 0 1 -88 -88ZM544 608H832V744a88 88 0 0 1 -88 88H544Z"/></svg>
-      <span>Tue Dec 22</span><span>21:12</span>
-    </div>
-    <div class="menu" aria-hidden="true">
-      <p>Last run, 2 hours ago: claimed: Dungeon Clawler</p>
-      <p>Next check in about 4 hours</p>
-      <p>Open FGCD</p>
-      <p>Claim now</p>
-    </div>
-    <svg class="pointer" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5v17l4.3-4 2.7 6.3 3-1.3-2.7-6.2h6Z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
-  </div>
-  <figcaption class="states">
-    <p><b>Browser extension</b><span id="extension-state">Running</span></p>
-    <p><b>This app</b><span id="app-state">Running</span></p>
-    <button id="toggle" type="button" hidden>Close the browser</button>
-  </figcaption>
-</figure>
-
-<section class="compare" id="compare">
-  <h2>Should you get the app or the extension?</h2>
-  <p class="lead">Both claim from the same five stores, and the app uses the extension’s own code to do it. The difference is where it runs.</p>
-
-  <div class="choice">
-    <div class="pick">
-      <h3>Get the app if</h3>
-      <ul>
-        <li>You close your browser when you’re done with it.</li>
-        <li>You use Safari. There’s no version of the extension for it.</li>
-        <li>You don’t want store pages opening as tabs while you browse.</li>
-      </ul>
-      <a class="button" href="#download">Download the beta</a>
-    </div>
-    <div class="stay">
-      <h3>Stay with the extension if</h3>
-      <ul>
-        <li>Chrome or Firefox is always open on your computer.</li>
-        <li>You want to claim games on an Android phone.</li>
-        <li>You’d rather not use a beta.</li>
-      </ul>
-      <a href="https://github.com/spin311/epic-free-games-claim">See the extension on GitHub</a>
-    </div>
-  </div>
-
+<section class="compare">
+  <h2>App or extension?</h2>
+  <p class="lead">The app is built on <a href="https://github.com/spin311/epic-free-games-claim">Free Game Claimer</a>, the extension with over 2,500 stars on GitHub.</p>
   <table>
-    <caption>The differences, one by one</caption>
-    <thead><tr><td></td><th scope="col">Desktop app</th><th scope="col">Browser extension</th></tr></thead>
+    <thead><tr><td></td><th scope="col">This app</th><th scope="col">Extension</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Browser closed</th><td>Keeps checking</td><td>Stops until you open it again (on a Mac, once you quit it)</td></tr>
-      <tr><th scope="row">Works with</th><td>Any browser, because it doesn’t use yours</td><td>Chrome, Firefox and browsers based on Chrome</td></tr>
-      <tr><th scope="row">Store pages</th><td>Open out of sight, in the app</td><td>Open as tabs in your browser, then close</td></tr>
-      <tr><th scope="row">Signing in</th><td>You sign in to each store again, in the app</td><td>Uses the stores you’re already signed in to</td></tr>
-      <tr><th scope="row">Captchas</th><td>You solve them</td><td>You solve them</td></tr>
-      <tr><th scope="row">Phones</th><td>No</td><td>Android, in Firefox</td></tr>
+      <tr><th scope="row">Browser closed</th><td>Keeps claiming</td><td>Stops</td></tr>
+      <tr><th scope="row">Safari</th><td>Works</td><td>Not supported</td></tr>
+      <tr><th scope="row">Store pages</th><td>Out of sight</td><td>Open as tabs</td></tr>
     </tbody>
   </table>
-  <p class="aside">You only need one of them. If you switch to the app, turn the extension off first. Epic asks for more captchas when claims come close together.</p>
-</section>
-
-<section class="stores">
-  <h2>What it claims</h2>
-  <dl>
-    <div><dt>Epic Games</dt><dd>The weekly free games, and paid games while they’re 100% off.</dd></div>
-    <div><dt>Steam</dt><dd>Paid games that go free for a few days. You get to keep them.</dd></div>
-    <div><dt>Prime Gaming</dt><dd>The games that come with Amazon Prime. It can redeem the GOG codes too, if you turn that on.</dd></div>
-    <div><dt>IndieGala</dt><dd>Freebies, and the daily spin on their Wheel of Fortune.</dd></div>
-    <div><dt>GOG</dt><dd>Giveaways, whenever there is one.</dd></div>
-  </dl>
-  <p>Epic Games and Steam are on from the start. You turn on the others if you use them.</p>
-</section>
-
-<section class="after">
-  <h2>What happens after you install it</h2>
-  <ol>
-    <li><h3>Right away</h3><p>Open the app and sign in to your stores. Check “Remember me” when you do, or they’ll ask you again pretty soon.</p></li>
-    <li><h3>30 minutes later</h3><p>It claims for the first time. You can close the window by then, the app keeps running. Look for the gift box in the menu bar on a Mac, or next to the clock on Windows and Ubuntu.</p></li>
-    <li><h3>Every 6 hours</h3><p>It checks all your stores again. It also starts by itself when you log in, so you don’t have to think about it. Your computer just has to be awake.</p></li>
-  </ol>
-</section>
-
-<section class="safe" id="safe">
-  <h2>It uses your real accounts, so here’s what you should know</h2>
-  <div class="answers">
-    <div><h3>Can it spend my money?</h3><p>No, it only places orders that cost nothing. If a checkout shows a price, it stops.</p></div>
-    <div><h3>Does it see my passwords?</h3><p>No, you type them into the store’s own page. You also don’t need to make an account with me.</p></div>
-    <div><h3>Does it send my data anywhere?</h3><p>It talks to your stores and to GitHub, where it looks for updates. It doesn’t collect any statistics. A bug report goes to me through Formspree, a form service, and only if you send one. You see all of it first.</p></div>
-    <div><h3>What about captchas?</h3><p>You still have to solve those yourself. The app tells you when one is waiting, and it’s mostly Epic that asks.</p></div>
-    <div><h3>Can a store ban me for this?</h3><p>I can’t promise that it won’t happen. Some stores may not like a program claiming their games. It goes slowly and doesn’t disguise itself, but you use it at your own risk.</p></div>
-    <div><h3>Who made it?</h3><p>The claiming part is <a href="https://github.com/spin311/epic-free-games-claim">Free Game Claimer</a> by spin311, which has over 2,500 stars on GitHub. I built the app around it and didn’t change their code. If it gets you some good games, <a href="https://github.com/sponsors/spin311">sponsor them</a>!</p></div>
-  </div>
+  <p>Browser always open? The extension is enough.</p>
 </section>
 
 <section class="download" id="download">
   <h2>Download the beta</h2>
-  <p class="lead">You’ll probably run into a bug or two, and a store may ask you to sign in again now and then. The app updates itself, and it has a Report a bug button that doesn’t need an account.</p>
+  <p class="lead">Mac is the most tested so far.</p>
   <div class="systems">
-    <div>
-      <h3>Mac</h3>
-      <a class="button" data-file="mac" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest">Download for Mac</a>
-      <p>For macOS 14 or newer, on Apple silicon or Intel. Open the file and drag the app into Applications. It can only update itself from there.</p>
-      <p>This is the most tested version. It has claimed from all five stores, though only a free add-on on Steam so far.</p>
-    </div>
-    <div>
-      <h3>Windows 11</h3>
-      <a class="button" data-file="windows" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest">Download for Windows</a>
-      <p>Windows will warn you, because the app doesn’t have a certificate yet. Click More info, then Run anyway. If you don’t see Run anyway, Smart App Control is on and the app won’t run on that PC for now.</p>
-      <p>This one has had less testing. It has claimed from Epic Games and Prime Gaming, and a free add-on on Steam.</p>
-    </div>
-    <div>
-      <h3>Ubuntu 24.04</h3>
-      <a class="button" data-file="linux" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest">Download for Ubuntu</a>
-      <p>Open the .deb file with App Center. It will say “Potentially unsafe”, like it does for every app from outside its store.</p>
-      <p>This is the least tested version. It has only claimed a free add-on on Steam so far.</p>
-    </div>
+    <a data-file="mac" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest"><b>Mac</b> macOS 14 or newer</a>
+    <a data-file="windows" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest"><b>Windows 11</b> Click More info, then Run anyway</a>
+    <a data-file="linux" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest"><b>Ubuntu 24.04</b> Opens in App Center</a>
   </div>
-  <p class="aside"><a id="changes" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest">See what’s new in this version</a></p>
+  <ul class="facts">
+    <li>Never pays for anything.</li>
+    <li>Never sees your passwords.</li>
+    <li>Captchas are still up to you.</li>
+  </ul>
 </section>
 
 </main>
 
 <footer>
-  <p><a href="https://github.com/leow427/Free-Game-Claimer-Desktop">Source code</a> <a href="https://github.com/leow427/Free-Game-Claimer-Desktop/issues">Report a problem</a> <a href="https://github.com/leow427/Free-Game-Claimer-Desktop#readme">Full instructions</a></p>
-  <p>Free Game Claimer Desktop isn’t connected to Epic Games, Steam, GOG, IndieGala or Amazon.</p>
+  <a href="https://github.com/leow427/Free-Game-Claimer-Desktop#readme">Instructions</a>
+  <a id="changes" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest">What’s new</a>
+  <a href="https://github.com/leow427/Free-Game-Claimer-Desktop/issues">Report a bug</a>
+  <a href="https://github.com/leow427/Free-Game-Claimer-Desktop">Source code</a>
+  <span>Not connected to any of the stores</span>
 </footer>
 
 </body>
