@@ -100,6 +100,7 @@ run("cargo clippy --all-targets", "cargo", ["clippy", "--all-targets", "--", "-D
 const steps = [];
 if (used.length > 0) {
     steps.push(`Read what changed in: ${used.join("; ")}.\n    git -C upstream diff ${pin.slice(0, 7)} ${target.slice(0, 7)} -- wxt-dev-wxt`);
+    steps.push("Bring every new feature and every change of the interface into Lootnap: window, menu, notifications, container (AGENTS.md, the main rule).");
     steps.push("Run cargo build, which the checks do not. Do a dry run with a test copy, then watch the first real run (docs/claiming.md).");
 }
 steps.push("Commit the pin, with what Lootnap's side needed for it: git add upstream && git commit");

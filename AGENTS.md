@@ -5,6 +5,22 @@ hosts the code of the browser extension in `upstream/` instead of rewriting it. 
 `docs/plan.md` before anything else: it holds every decision and what has been tested. `docs/todo.md` has what is left to do,
 the open questions, and the traps already found ("Worth knowing").
 
+## The main rule: Lootnap follows the extension
+
+The owner, Dec 28 2026. It stands above every plan and preference in this repository.
+
+- **Every new feature of the extension comes into Lootnap, and so does every change and improvement of its interface.** They come with
+  the update that brings them, not later.
+- That goes for all of Lootnap: the main window, the menu of its icon, its notifications, the container's page and its texts. The
+  window gets most of it by itself, being the extension's own popup. The rest is Lootnap's and has to be changed by hand.
+- **Never hold one back, hide it or leave it for a later decision.** If the host lacks something for it, build that. If it cannot work in
+  Lootnap at all, that is a finding to report to the owner, with the reason.
+- A new switch starts as it does in the extension.
+- Two things stay as they are: the rules below that are never broken, and what the owner has decided to have otherwise (name, icon and
+  colours, no donation card, links to Lootnap's own pages; `docs/plan.md`, "Main window").
+
+`docs/claiming.md`, "Taking a new upstream version", says how to go through an update for this.
+
 ## What is ported to Rust and what is not
 
 Nothing in `upstream/` is ported to Rust. The store logic stays upstream's TypeScript and runs

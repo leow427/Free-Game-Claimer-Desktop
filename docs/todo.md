@@ -76,7 +76,8 @@ Claim now and scheduled runs include it from then on.
   has met the real pages. `link_needed` in the log shows that Lootnap saw it.
 - [ ] **See a claim at a real store with 0.1.1,** above all a Prime Gaming code ([plan.md](plan.md#011-is-out-dec-26-2026)).
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` ([claiming.md](claiming.md)), at the latest when a store
-  stops claiming or the nightly check on GitHub fails. It has not taken an update that changes store code yet; that one also
+  stops claiming or the nightly check on GitHub fails. Everything new in them comes along ([the main
+  rule](../AGENTS.md#the-main-rule-lootnap-follows-the-extension)). It has not taken an update that changes store code yet; that one also
   needs a dry run.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
