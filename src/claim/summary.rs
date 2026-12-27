@@ -46,8 +46,8 @@ pub fn unreached(asked: &HashMap<String, bool>, storage: &Storage) -> Vec<&'stat
 /// How a run left the stores.
 #[derive(Default)]
 pub struct Stores {
-    /// How many listed games could still be claimed.
-    pub unclaimed: usize,
+    /// The store of each listed game that could still be claimed.
+    pub unclaimed: Vec<&'static str>,
     pub unreached: Vec<&'static str>,
     /// Switched on, but nobody is signed in.
     pub signed_out: Vec<&'static str>,
@@ -56,11 +56,11 @@ pub struct Stores {
 pub fn summary(results: &[GameResult], failure: Option<&str>, stores: &Stores) -> String {
     let unreached = (!stores.unreached.is_empty()).then(|| format!("could not reach {}", stores.unreached.join(", ")));
     // "nothing to claim" would be a guess.
-    let is_blind = results.is_empty() && stores.unclaimed == 0 && unreached.is_some();
-    let done = (!is_blind).then(|| summarize(results, stores.unclaimed));
+    let is_blind = results.is_empty() && stores.unclaimed.is_empty() && unreached.is_some();
+    let done = (!is_blind).then(|| summarize(results, stores.unclaimed.len()));
     // GOG's and Prime Gaming's games are not even tried then, so there is no result that says it.
-    let is_sign_in_due = results.is_empty() && stores.unclaimed > 0 && !stores.signed_out.is_empty();
-    let sign_in = is_sign_in_due.then(|| format!("sign in to {}", stores.signed_out.join(", ")));
+    let signed_out: Vec<_> = stores.signed_out.iter().copied().filter(|store| stores.unclaimed.contains(store)).collect();
+    let sign_in = (results.is_empty() && !signed_out.is_empty()).then(|| format!("sign in to {}", signed_out.join(", ")));
     done.into_iter().chain(sign_in).chain(unreached).chain(failure.map(String::from)).collect::<Vec<_>>().join("; ")
 }
 
@@ -108,7 +108,7 @@ mod tests {
     use super::*;
 
     fn found(unclaimed: usize) -> Stores {
-        Stores { unclaimed, ..Stores::default() }
+        Stores { unclaimed: vec!["Steam"; unclaimed], ..Stores::default() }
     }
 
     #[test]
@@ -128,12 +128,19 @@ mod tests {
 
     #[test]
     fn a_run_that_claimed_nothing_says_where_to_sign_in() {
-        let signed_out = |unclaimed, signed_out: &[&'static str]| Stores { unclaimed, signed_out: signed_out.to_vec(), ..Stores::default() };
-        assert_eq!(summary(&[], None, &signed_out(1, &["GOG"])), "found 1 free game, claimed none; sign in to GOG");
-        assert_eq!(summary(&[], None, &signed_out(2, &["GOG", "Prime Gaming"])), "found 2 free games, claimed none; sign in to GOG, Prime Gaming");
-        assert_eq!(summary(&[], None, &signed_out(0, &["GOG"])), "nothing to claim", "the menu asks for the sign-in");
+        let signed_out = |unclaimed: &[&'static str], signed_out: &[&'static str]| Stores {
+            unclaimed: unclaimed.to_vec(),
+            signed_out: signed_out.to_vec(),
+            ..Stores::default()
+        };
+        assert_eq!(summary(&[], None, &signed_out(&["GOG"], &["GOG"])), "found 1 free game, claimed none; sign in to GOG");
+        let both = ["GOG", "Prime Gaming"];
+        assert_eq!(summary(&[], None, &signed_out(&both, &both)), "found 2 free games, claimed none; sign in to GOG, Prime Gaming");
+        assert_eq!(summary(&[], None, &signed_out(&["Epic Games"], &["GOG"])), "found 1 free game, claimed none", "GOG has nothing");
+        assert_eq!(summary(&[], None, &signed_out(&["Epic Games", "GOG"], &both)), "found 2 free games, claimed none; sign in to GOG");
+        assert_eq!(summary(&[], None, &signed_out(&[], &["GOG"])), "nothing to claim", "the menu asks for the sign-in");
         let results = [("B".into(), SIGNED_OUT)];
-        assert_eq!(summary(&results, None, &signed_out(1, &["Epic Games"])), "not signed in, so not claimed: B", "said once");
+        assert_eq!(summary(&results, None, &signed_out(&["Epic Games"], &["Epic Games"])), "not signed in, so not claimed: B", "said once");
     }
 
     #[test]
@@ -153,7 +160,7 @@ mod tests {
 
     #[test]
     fn a_run_that_reached_no_store_does_not_say_there_is_nothing() {
-        let silent = |unclaimed| Stores { unclaimed, unreached: vec!["Epic Games", "Steam"], ..Stores::default() };
+        let silent = |unclaimed| Stores { unreached: vec!["Epic Games", "Steam"], ..found(unclaimed) };
         assert_eq!(summary(&[], None, &silent(0)), "could not reach Epic Games, Steam");
         assert_eq!(summary(&[], None, &silent(2)), "found 2 free games, claimed none; could not reach Epic Games, Steam");
         assert_eq!(summary(&[("A".into(), CLAIMED)], Some("why"), &silent(0)), "claimed: A; could not reach Epic Games, Steam; why");
