@@ -1,6 +1,6 @@
 [package]
 name = "lootnap"
-version = "0.1.1"
+version = "0.2.0"
 default-run = "lootnap"
 edition = "2024"
 description = "Background service that claims free games from Epic, Steam and other stores"
