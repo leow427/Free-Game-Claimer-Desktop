@@ -386,16 +386,27 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 - **Not tried:** a claim at a real store with 0.1.1, and its installers opened by hand. That the old version comes back if a new one
   does not start holds from the next update on, since the version that is there does the updating.
 
-## The website (Dec 24 2026)
+## The website (Dec 24 2026, new design Dec 27 2026)
 
-`site/` is one page for people who only want to install FGCD: plain HTML, CSS and a small script, with no build step. Any
-static host can serve the folder as it is. Its look is the app icon's. Its fonts are in the folder, so a visitor's browser asks
-nobody but the host and GitHub.
+`site/` is one page for people who only want to install FGCD: plain HTML, CSS and two small scripts, with no build step. Any
+static host can serve the folder as it is. Its fonts are in the folder, so a visitor's browser asks nobody but the host and GitHub.
+
+The first page was for the owner's friends. The new one is for strangers, and has one job: say why somebody would install FGCD and not the
+extension. So the answer comes first and in one line, claiming with the browser closed. The small desktop under it (`site/desk.js`) shows
+it: its browser closes once by itself, the extension stops, and FGCD still runs. "Should you get the app or the extension?" also
+says who is better off with the extension. What it says about the extension is from upstream's README and `background.ts`.
+
+What it says about FGCD has to be true of a real claim. "Download the beta" names the stores each system has claimed from, and that on
+Steam it was only a free add-on. The menu in the small desktop has the app's own words and [a real
+claim](#the-first-unattended-claim-dec-22-2026).
+
+Its look is the app icon's as a wrapped gift: marigold paper, red ribbon, and wine red for text. The font is Mona Sans.
 
 The download links come from GitHub's list of releases, pre-releases too, by the endings `.dmg`, `-setup.exe` and `_amd64.deb`.
 They need no change for a release as long as `scripts/release-files.sh` keeps them. Without
-such a file, or an answer from GitHub, a link leads to the releases page. "What's new" names the version and is written by hand, so
-it goes online once the release is out.
+such a file, or an answer from GitHub, a link leads to the newest release's page. "See what's new" takes its version from there too.
+
+`site/social.jpg` is the picture that a link to the page shows in a chat. It is a screenshot, so a new headline needs a new one.
 
 It is at [fgcd.leowalsh.dev](https://fgcd.leowalsh.dev), on the owner's Cloudflare account. `cf deploy ./site` puts the folder there, by
 hand after a change; `cloudflare.config.ts` names the address and `site/_headers` has the security headers. The page may connect
