@@ -976,7 +976,12 @@ store plays a person with nothing but a browser at it, wide and as on a phone (`
   human", which nobody clicked.
 - **Needs** about 300 MB with FGCD's window open, 650 MB with Steam's page and 820 MB with Epic's. The image has 1.6 GB, unpacked.
   A build from nothing passed with 2 GB of memory and no swap.
-- **Not tried:** a sign-in, a dry run and a claim in it; a rented server; a server with a graphics card passed on; Podman and the NAS makers' own
+- **Signed in to Epic** (Dec 27 2026, the owner by hand, with "Sign in with Google"). The first try came to nothing: Google's popup opened, and
+  77 s later the owner closed the window with Epic still not signed in. The second went through 15 s after its popup opened. Why the
+  first failed is not known: the log has a popup's opening, not which sites it went to or how it ended.
+- **A dry run, signed in to Epic** (a minute later): all 7 free games were already in the account, each page answered, no captcha. So it never got to a
+  checkout, and whether Epic asks for a captcha there is still open.
+- **Not tried:** a checkout and a claim in it; a rented server; a server with a graphics card passed on; Podman and the NAS makers' own
   programs.
 
 ## Less memory while games are claimed (Dec 27 2026)

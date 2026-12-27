@@ -177,7 +177,8 @@ FGCD has never claimed on Epic on Linux, in a container or not. Its real claim o
 - [One report](https://www.gigazine.net/gsc_news/en/20260601-cloudflare-turnstile) says that Cloudflare's check goes round in circles in browsers
   with FGCD's Linux engine. The one it names hides its graphics details, which FGCD does not.
 
-Reading more does not answer this. A sign-in by hand and a dry run do, and a dry run stops before the order.
+Reading more does not answer this. **On Dec 27 2026 the owner signed in to Epic in the container,** with Google and at the second try, and a dry run
+found them signed in and met no captcha. All games were already owned, so a checkout there is still to be seen.
 
 **If Epic refuses:** the rule in AGENTS.md stays, no work-around for a bot check. Then the container is for Steam, GOG, IndieGala and Prime
 Gaming, and the README says so.
@@ -205,5 +206,5 @@ Questions that came up while building, each with the answer it was built with. A
 
 ## What is left
 
-1. Epic: the owner signs in by hand, then a dry run. The result goes into plan.md, whatever it is.
+1. Epic: a claim. The sign-in and a dry run worked (Dec 27 2026). The result goes into plan.md, whatever it is.
 2. Publishing the image, with the owner's word.
