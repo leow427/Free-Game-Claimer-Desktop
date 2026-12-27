@@ -638,6 +638,17 @@ had moved its time or started it, and there was no captcha.
 
 Whether the display was locked was not noted.
 
+## A captcha in a hidden window (Dec 26 2026)
+
+The captcha plan leaves a hidden page open for upstream's ten minutes, in the hope that the captcha goes away by itself. It did, the first
+time it was seen: in a scheduled run at 07:22 on the owner's Mac, with Epic's "Together After Dark". The log and upstream's activity log
+agree: the captcha showed 6 s after "Get" and had passed at 127 s, "Add to library" came at 132 s and the claim was confirmed. No window
+was shown, so nobody can have solved it. The plan stays as it is.
+
+From Dec 25 at 19:21 to Dec 26 at 19:25 the installed app claimed five games by itself, four of Epic's and one of GOG's. The sign-in to Epic was
+69 hours old at the last of them. The captcha came 6 hours after the checkout before; another claim 6 hours after one, and
+one 12 hours after, met none.
+
 ## IndieGala refuses the sign-in (Dec 26 2026)
 
 **Solved the same evening with a new account** ([below](#what-worked-a-new-account-with-a-password)). The old one was not let in again.
@@ -736,8 +747,8 @@ run has:
 
 Windows that are covered, outside every screen, or transparent behind the others behave like the hidden one.
 
-**It did not stall Epic's checkout** in the one hidden claim so far, which took 12 s. What a captcha does in a hidden window
-is not known: upstream's scripts wait for no animation, but the captcha's own code may. Upstream's "bring the stalled checkout forward" does nothing in a scheduled run.
+**It did not stall Epic's checkout** in the first hidden claim, which took 12 s, nor in the ones since. A captcha went away by itself there
+too ([below](#a-captcha-in-a-hidden-window-dec-26-2026)). Upstream's "bring the stalled checkout forward" does nothing in a scheduled run.
 
 **A way out if it ever does, not built, the owner's decision:** a transparent window behind everything with WebKit's occlusion check
 switched off behaved like a visible one in every test, and shows nothing. It uses a private WebKit call

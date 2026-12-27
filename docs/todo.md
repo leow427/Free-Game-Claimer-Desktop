@@ -6,11 +6,11 @@ The way to a finished Lootnap, most important first. Then the [open questions](#
 A finished item is deleted. An answered question is crossed out and keeps its answer.
 **Owner** marks what only the owner can do, such as signing in to a store.
 
-## Where it stands (Dec 26 2026)
+## Where it stands (Dec 28 2026)
 
 | Store | Real claims by Lootnap | Next |
 |---|---|---|
-| Epic | 9: six in runs started by hand, three in scheduled runs, on macOS and Windows | see that the sign-in lasts |
+| Epic | 12: six in runs started by hand, six in scheduled runs, on macOS and Windows | see how long the sign-in lasts |
 | Steam | 3 free add-ons, one each on macOS, Windows and Linux, in runs started by hand | a full game, in a scheduled run |
 | IndieGala | 16 freebies in runs started by hand, eight of them in one run; two spins of the wheel, one of them in a scheduled run | see that the new sign-in lasts; a freebie in a scheduled run |
 | Prime Gaming | 8: one for Amazon Games and six for Epic, in runs started by hand; a code for GOG in a scheduled run, on Windows | Amazon Games or Epic in a scheduled run |
@@ -24,7 +24,7 @@ it only when a captcha or a store needs them; and when updates reach them. What 
 
 - [ ] **Sign-ins that last.** In the installed app the owner signed in to Epic at 22:06 and to Steam at 22:36 on Dec 23 2026.
   Check both daily for a week and after a restart of the Mac. For Steam a fix is described in plan.md, in case it has forgotten
-  the user. Epic's still held on Dec 25 at 19:21. IndieGala's, from Dec 23, was gone on Dec 25 at 01:19, most likely
+  the user. Epic's still held on Dec 26 at 19:25, after 69 hours. IndieGala's, from Dec 23, was gone on Dec 25 at 01:19, most likely
   through its IP check. Its new one, on a new account, is from Dec 26 at 20:38: check it after the first scheduled runs
   ([plan.md](plan.md#what-worked-a-new-account-with-a-password)).
 - [ ] **See Epic's sign-in renewed without the user.** The first real try, on Dec 23 2026 at 19:13, failed after its 60 s
@@ -32,7 +32,6 @@ it only when a captcha or a store needs them; and when updates reach them. What 
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
   once. Questions 1 and 2 below are what is not known yet.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.
-- [ ] **A captcha in a hidden window:** see whether it goes away there too. If not, the captcha plan in plan.md has to change.
 - [ ] **See the pacing rules work live:** Epic checkouts 3 hours apart, a 24-hour giveaway tried again the same day, Epic's
   "Just a moment…" check waited out.
 - [ ] **A scheduled Steam claim of a full game,** once Steam gives one away.
@@ -118,12 +117,15 @@ Claim now and scheduled runs include it from then on.
    runs try it once in a hidden window. The first of those, on Dec 23 2026, was not signed in within 60 s. An hour later a
    visible window with the same cookies stayed on the form too, for 75 s: Epic had really forgotten the owner, so the hidden
    window was not the reason. Whether a hidden one renews a sign-in that Epic does remember is still open.
-2. **How long does Epic's sign-in last with "Remember me" ticked?** Less than a day, the one time it is known: ticked on
-   Dec 22 2026 at 19:11, signed out in the run of Dec 23 at 19:13. Other projects report 30 days, and 8 hours without it.
+2. **How long does Epic's sign-in last with "Remember me" ticked?** At least 69 hours: the one from Dec 23 2026 at 22:06 still claimed on
+   Dec 26 at 19:25. The one before it was gone within a day: ticked on Dec 22 at 19:11, signed out in the run of Dec 23 at 19:13. Other
+   projects report 30 days, and 8 hours without it.
 3. **Does Steam's sign-in outlast a day?** Part of it is said to expire after about one.
-4. **Does a captcha go away by itself in a hidden window?** In visible ones three did, after about two minutes.
-5. **Do checkouts far apart avoid captchas?** So far 8 of 11 within 3 hours of another met one, 0 of 2 later ones. Both later
-   ones were 24-hour giveaways, so it may be the kind of game instead. `lootnap log` keeps count.
+4. ~~Does a captcha go away by itself in a hidden window?~~ Yes, the one time it was seen, after about two minutes as in visible ones
+   ([plan.md](plan.md#a-captcha-in-a-hidden-window-dec-26-2026)).
+5. **Do checkouts far apart avoid captchas?** They meet fewer, not none: 8 of 11 within 3 hours of another met one, and 1 of 6 later ones on
+   the owner's Mac, 6 hours after the last. At least two of the later ones were 24-hour giveaways, so it may be the kind of game
+   instead. `lootnap log` keeps count.
 6. **Does a claim work with the display locked or asleep?**
 7. **Does a check missed while the Mac slept run soon after it wakes?** Built so, a minute after it woke and once there is a
    network. Not seen with a real sleep.
