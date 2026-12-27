@@ -211,9 +211,15 @@ fn is_done(is_sign_in: bool, signed_in_since: Option<Instant>, closed: Option<&C
 }
 
 /// Signing in also switches a store on, for whoever starts from the tray: upstream leaves all but Epic and Steam off. These are the switches its popup would turn on.
+/// People sign in again and again, so of what belongs to the store only what they never chose themselves is switched on.
 fn turn_on(store: &Store, storage: &mut Storage) {
     let toggles = if *storage.get("local:gogCheck") == true { &store.toggles_with_gog } else { &store.toggles };
-    for toggle in toggles {
+    let is_epic_off = *storage.get("local:epicCheck") == false;
+    let is_wanted = |toggle: &&String| {
+        let is_open = storage.get(&format!("local:{toggle}")).is_null() && !(is_epic_off && *toggle == "primeGamingClaimEpic");
+        **toggle == toggles[0] || is_open
+    };
+    for toggle in toggles.iter().filter(is_wanted).collect::<Vec<_>>() {
         if let Err(error) = storage.set(&format!("local:{toggle}"), json!(true)) {
             eprintln!("lootnap: could not switch {} on: {error}", store.platform);
         }
@@ -469,6 +475,29 @@ mod tests {
         turn_on(store("prime"), &mut storage);
         assert_eq!(storage.get("local:primeGamingClaimGog"), true);
         assert_eq!(storage.get("local:indieGalaCheck"), &Value::Null);
+    }
+
+    #[test]
+    fn signing_in_again_leaves_what_the_user_chose() {
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        for (id, own, unticked) in [("indiegala", "indieGalaCheck", "indieGalaWheelCheck"), ("prime", "primeGamingCheck", "primeGamingClaimEpic")] {
+            storage.set(&format!("local:{own}"), json!(false)).unwrap();
+            storage.set(&format!("local:{unticked}"), json!(false)).unwrap();
+            turn_on(store(id), &mut storage);
+            assert_eq!(storage.get(&format!("local:{own}")), true);
+            assert_eq!(storage.get(&format!("local:{unticked}")), false, "{unticked}");
+        }
+    }
+
+    #[test]
+    fn prime_gaming_brings_no_games_for_epic_while_epic_is_switched_off() {
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage.set("local:epicCheck", json!(false)).unwrap();
+        turn_on(store("prime"), &mut storage);
+        assert_eq!(storage.get("local:primeGamingCheck"), true);
+        assert_eq!(storage.get("local:primeGamingClaimEpic"), &Value::Null);
     }
 
     #[test]
