@@ -6,7 +6,7 @@ export type Screen = { paste(text: string): void; type(): void; close(): void };
 const LIBRARY = "/core/rfb.js";
 const KEYSYMS = "/core/input/keysymdef.js";
 const RETRY_MS = 1_000;
-const [BACKSPACE, TAB, ENTER, CONTROL] = [0xff08, 0xff09, 0xff0d, 0xffe3];
+const [BACKSPACE, TAB, ENTER, CONTROL, ALT, SUPER] = [0xff08, 0xff09, 0xff0d, 0xffe3, 0xffe9, 0xffeb];
 
 export const hasTouch = matchMedia("(any-pointer: coarse)").matches;
 
@@ -49,6 +49,9 @@ export function open(place: HTMLElement, setLive: (isLive: boolean) => void): Sc
     function paste(text: string): void {
         if (!rfb || text === "") return;
         rfb.clipboardPasteFrom(text);
+        // A Mac's Command is still down, which noVNC has told the desktop as one of these. With it Ctrl+V is another shortcut.
+        rfb.sendKey(ALT, "MetaLeft", false);
+        rfb.sendKey(SUPER, "MetaRight", false);
         rfb.sendKey(CONTROL, "ControlLeft", true);
         press("v".charCodeAt(0));
         rfb.sendKey(CONTROL, "ControlLeft", false);
