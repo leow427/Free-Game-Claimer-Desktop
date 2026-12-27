@@ -958,7 +958,8 @@ store plays a person with nothing but a browser at it, wide and as on a phone (`
 
 - **Tested without a real store,** on a home server of the owner's (Intel, Ubuntu 26.04) and on GitHub's machines (Intel and ARM), by
   `container/test.sh`: no start without a password or HTTPS or with VNC, nothing without the login, one port only, messages passed on, a
-  stop that waits for a claim, and the same data after it. The fake store on the image's own desktop: all 51 cases on each of the three.
+  stop that waits for a claim, and the same data after it. The fake store on the image's own desktop: all cases on each of the three (51 on
+  Dec 26 2026), and all 59 of Dec 27 2026 on GitHub's two.
 - **What a page sees of its browser engine,** asked with a page of our own: WebGL 1 and 2 that draw, H.264, VP9 and AAC, emoji, English,
   the time zone from `TZ`, `navigator.webdriver` false. The user agent is WebKitGTK's own.
 - **At the real stores, signed out:** the first look listed 7 free games. Steam's front page opened. Epic's sign-in page showed "Verify you are
