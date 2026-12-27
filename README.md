@@ -14,7 +14,7 @@ extension and no open browser, so it's also for people who use Safari.
 Get the file for your computer from the [newest release](https://github.com/leow427/Lootnap/releases/latest).
 It's free, and Lootnap updates itself from then on.
 
-**Do you have Free Game Claimer Desktop?** That was Lootnap's name up to version 0.1.1. You don't have to do anything: it becomes
+**Do you have version 0.1.1 or older?** The app had another name then. You don't have to do anything: it becomes
 Lootnap with its next update and keeps your settings and sign-ins. macOS then asks once more about notifications. On Ubuntu the
 list of apps shows the old name until you install the new `.deb` yourself.
 
@@ -146,7 +146,8 @@ is a file with that name in `~/.config/autostart`.
 
 1. Turn off Start at login in Lootnap's window or menu, then choose Quit in the menu.
 2. On a Mac, move the app to the Trash. On Windows, remove it in Settings > Apps.
-   On Ubuntu, run `sudo apt remove lootnap`, or `sudo apt remove free-game-claimer-desktop` if you installed it under its old name.
+   On Ubuntu, run `sudo apt remove lootnap`. If there is no such package, install the newest `.deb` first: it
+   replaces the one with the old name.
 3. To delete your settings and sign-ins too, delete the files and folders above. On a Mac, open Finder, choose Go > Go to
    Folder and enter `~/Library` to find them.
 

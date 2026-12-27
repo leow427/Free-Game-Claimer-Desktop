@@ -31,7 +31,7 @@ and Linux are built by GitHub. Every release needs the owner's word (AGENTS.md).
   same way, and has to be installed by hand.
 - A development build is in no app or installer and does not look. `attempts.jsonl` has `updated` and `update_failed`.
 - The stores' sign-ins, the settings and the log are not in the app, so an update leaves them alone.
-- **From 0.1.1 and older,** which were called Free Game Claimer Desktop, an update also brings the new name. Those look for a
+- **From 0.1.1 and older,** from before the new name, an update also brings the new name. Those look for a
   program called `fgcd` in what they have installed, so every package holds a small one that starts `lootnap`
   (`src/bin/fgcd.rs`). At its first start Lootnap then moves the old data and Start at login to its own name (`src/old_name.rs`), and
   on Windows the installer renames the shortcuts. Without these an old copy takes no update, or its user is signed out. They can go once
