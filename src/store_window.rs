@@ -136,8 +136,14 @@ pub fn open(
 ///
 /// A window of FGCD's own. On macOS wry never closes the one it would make: `close_finished_popups` does. On Windows that one
 /// stays open after FGCD's process has ended. On Linux it is 200 pixels high, with the whole address as its title.
-/// `opener` is the label of the window that asked for it.
-pub fn open_popup(app: &AppHandle, opener: &str, label: &str, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
+/// `opener` is the label of the window that asked for it. `on_page` hears of each page in the popup, now and then twice.
+pub fn open_popup(
+    app: &AppHandle,
+    opener: &str,
+    label: &str,
+    features: NewWindowFeatures,
+    on_page: impl Fn(Url) + Send + Sync + 'static,
+) -> NewWindowResponse<Wry> {
     // The webview loads the popup's address by itself once it has the window.
     let blank = WebviewUrl::External(Url::parse("about:blank").expect("a valid address"));
     let has_position = features.position().is_some();
@@ -147,6 +153,7 @@ pub fn open_popup(app: &AppHandle, opener: &str, label: &str, features: NewWindo
         .focused(true)
         .window_features(features)
         .on_navigation(|url| !is_own_page(url))
+        .on_page_load(move |_, payload| on_page(payload.url().clone()))
         .on_document_title_changed(|window, title| {
             // An empty page has none, and it is the one that needs the title above.
             if !title.is_empty() {
@@ -366,7 +373,7 @@ mod tests {
         let (handle, count) = (app.handle().clone(), AtomicU32::new(0));
         let opener = builder(app.handle(), "opener", WebviewUrl::External("about:blank".parse().unwrap()))
             .on_new_window(move |_, features| {
-                open_popup(&handle, "opener", &format!("{POPUP_PREFIX}{}", count.fetch_add(1, Ordering::Relaxed)), features)
+                open_popup(&handle, "opener", &format!("{POPUP_PREFIX}{}", count.fetch_add(1, Ordering::Relaxed)), features, |_| {})
             })
             .build()
             .unwrap();

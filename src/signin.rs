@@ -5,13 +5,17 @@
 //! sends a signed-in user on to the store. On Epic the user may also claim by hand in it, which the attempt log follows. For Prime Gaming it opens on the offer to link the Epic account at, while that is
 //! needed (src/claim/link.rs).
 
+mod popups;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use popups::{Popups, Step};
 use serde_json::{Value, json};
+use tauri::webview::NewWindowResponse;
 use tauri::{Manager, RunEvent, Url, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Outcome, Tracker, now_ms};
@@ -58,6 +62,8 @@ enum SigninEvent {
     Page { event: PageEvent, is_after_close: bool },
     Probed(String),
     Popup(Url),
+    /// By the label of the popup's window.
+    PopupStep(String, Step),
     CloseAsked,
     Destroyed,
 }
@@ -110,7 +116,13 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
             let on_popup = move |url, features| {
                 let _ = popups.send(SigninEvent::Popup(url));
                 let label = format!("{}{}", store_window::POPUP_PREFIX, count.fetch_add(1, Ordering::Relaxed));
-                store_window::open_popup(&opener, WINDOW, &label, features)
+                let (steps, name) = (popups.clone(), label.clone());
+                let on_page = move |url| drop(steps.send(SigninEvent::PopupStep(name.clone(), Step::At(url))));
+                let response = store_window::open_popup(&opener, WINDOW, &label, features, on_page);
+                if let NewWindowResponse::Create { .. } = response {
+                    let _ = popups.send(SigninEvent::PopupStep(label, Step::Opened));
+                }
+                response
             };
             let on_event = move |event| {
                 let _ = pages.send(SigninEvent::Page { event, is_after_close: false });
@@ -118,7 +130,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let mut signin = Signin { store, is_sign_in, was_signed_out, closed: None, showing, site, link_page, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None };
+                let mut signin = Signin { store, is_sign_in, was_signed_out, closed: None, showing, site, link_page, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None, popups: Popups::default() };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
             });
@@ -147,6 +159,14 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
         }
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == WINDOW => {
             let _ = closed.send(SigninEvent::Destroyed);
+        }
+        RunEvent::WindowEvent { label, event, .. } if label.starts_with(store_window::POPUP_PREFIX) => {
+            let step = match event {
+                WindowEvent::CloseRequested { .. } => Step::CloseAsked,
+                WindowEvent::Destroyed => Step::Gone,
+                _ => return,
+            };
+            let _ = closed.send(SigninEvent::PopupStep(label, step));
         }
         // The thread above ends it, once the log is written.
         RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
@@ -283,6 +303,7 @@ struct Signin {
     tracker: Tracker,
     user_agent: Option<String>,
     signed_in_since: Option<Instant>,
+    popups: Popups,
 }
 
 impl Signin {
@@ -336,6 +357,11 @@ impl Signin {
                 Ok(SigninEvent::Probed(raw)) => self.observe(&raw),
                 // Only the origin: a sign-in address carries tokens.
                 Ok(SigninEvent::Popup(url)) => self.log.record(&Event::Popup { origin: url.origin().ascii_serialization() }),
+                Ok(SigninEvent::PopupStep(label, step)) => {
+                    if let Some(event) = self.popups.note(label, step, self.closed.is_some()) {
+                        self.log.record(&event);
+                    }
+                }
                 Ok(SigninEvent::CloseAsked) => {
                     self.closed.get_or_insert(Closed { at: Instant::now(), is_read: false });
                     let _ = self.window.hide();
@@ -348,7 +374,7 @@ impl Signin {
         if is_about_sign_in(self.is_sign_in, self.was_signed_out, self.store, &self.storage) {
             forget_problem(self.store, &mut self.storage);
         }
-        self.tracker.close().iter().for_each(|event| self.log.record(event));
+        self.tracker.close().iter().chain(&self.popups.rest()).for_each(|event| self.log.record(event));
         self.log.record(&Event::WindowClosed);
     }
 
