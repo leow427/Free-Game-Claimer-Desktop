@@ -7,11 +7,17 @@ use crate::attempts;
 use crate::storage::Storage;
 use crate::upstream::{UPSTREAM, epic_product_key};
 
+/// Each store's list, by `Store::id`.
+const LISTS: [(&str, &str); 5] = [
+    ("epic", "local:epicGames"),
+    ("steam", "local:steamGames"),
+    ("gog", "local:gogGames"),
+    ("indiegala", "local:indieGalaGames"),
+    ("prime", "local:primeGamingGames"),
+];
+
 fn games(storage: &Storage) -> impl Iterator<Item = &Value> {
-    ["local:epicGames", "local:steamGames", "local:gogGames", "local:indieGalaGames", "local:primeGamingGames"]
-        .into_iter()
-        .filter_map(|key| storage.get(key).as_array())
-        .flatten()
+    LISTS.iter().filter_map(|(_, list)| storage.get(list).as_array()).flatten()
 }
 
 fn is_same_page(link: &str, url: &Url) -> bool {
@@ -49,7 +55,7 @@ pub fn is_noted(storage: &Storage, product: &str) -> bool {
 }
 
 /// How many listed games could still be claimed. As upstream's `useCurrentGames`, less those the window marks as claimed,
-/// not available here or not free yet.
+/// not available here or not free yet. Upstream lists Epic's and Steam's games also when the user has switched them off.
 pub fn unclaimed(storage: &Storage, now: u64) -> usize {
     let is_noted = |game: &Value| {
         let key = game["link"].as_str().and_then(epic_product_key);
@@ -64,7 +70,9 @@ pub fn unclaimed(storage: &Storage, now: u64) -> usize {
         let is_marked = ["claimed", "unavailable", "future"].iter().any(|mark| game[mark] == true);
         !is_marked && !is_noted(game) && !was_claimed(game) && end_of(game).is_none_or(|end| end > now)
     };
-    games(storage).filter(is_open).count()
+    let is_on = |id: &str| UPSTREAM.stores.iter().any(|store| store.id == id && store.is_switched_on(storage));
+    let lists = LISTS.iter().filter(|(id, _)| is_on(id)).filter_map(|(_, list)| storage.get(list).as_array());
+    lists.flatten().filter(is_open).count()
 }
 
 /// Epic's link of a product in its list of free games.
@@ -188,10 +196,25 @@ mod tests {
         assert_eq!(unclaimed(&storage, now), 2, "one with no end, and not the one the account has");
         let gog = json!([{ "title": "G", "platform": "GOG", "link": "https://www.gog.com/en/game/g" }]);
         storage.set("local:gogGames", gog).unwrap();
+        storage.set("local:gogCheck", json!(true)).unwrap();
         storage.set("local:claimHistory", json!([{ "title": "G", "platform": "Steam" }])).unwrap();
         assert_eq!(unclaimed(&storage, now), 3);
         storage.set("local:claimHistory", json!([{ "title": "G", "platform": "GOG" }])).unwrap();
         assert_eq!(unclaimed(&storage, now), 2, "claimed before, which its list does not say");
+    }
+
+    #[test]
+    fn games_of_a_store_that_is_switched_off_do_not_count_as_found() {
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-switched-off-test-missing/storage.json")).unwrap();
+        storage.keep_nothing();
+        // Upstream lists Epic's and Steam's games also when the user has switched them off.
+        storage.set("local:epicGames", json!([{ "title": "E", "link": "https://store.epicgames.com/en-US/p/e" }])).unwrap();
+        storage.set("local:steamGames", json!([{ "title": "S", "link": "https://store.steampowered.com/app/1" }])).unwrap();
+        assert_eq!(unclaimed(&storage, 0), 2);
+        storage.set("local:epicCheck", json!(false)).unwrap();
+        assert_eq!(unclaimed(&storage, 0), 1);
+        storage.set("local:steamCheck", json!(false)).unwrap();
+        assert_eq!(unclaimed(&storage, 0), 0);
     }
 
     #[test]
