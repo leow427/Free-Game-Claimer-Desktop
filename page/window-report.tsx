@@ -33,17 +33,17 @@ function goesTo({ contact, hasDiagnostics, includesLog }: Draft): string {
     const parts = [
         "your words",
         ...(hasContact ? ["your email address"] : []),
-        "FGCD's version",
+        "Lootnap's version",
         "your system",
         ...(hasDiagnostics ? ["diagnostics"] : []),
-        ...(includesLog ? ["FGCD's log"] : []),
+        ...(includesLog ? ["Lootnap's log"] : []),
     ];
     const list = `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-    return `Goes to FGCD's developer: ${list}.${hasContact ? "" : " It's anonymous unless you add your email."}`;
+    return `Goes to Lootnap's developer: ${list}.${hasContact ? "" : " It's anonymous unless you add your email."}`;
 }
 
 const preview = ({ fields }: Report) =>
-    ["To: FGCD's developer, through Formspree", ...(fields.email ? [`Reply to: ${fields.email}`] : []), `Subject: ${fields._subject}`, "", fields.message].join("\n");
+    ["To: Lootnap's developer, through Formspree", ...(fields.email ? [`Reply to: ${fields.email}`] : []), `Subject: ${fields._subject}`, "", fields.message].join("\n");
 
 let open: (about: string | null) => void;
 
@@ -146,8 +146,8 @@ function ReportForm() {
                     </label>
                     <Switch label="Include diagnostics" isOn={draft.hasDiagnostics} onChange={(hasDiagnostics) => change({ hasDiagnostics })}
                         hint="Each store's state, the schedule, recent activity and game titles." />
-                    <Switch label="Include FGCD's log" isOn={draft.includesLog} onChange={(includesLog) => change({ includesLog })}
-                        hint="What FGCD did and when: checks, claims, games, the store windows you opened and Epic's game pages you visited in them. No passwords, cookies or account names." />
+                    <Switch label="Include Lootnap's log" isOn={draft.includesLog} onChange={(includesLog) => change({ includesLog })}
+                        hint="What Lootnap did and when: checks, claims, games, the store windows you opened and Epic's game pages you visited in them. No passwords, cookies or account names." />
                 </fieldset>
                 <details onToggle={(event) => setIsPreviewOpen(event.currentTarget.open)}>
                     <summary>What will be sent</summary>
@@ -156,7 +156,7 @@ function ReportForm() {
                 <p className="report-status" role="status">{NOTICES[status]}</p>
                 {status === "failed" && (
                     <p className="health-dialog__detail">
-                        GitHub needs an account, and anyone can read a report there. Your email address and FGCD's log stay out of it.
+                        GitHub needs an account, and anyone can read a report there. Your email address and Lootnap's log stay out of it.
                     </p>
                 )}
                 <div ref={actions} className="health-dialog__actions">

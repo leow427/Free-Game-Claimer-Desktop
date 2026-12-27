@@ -1,5 +1,5 @@
-// FGCD in the container, where its window is a web page behind a login (docs/container.md): whether a person who has only their browser
-// can sign in, solve a captcha, claim and see how FGCD is doing. Their clicks go through the page to the store's window.
+// Lootnap in the container, where its window is a web page behind a login (docs/container.md): whether a person who has only their browser
+// can sign in, solve a captcha, claim and see how Lootnap is doing. Their clicks go through the page to the store's window.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -19,7 +19,7 @@ const listed = (title) => ({ title, platform: "Epic Games", link: `https://store
 /** One after another: the page shows the container's one screen, with every window on it. */
 const onPage = (name, kind, play) => ({
     name: `the page: ${name}`,
-    isElsewhere: !process.env.FGCD_CONTAINER,
+    isElsewhere: !process.env.LOOTNAP_CONTAINER,
     isAlone: true,
     async play({ store, app }) {
         const { storage, ...visitorKind } = kind;
@@ -118,7 +118,7 @@ export const cases = [
         await visitor.panel(true, RUN_MS);
 
         await visitor.goAway();
-        // FGCD notices within a second that nobody is there.
+        // Lootnap notices within a second that nobody is there.
         await wait(2_000);
         process.kill([...user.processes].find(({ name }) => name === "claim").pid, "SIGKILL");
         await until("the end of the claim run", () => ![...user.processes].some(({ name }) => name === "claim"));
@@ -194,7 +194,7 @@ export const cases = [
         await visitor.button("Send report").click();
         await visitor.reads("Couldn't send the report.");
         const [tab] = await Promise.all([visitor.page.waitForEvent("popup"), visitor.button("Report on GitHub instead").click()]);
-        await tab.waitForURL(/^https:\/\/github\.com\/leow427\/Free-Game-Claimer-Desktop\/issues\/new\?.*lantern/);
+        await tab.waitForURL(/^https:\/\/github\.com\/leow427\/Lootnap\/issues\/new\?.*lantern/);
         await tab.close();
         await visitor.button("Send report").click();
         await visitor.reads("Sent. Thank you for the report.");

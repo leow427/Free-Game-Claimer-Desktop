@@ -2,13 +2,13 @@
 
 An implicit state machine is a lifecycle where what may happen next depends on what happened before, and no single type names all
 of its states and moves. The state is spread over flags, `Option`s, times, files and which `await` is pending. This file lists the
-ones in FGCD and in the extension it hosts, and where they reach a state nobody meant.
+ones in Lootnap and in the extension it hosts, and where they reach a state nobody meant.
 
 The code is `main` at 8e5cd21 (0.1.0) with `upstream/` at 00fe1b4, before anything was fixed, and every line number is of that
 version. `UP/` stands for `upstream/wxt-dev-wxt/entrypoints/`. [What became of the findings](#what-became-of-them) says what is
 different since.
 
-There are 81: 45 are FGCD's, three of them for development and releases only, and 36 are upstream's. They hold 127 findings, 10 of
+There are 81: 45 are Lootnap's, three of them for development and releases only, and 36 are upstream's. They hold 127 findings, 10 of
 which are suspicions. Most are rare or small; the table below has the ones that are worth a fix.
 
 ## How far to trust it
@@ -24,8 +24,8 @@ which are suspicions. Most are rare or small; the table below has the ones that 
 
 Worked through on Dec 26 2026. Each finding has one of these words behind its number:
 
-- *Fixed* (68). FGCD's own, and the code no longer does what the entry says. F1.6 is the one suspicion among them.
-- *Guarded* (8). The flaw is in upstream's code and still there; FGCD now keeps the harm away from outside.
+- *Fixed* (68). Lootnap's own, and the code no longer does what the entry says. F1.6 is the one suspicion among them.
+- *Guarded* (8). The flaw is in upstream's code and still there; Lootnap now keeps the harm away from outside.
 - *Left* (17), for the reasons below.
 - *Upstream's* (34). Only its developer can change them. None has been reported yet: that needs the owner's word.
 
@@ -48,7 +48,7 @@ menu (F1.6), the first question for notifications (F23.1) and closing a sign-in 
 | F32.1? | A second report does no harm |
 | F39.3 | Harmless until the format of `storage.json` changes. Whoever changes it has to end the old tray first |
 
-Of F11.1 one part is left: a game claimed on another device, which FGCD does not hear of before its next claim page.
+Of F11.1 one part is left: a game claimed on another device, which Lootnap does not hear of before its next claim page.
 
 ## What to look at first
 
@@ -57,11 +57,11 @@ Ordered by what it cost the user. All are fixed or guarded, but for U24.1 in num
 | | What goes wrong | Where |
 |---|---|---|
 | **Something is lost for good** | | |
-| 1 | A Prime Gaming code that was revealed is only in the page's address until the store's redeem page has tried it. If that page does not load, nothing in FGCD knows that there was a code, and Amazon counts the offer as claimed | [U27.1](#u27) |
+| 1 | A Prime Gaming code that was revealed is only in the page's address until the store's redeem page has tried it. If that page does not load, nothing in Lootnap knows that there was a code, and Amazon counts the offer as claimed | [U27.1](#u27) |
 | 2 | A Steam key won on IndieGala's wheel is marked as handled before it is read. A crash, or a prize that shows after more than 8 s, and no later run opens it | [U23.1](#u23), [U24.1](#u24) |
 | 3 | Removing a code in the main window can erase one that a claim run saves at that moment | [F31.1](#f31) |
-| 4 | Microsoft codes: hidden when the user is not signed in there, and FGCD has no sign-in for Microsoft. Off by default | [U30.1](#u30) |
-| 5 | Windows: an update that is cut off while it copies leaves no whole `fgcd.exe`, and nothing puts the old one back | [F41.1](#f41) |
+| 4 | Microsoft codes: hidden when the user is not signed in there, and Lootnap has no sign-in for Microsoft. Off by default | [U30.1](#u30) |
+| 5 | Windows: an update that is cut off while it copies leaves no whole `lootnap.exe`, and nothing puts the old one back | [F41.1](#f41) |
 | **It stops claiming, and says little** | | |
 | 6 | A sign-in window closed within a second of signing in leaves "signed out" behind. For Epic, scheduled runs then skip the store until the user acts | [F28.1](#f28) |
 | 7 | A background page that hangs, or crashes on Windows or Linux, holds the run and every sign-in for up to 2 hours | [F1.1](#f1) |
@@ -70,7 +70,7 @@ Ordered by what it cost the user. All are fixed or guarded, but for U24.1 in num
 | 10 | A captcha solved in the last seconds before Epic's 2-minute deadline loses the claim, and the game does not count as needing the user | [U19.1](#u19) |
 | 11 | An Epic page that reloads just after it was told to claim ends without a word, and the game waits a day | [U14.1](#u14) |
 | **It says something wrong** | | |
-| 12 | A game the user claims by hand after three quiet tries still "needs you" every day, and ends as "FGCD didn't claim these" | [F11.1](#f11) |
+| 12 | A game the user claims by hand after three quiet tries still "needs you" every day, and ends as "Lootnap didn't claim these" | [F11.1](#f11) |
 | 13 | A Prime Gaming code that waits for the user is reported as "its page ended without a report" | [F9.1](#f9) |
 | 14 | Quit and reopen during a run: the new tray does not know of the run, and refuses a sign-in instead of queuing it | [F18.2](#f18) |
 | 15 | A click can be dropped without an answer when a scheduled run starts in the same second | [F20.1](#f20) |
@@ -80,21 +80,21 @@ Ordered by what it cost the user. All are fixed or guarded, but for U24.1 in num
 - **The note comes after the step that needs it, or before the step it vouches for.** U27.1 saves the code too late. U23.1, F16.1,
   F17.1, U3.1 and U13.1 write "done" too early.
 - **An end that nobody hears.** Exit codes reach only the parent process (F18.2, F39.1). Several of upstream's scripts close their
-  tab without a report, and FGCD can only say "its page ended without a report" (F9.1, U14.1, U22.1, U25.1, U27.2).
+  tab without a report, and Lootnap can only say "its page ended without a report" (F9.1, U14.1, U22.1, U25.1, U27.2).
 - **Read, change, write in two steps** on a list that two processes or two tabs share (F31.1, U8.1, U27.3, U30.3, U31.1).
 - **"Not started by me" taken for "nothing runs".** The tray knows only its own child. After Quit and reopen it is wrong about a
   run, a sign-in or an update that goes on (F17.1, F18.2, F22.2, F39.1). Asking at its start whether `webview.lock` is held would
   settle most.
 - **A flag that can be set and never cleared** (F10.1, F34.1, F22.1, F1.3).
 
-**Where a type would pay.** Four places in FGCD, in this order: the end of one game's claim together with what becomes of its note
+**Where a type would pay.** Four places in Lootnap, in this order: the end of one game's claim together with what becomes of its note
 and its `pending.json` entry, read together with upstream's own record and the store's switch (F9 to F12); the tray's process slot
 (F18); the run's phase with the reason for its end (F1); "signed in, out or unknown" with its moves in one module (F28, F30). Most
 others need one line moved, not a type.
 
-## FGCD's own machines
+## Lootnap's own machines
 
-### The claim run (`fgcd claim`)
+### The claim run (`lootnap claim`)
 
 #### F1
 **The run, from start to exit.** Implicit: `webview.lock`, `is_started`, `product`, `tabs`, `failure`, `fired`
@@ -113,7 +113,7 @@ watchdog, kill)
   (`UP/background.ts:510-528`); the next run repairs them (`UP/background.ts:320-331`). Until then the "…" hides a store's
   problem in the menu (`src/tray/menu.rs:95-103`), and as the next run starts, the window shows the old count, "Claiming 3 of 5"
   (`src/window.rs:361`).
-- **F1.4** *Fixed.* `fgcd claim <address>`, which is also the menu's "Claim X", claims nothing while Epic is switched off, and
+- **F1.4** *Fixed.* `lootnap claim <address>`, which is also the menu's "Claim X", claims nothing while Epic is switched off, and
   ends with 0 and no reason (`UP/background.ts:1505`, `UP/background.ts:1541-1545`, `src/claim.rs:301-309`).
 - **F1.5** *Fixed.* A dry run can show the real "new games" notice (`src/claim/calls.rs:65-68`).
 - **F1.6?** *Fixed.* macOS: Cmd+Q in a claim window that is shown may end the run at once, with 0 and without `finish`. The tray
@@ -216,12 +216,12 @@ is under 3 hours old
   notice comes back daily and ends as a miss.
 - **F11.2** *Fixed.* A retry that ends in another way, such as "Epic sells it", changes nothing: `end_claim` knows "has the
   game" and "needs the user" only (`src/claim/store_pages.rs:299-308`).
-- **F11.3** *Fixed.* The 3-hour retry of a giveaway about to end can be lost. Upstream counts from before the tab opens, FGCD
+- **F11.3** *Fixed.* The 3-hour retry of a giveaway about to end can be lost. Upstream counts from before the tab opens, Lootnap
   from the claim's end, which can be 12 minutes later (`src/flow.rs:116-124`).
-- **F11.4** *Fixed.* A checkout by hand does not count for the 3 hours between checkouts: `fgcd:lastEpicCheckout` has one
-  writer, the claim run (`src/claim/store_pages.rs:233-235`). `fgcd log` does count it.
+- **F11.4** *Fixed.* A checkout by hand does not count for the 3 hours between checkouts: `lootnap:lastEpicCheckout` has one
+  writer, the claim run (`src/claim/store_pages.rs:233-235`). `lootnap log` does count it.
 - **F11.5** *Fixed.* A dry run logs a miss that it does not keep (`src/claim.rs:255-257`). Trivial.
-- **F11.6** *Fixed.* Needs a kill at the wrong moment: upstream notes a game as claimed at once, FGCD settles its entry only
+- **F11.6** *Fixed.* Needs a kill at the wrong moment: upstream notes a game as claimed at once, Lootnap settles its entry only
   when the tab closes (`src/claim/store_pages.rs:299-308`). If the run dies in between, upstream never opens the game again, not
   even for "Claim X" (`UP/background.ts:1456-1457`, `UP/background.ts:1556-1559`), so the entry stays until it ends as a miss.
 - **F11.7** *Fixed.* Switching Epic off does not end the wait. Neither the menu nor the notices look at the switch
@@ -229,7 +229,7 @@ is under 3 hours old
 
 #### F12
 **The note of a try, kept or taken back.** Implicit: a time per game in `epicClaimAttempts`, `steamClaimAttempts` and three more,
-written by upstream before it opens the page and by FGCD after.
+written by upstream before it opens the page and by Lootnap after.
 
 none → resting (24 h, or 3 h for Epic near the end) → due
 
@@ -240,13 +240,13 @@ none → resting (24 h, or 3 h for Epic near the end) → due
   Prime Gaming that costs the day (`src/claim/store_pages.rs:281-285`).
 
 #### F13
-**The renewal of Epic's sign-in inside a run.** Implicit: `is_renewal_tried`, `renewal`, `reload`, `fgcd:epicWasSignedIn`
+**The renewal of Epic's sign-in inside a run.** Implicit: `is_renewal_tried`, `renewal`, `reload`, `lootnap:epicWasSignedIn`
 (`src/claim/renewal.rs:17-33`).
 
 ruled out | available → running (60 s) → reloading → over. No hazard proven; [the design](renew-epic-sign-in.md) names most moves.
 
 #### F14
-**The Epic account's link at Amazon.** Implicit: `needs_link`, then `fgcd:epicLinkPage` (`src/claim/link.rs:12-46`).
+**The Epic account's link at Amazon.** Implicit: `needs_link`, then `lootnap:epicLinkPage` (`src/claim/link.rs:12-46`).
 
 not known to be missing → asked for ⇄ dormant → being linked → linked
 
@@ -256,13 +256,13 @@ not known to be missing → asked for ⇄ dormant → being linked → linked
 ### When things run
 
 #### F15
-**An alarm of upstream's, as FGCD keeps it.** Implicit: `fgcd:alarms` against the clock (`src/schedule.rs:26-42`), and the run's
+**An alarm of upstream's, as Lootnap keeps it.** Implicit: `lootnap:alarms` against the clock (`src/schedule.rs:26-42`), and the run's
 memory of what `fired`.
 
 not set → waiting → due → fired → set anew or dropped. Its hazard is F1.2.
 
 #### F16
-**The first run and the version event.** Implicit: `fgcd:upstreamVersion`, `firstClaimAt`, `lastOpened`, `welcomePending`.
+**The first run and the version event.** Implicit: `lootnap:upstreamVersion`, `firstClaimAt`, `lastOpened`, `welcomePending`.
 
 new → half an hour's wait → over · older version stored → told of the update → current
 
@@ -276,11 +276,11 @@ new → half an hour's wait → over · older version stored → told of the upd
 
 not due → due → held (just woken, offline, another process, under 15 minutes since the last) → started
 
-- **F17.1** *Fixed.* With "when FGCD starts" the one check of this start is used up before it is known whether the process runs
+- **F17.1** *Fixed.* With "when Lootnap starts" the one check of this start is used up before it is known whether the process runs
   (`src/tray.rs:657-660`, `src/schedule.rs:105`). A start that fails, or finds the lock taken, is not repeated.
 - **F17.2** *Fixed.* An `offline_since` from days ago is not cleared while "Claim automatically" is off, so the hour's wait for
   a network is skipped later (`src/tray.rs:416-421`).
-- **F17.3** *Fixed.* macOS and Linux, a new user without a network: changing how often FGCD checks, before the first run, sets
+- **F17.3** *Fixed.* macOS and Linux, a new user without a network: changing how often Lootnap checks, before the first run, sets
   an alarm. The first look-up then no longer counts as due and waits a whole interval (`src/window.rs:393-396`,
   `src/schedule.rs:104-105`).
 
@@ -324,7 +324,7 @@ free → asked → running → free · refused with a text
   claimed (`UP/background.ts:1516`).
 
 #### F21
-**One running FGCD, and "open the window".** Implicit: `tray.lock`, `open.request`, the start's arguments.
+**One running Lootnap, and "open the window".** Implicit: `tray.lock`, `open.request`, the start's arguments.
 
 none running → running (with a request on disk) → ending, still with the lock
 
@@ -346,7 +346,7 @@ nothing to say → due (held while away, or while a run goes on) → told
   for clicks (`src/tray.rs:129`).
 
 #### F23
-**Whether FGCD can show a notification.** Implicit: `are_notices_allowed`, `are_notices_denied`, `did_notice_fail`,
+**Whether Lootnap can show a notification.** Implicit: `are_notices_allowed`, `are_notices_denied`, `did_notice_fail`,
 `notices_looked_at` (`src/tray.rs:243-248`).
 
 not asked → allowed ⇄ denied · failing, rests
@@ -363,10 +363,10 @@ not asked → allowed ⇄ denied · failing, rests
 
 not settled → on ⇄ off · refused · out of step
 
-- **F24.1** *Fixed.* The tray reads the system once, at its start. A change made outside FGCD is not seen until its next start,
+- **F24.1** *Fixed.* The tray reads the system once, at its start. A change made outside Lootnap is not seen until its next start,
   and the tray's word overrules the window's right first value (`src/tray.rs:285`, `src/window.rs:115`).
 - **F24.2** *Left.* The first-steps card goes on describing the old position. Small.
-- **F24.3?** *Left.* macOS and Windows can switch a login entry off without removing it. FGCD looks only whether the entry is
+- **F24.3?** *Left.* macOS and Windows can switch a login entry off without removing it. Lootnap looks only whether the entry is
   there (`src/autostart.rs:14-16`), so it would go on showing "on". Not tried.
 
 #### F25
@@ -374,8 +374,8 @@ not settled → on ⇄ off · refused · out of step
 
 in its place → moved, untold → told
 
-- **F25.1** *Fixed.* An update that waits for the window to close restarts FGCD from the old path. If the app was moved
-  meanwhile, no FGCD is left and nobody is told. Rare.
+- **F25.1** *Fixed.* An update that waits for the window to close restarts Lootnap from the old path. If the app was moved
+  meanwhile, no Lootnap is left and nobody is told. Rare.
 
 #### F26
 **The menu as drawn, against what is so.** Implicit: `shown` (`src/tray.rs:255`).
@@ -386,7 +386,7 @@ must be drawn → true → out of date (up to a second)
   If the list changed in that second, another game is claimed. Rare.
 
 #### F27
-**The last run the menu shows.** Implicit: `fgcd:lastRun`. none → a claim → anything else, which a later quiet run may replace. No
+**The last run the menu shows.** Implicit: `lootnap:lastRun`. none → a claim → anything else, which a later quiet run may replace. No
 hazard found.
 
 ### The store windows and the main window's page
@@ -417,7 +417,7 @@ unknown → signed in → signed out · forgotten when a sign-in window opens or
 
 - **F30.1** *Fixed.* Signing in through "Open store" leaves the "!" and "The last run met a problem with a store"
   (`src/signin.rs:275-277`).
-- **F30.2** *Fixed.* "Start over" removes `fgcd:sessionsOf`, so the next start of the tray forgets every sign-in made since
+- **F30.2** *Fixed.* "Start over" removes `lootnap:sessionsOf`, so the next start of the tray forgets every sign-in made since
   (`src/sessions.rs:36-48`).
 - **F30.3** *Fixed.* "No Prime membership" stays after signing in with an account that has it, until the next run. Display only
   (`src/signin.rs:177-184`).
@@ -425,7 +425,7 @@ unknown → signed in → signed out · forgotten when a sign-in window opens or
 - **F30.5** *Left.* macOS, development builds only: a run that outlives its tray writes its sign-ins into another build's
   record.
 - **F30.6** *Left.* Prime Gaming switched on in the window stays "unknown" until the next run. In a browser upstream's
-  background looks at once (`UP/background.ts:286-288`); FGCD's stand-in does that only for the switch for new games
+  background looks at once (`UP/background.ts:286-288`); Lootnap's stand-in does that only for the switch for new games
   (`page/window-storage.ts:29-33`).
 
 #### F31
@@ -479,7 +479,7 @@ whole → too long → being shortened → whole · torn tail
   (`src/attempts.rs:158-164`).
 
 #### F36
-**An attempt as `fgcd log` pieces it together.** Implicit: `checkout_started` and `attempt_ended`, matched by count. started →
+**An attempt as `lootnap log` pieces it together.** Implicit: `checkout_started` and `attempt_ended`, matched by count. started →
 ended · never ended
 
 - **F36.1** *Fixed.* An end whose start was cut off by shortening hides a real unfinished checkout
@@ -522,10 +522,10 @@ installed
 same version → new one in place, known | not known → leaving → handed off → new one runs
 
 - **F39.1** *Fixed.* Only the exit code of the tray's own child tells it. After Quit and reopen during an update (known, in
-  [releasing.md](releasing.md)), or `fgcd update` by hand, the old tray goes on until its next start: from then on the look runs
+  [releasing.md](releasing.md)), or `lootnap update` by hand, the old tray goes on until its next start: from then on the look runs
   the new program, which finds nothing newer.
 - **F39.2** *Fixed.* The old tray starts the new one as its last act (`src/tray.rs:209-214`). If that one ends at once, nobody
-  sees it. `fgcd version` answers before anything is loaded (`src/main.rs:44-47`), so passing it proves little.
+  sees it. `lootnap version` answers before anything is loaded (`src/main.rs:44-47`), so passing it proves little.
 - **F39.3** *Left.* While the main window stays open the old tray waits, and starts runs of the new version
   (`src/tray.rs:475-478`). Harmless until the format of `storage.json` changes: the old tray could then not read it
   (`src/storage.rs:131-133`).
@@ -538,20 +538,20 @@ one deleted
   That the check is for Windows and Linux only is documented.
 
 #### F41
-**The program's place on Windows.** Implicit: which of `fgcd.exe` and `fgcd-old.exe` exist (`src/update/windows.rs:39-48`).
+**The program's place on Windows.** Implicit: which of `lootnap.exe` and `lootnap-old.exe` exist (`src/update/windows.rs:39-48`).
 
 at rest → made way → copying → stand-in → installing → new, not asked yet → new
 
 - **F41.1** *Fixed.* The program is renamed first and copied back after. Cut off in between, by a power cut or a
-  shutdown, there is no whole `fgcd.exe`, and only a running FGCD could put it right. Copying to `fgcd-old.exe` first would
+  shutdown, there is no whole `lootnap.exe`, and only a running Lootnap could put it right. Copying to `lootnap-old.exe` first would
   leave a whole one at every step, if Windows lets the running file be replaced that way.
 - **F41.2?** *Left.* After "it does not start" the old program comes back, but Windows goes on listing the new version. From the
   installer's template, which was not checked a second time.
-- **F41.3?** *Left.* An FGCD that the user starts during the installation runs from the copy that the installer writes over
+- **F41.3?** *Left.* A Lootnap that the user starts during the installation runs from the copy that the installer writes over
   (`src/update/windows.rs:42-43`). Not known: whether the installer ends it first.
 
 #### F42
-**The versions folder on Linux.** Implicit: folder names, `FGCD_PACKAGED` (`src/update/linux.rs:20-51`).
+**The versions folder on Linux.** Implicit: folder names, `LOOTNAP_PACKAGED` (`src/update/linux.rs:20-51`).
 
 package only → unpacking → newer one in place → handed over · the newest does not start. The order of the steps makes every crash
 safe.
@@ -575,9 +575,9 @@ being written → fresh → older than a source
   version that stops halfway leaves new installers beside the first run's signatures, and the command that publishes takes them
   by name.
 
-## Upstream's machines, as they run in FGCD
+## Upstream's machines, as they run in Lootnap
 
-Nothing in `upstream/` is FGCD's to change. FGCD can guard against some of these from outside; the rest can be reported.
+Nothing in `upstream/` is Lootnap's to change. Lootnap can guard against some of these from outside; the rest can be reported.
 
 ### The background
 
@@ -588,12 +588,12 @@ Nothing in `upstream/` is FGCD's to change. FGCD can guard against some of these
 idle → gate → starting → checking, store by store → finishing · left over
 
 - **U1.1** *Upstream's.* The lock is taken before the `try` that lets it go (`UP/background.ts:502-514`). If one of the writes
-  between them fails, as on a full disk, the lock stays, and in FGCD the run lasts to its 2-hour limit.
+  between them fails, as on a full disk, the lock stays, and in Lootnap the run lasts to its 2-hour limit.
 - **U1.2** *Upstream's.* "Claim now" empties every list first (`UP/background.ts:1090`). A store whose look-up then fails shows
   no games until a later run.
 - **U1.3** *Upstream's.* A failed extra source of Epic's counts Epic as not reached, although its games were claimed
   (`UP/background.ts:1411`, `UP/background.ts:665`). If no other store was reached, a hidden run repeats about every 15 minutes.
-- **U1.4** *Upstream's.* In a browser only: a scheduled check can start during "Claim now". In FGCD a run is a process of its
+- **U1.4** *Upstream's.* In a browser only: a scheduled check can start during "Claim now". In Lootnap a run is a process of its
   own.
 
 #### U2
@@ -601,7 +601,7 @@ idle → gate → starting → checking, store by store → finishing · left ov
 due → due · retry waiting
 
 - **U2.1** *Upstream's.* After the clock is set back, upstream finds nothing due until it has caught up
-  (`UP/utils/scheduling.ts:19-24`). FGCD guards its own times against this, so it starts runs that do nothing.
+  (`UP/utils/scheduling.ts:19-24`). Lootnap guards its own times against this, so it starts runs that do nothing.
 
 #### U3
 **A store's claim queue, and Epic's one at a time.** Half-explicit: `ClaimStop`, `TabWaitOutcome` (`UP/utils/claimPacing.ts:22`).
@@ -638,7 +638,7 @@ counted → settled. No hazard proven.
 **The badge.** Implicit: its text is the state. seen → "…" → "!" · a number · "✓"
 
 - **U7.1** *Upstream's.* The "!" for a code that waits is replaced at the run's end (`UP/background.ts:690-706`). Harmless in
-  FGCD, which lists the codes itself.
+  Lootnap, which lists the codes itself.
 
 #### U8
 **A store's health.** Half-explicit: `HealthProblem`, `HealthStage` (`UP/utils/health.ts:10-19`). Whether a problem stands comes
@@ -670,7 +670,7 @@ Its hazards are F1.5, F23.2, F23.3 and F31.5.
 unknown → known → asked directly · answered · failed → claims page
 
 - **U12.1** *Fixed.* Upstream knows a regional account by a redirect whose type is "opaqueredirect"
-  (`UP/utils/primeGamingApi.ts:281`). FGCD's answer never has that type (`page/host.ts:39`). The first run of such an account
+  (`UP/utils/primeGamingApi.ts:281`). Lootnap's answer never has that type (`page/host.ts:39`). The first run of such an account
   shows Prime Gaming as not reached; the claims page then finds the site.
 
 #### U13
@@ -720,7 +720,7 @@ order seen → ordered → consented → done · not free · refused · out of t
 - **U18.1** *Upstream's.* The last wait is not followed by a last look (`UP/epic.content.ts:536-597`). It matters when the
   computer sleeps during a checkout. The next try finds the game in the library.
 - **U18.2?** *Upstream's.* A dry run clicks "Get" as well (`UP/epic.content.ts:223`), and upstream says that "Get" can complete
-  at once, without a checkout (`UP/utils/epicPurchaseDone.ts:4-5`). FGCD promises that nothing is ordered. In the dry run on
+  at once, without a checkout (`UP/utils/epicPurchaseDone.ts:4-5`). Lootnap promises that nothing is ordered. In the dry run on
   record nothing was. Not known: when Epic skips the checkout.
 - **U18.3?** *Upstream's.* The words of a confirmation are looked for in the whole page, so a game's own text could count as
   "done" (`UP/utils/epicPurchaseDone.ts:26`).
@@ -730,7 +730,7 @@ order seen → ordered → consented → done · not free · refused · out of t
 user → just gone → 3 s of settling · unsolved
 
 - **U19.1** *Guarded.* Passing a captcha adds no time. Solved in the last 4 s or so, the claim ends as "refused" or "unfinished"
-  while the checkout could go on (`UP/epic.content.ts:558-600`, `UP/utils/epicClaimEnd.ts:33-39`). FGCD then clears
+  while the checkout could go on (`UP/epic.content.ts:558-600`, `UP/utils/epicClaimEnd.ts:33-39`). Lootnap then clears
   `needs_user`, so the game is not left for the user. The three captchas on record went away 122 and 123 s after "Get"; the
   deadline is at 120.
 
@@ -773,7 +773,7 @@ done for today · signed out
 #### U26
 **An IndieGala freebie.** Half-explicit: `ClaimReport`. pending → tried → done · blocked
 
-- **U26.1** *Upstream's.* "Unauthorized" means two things: upstream keeps "signed in", FGCD reports "not signed in" for the same
+- **U26.1** *Upstream's.* "Unauthorized" means two things: upstream keeps "signed in", Lootnap reports "not signed in" for the same
   answer (`UP/utils/indieGalaGiveaway.ts:123`).
 
 #### U27
@@ -782,7 +782,7 @@ done for today · signed out
 
 - **U27.1** *Guarded.* The page leaves with the code in the address and saves nothing first
   (`UP/primegaming.content.ts:233-246`). Amazon counts the offer as claimed, so no run opens it again. [todo.md](todo.md) has
-  the rule: "A revealed code must not be lost". FGCD is told the new address (`src/claim/store_pages.rs:66`) and could keep the
+  the rule: "A revealed code must not be lost". Lootnap is told the new address (`src/claim/store_pages.rs:66`) and could keep the
   code until it is redeemed or saved. For Legacy Games upstream saves it first.
 - **U27.2** *Upstream's.* Every end without a claim is silent (`UP/primegaming.content.ts:173-216`).
 - **U27.3** *Upstream's.* Two offers' tabs can lose each other's "claimed" mark in the list. Cosmetic.
@@ -802,7 +802,7 @@ redeemed. No hazard of its own.
 redeemed · kept for the user · stale
 
 - **U30.1** *Guarded.* A stashed code that no form reads is not on the list of codes, so neither window nor tray shows it
-  (`UP/microsoft.content.ts:52-55`). FGCD has no sign-in for Microsoft, which makes this the likely case.
+  (`UP/microsoft.content.ts:52-55`). Lootnap has no sign-in for Microsoft, which makes this the likely case.
 - **U30.2** *Guarded.* The place is emptied before the code is saved (`UP/microsoft.content.ts:87-119`). A crash in between
   loses it.
 - **U30.3** *Guarded.* Two offers at once mix up or erase a code.
@@ -813,14 +813,14 @@ redeemed · kept for the user · stale
 - **U31.1** *Upstream's.* Two offers at once can end each other's entry (`UP/legacygames.content.ts:66-67`,
   `UP/legacygames.content.ts:100-101`). The code itself stays on the list.
 
-### The popup, FGCD's main window
+### The popup, Lootnap's main window
 
-A browser's popup lives for seconds. FGCD's window can stay open for days, so whatever upstream decides "once, as the popup opens"
+A browser's popup lives for seconds. Lootnap's window can stay open for days, so whatever upstream decides "once, as the popup opens"
 goes stale.
 
 #### U32
 **A card's "Claim" button.** Implicit: `isStarted` (`UP/components/GameCard.tsx:38`). ready → started → gone · ready again. Its
-hazard in FGCD is F20.2.
+hazard in Lootnap is F20.2.
 
 - **U32.1** *Upstream's.* In a browser only: a pick that is refused stays "started".
 
@@ -834,7 +834,7 @@ none
   (`src/claim/calls.rs:134-137`).
 
 #### U34
-**Asking for a store's site access.** Half-explicit: `AccessRequestOutcome`. In FGCD the answer is always yes, so only off and on
+**Asking for a store's site access.** Half-explicit: `AccessRequestOutcome`. In Lootnap the answer is always yes, so only off and on
 are left. No hazard found.
 
 #### U35
@@ -845,7 +845,7 @@ compared
 - **U35.2** *Upstream's.* While the very first window stays open, no game is ever new.
 
 #### U36
-**Opening a problem report.** Implicit. FGCD puts its own form in its place (F32).
+**Opening a problem report.** Implicit. Lootnap puts its own form in its place (F32).
 
 ## What is saved, and who writes it
 
@@ -853,19 +853,19 @@ The claim run, the store windows and the updater exclude each other through `web
 `tray.lock`. The main window takes no lock. So `storage.json` can have three writers at once: the tray, the main window, and a run
 or a store window. Each write is safe by itself (`src/storage.rs:103-124`); a read followed by a write is not (F31.1).
 
-**FGCD's own keys in `storage.json`**
+**Lootnap's own keys in `storage.json`**
 
 | Key | Written by | No value means | Machine |
 |---|---|---|---|
-| `fgcd:alarms` | run, main window | upstream has never run: look at once | F15, F17 |
-| `fgcd:lastRun` | run | "No run yet" | F27 |
-| `fgcd:badge` | run, main window, store window | no mark | U7 |
-| `fgcd:upstreamVersion` | run | a new user | F16 |
-| `fgcd:sessionsOf` | tray | the sign-ins may be another program's | F30 |
-| `fgcd:epicWasSignedIn` | run | nothing to renew | F13 |
-| `fgcd:epicLinkPage` | run, sign-in window | no link needed, or not known | F14 |
-| `fgcd:lastEpicCheckout` | run | no game is held | F11 |
-| `fgcd:format` | everyone who saves | an older file, accepted | F34 |
+| `lootnap:alarms` | run, main window | upstream has never run: look at once | F15, F17 |
+| `lootnap:lastRun` | run | "No run yet" | F27 |
+| `lootnap:badge` | run, main window, store window | no mark | U7 |
+| `lootnap:upstreamVersion` | run | a new user | F16 |
+| `lootnap:sessionsOf` | tray | the sign-ins may be another program's | F30 |
+| `lootnap:epicWasSignedIn` | run | nothing to renew | F13 |
+| `lootnap:epicLinkPage` | run, sign-in window | no link needed, or not known | F14 |
+| `lootnap:lastEpicCheckout` | run | no game is held | F11 |
+| `lootnap:format` | everyone who saves | an older file, accepted | F34 |
 
 **Upstream's keys that more than one process writes.** Upstream's background and the store pages count as the run here.
 
@@ -880,7 +880,7 @@ or a store window. Each write is safe by itself (`src/storage.rs:103-124`); a re
 | `welcomePending` | run, main window | F16, U33 |
 | `notifyNewGames`, `notifiedGames` | main window, run | U11 |
 
-`epicClaimAttempts` and `steamClaimAttempts` have one process and two writers in it, upstream's code and FGCD's (F12).
+`epicClaimAttempts` and `steamClaimAttempts` have one process and two writers in it, upstream's code and Lootnap's (F12).
 
 **Files beside it**
 
@@ -889,7 +889,7 @@ or a store window. Each write is safe by itself (`src/storage.rs:103-124`); a re
 | `pending.json` | run | F11 |
 | `tray.json` | tray | F22, F24, F38 |
 | `attempts.jsonl` | run, store window, tray, updater | F35 |
-| `open.request` | a second start of FGCD | F21 |
+| `open.request` | a second start of Lootnap | F21 |
 | `signin.request` | tray | F18 |
 | `storage.damaged.json` | tray, once the user starts over; a second one replaces the first | F34 |
 | the program itself, and what lies beside it | updater | F40, F41, F42 |
@@ -900,7 +900,7 @@ parent and its child, and are gone with either.
 
 ## Where docs and comments differed from the code
 
-FGCD's own are corrected, or true by now. The last two are upstream's.
+Lootnap's own are corrected, or true by now. The last two are upstream's.
 
 | Where | It says | The code |
 |---|---|---|

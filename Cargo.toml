@@ -1,6 +1,7 @@
 [package]
-name = "fgcd"
+name = "lootnap"
 version = "0.1.1"
+default-run = "lootnap"
 edition = "2024"
 description = "Background service that claims free games from Epic, Steam and other stores"
 license = "GPL-3.0-only"

@@ -3,7 +3,7 @@ const SHOWN_MS = 8_000;
 
 // There from the start: a screen reader tells only what changes in it.
 const line = document.createElement("p");
-line.className = "fgcd-notice";
+line.className = "lootnap-notice";
 line.setAttribute("role", "status");
 document.body.append(line);
 let timer: ReturnType<typeof setTimeout>;

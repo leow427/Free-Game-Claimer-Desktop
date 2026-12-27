@@ -1,5 +1,5 @@
-//! The attempt log: what FGCD, upstream's scripts in claim runs and the owner's own checkouts did, one JSON object per
-//! line. `tracker` follows a checkout by hand in the sign-in window, `summary` is what `fgcd log` prints.
+//! The attempt log: what Lootnap, upstream's scripts in claim runs and the owner's own checkouts did, one JSON object per
+//! line. `tracker` follows a checkout by hand in the sign-in window, `summary` is what `lootnap log` prints.
 
 #[cfg(test)]
 mod acceptance;
@@ -33,7 +33,7 @@ pub enum Outcome {
     Unknown,
 }
 
-/// Who drove the checkout: the owner by hand in the sign-in window, or upstream's script in `fgcd claim`.
+/// Who drove the checkout: the owner by hand in the sign-in window, or upstream's script in `lootnap claim`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
@@ -91,7 +91,7 @@ pub enum Event {
     },
     ClaimRunStarted { trigger: &'static str, product: Option<String> },
     /// A message upstream's script sent: its action and, for `reportHealth`, the problem, the detail key and the
-    /// checkout steps FGCD knows from its note. Never the rest of that free text.
+    /// checkout steps Lootnap knows from its note. Never the rest of that free text.
     Report {
         store: String,
         product: Option<String>,
@@ -153,7 +153,7 @@ impl Log {
     pub fn record(&mut self, event: &Event) {
         let line = log_line(event, now_ms());
         if let Err(error) = self.append(&line) {
-            eprintln!("fgcd: could not write the attempt log: {error}");
+            eprintln!("lootnap: could not write the attempt log: {error}");
         }
         // println! panics, and so ends a claim run, once nobody reads stdout.
         let _ = writeln!(std::io::stdout(), "{line}");
@@ -181,14 +181,14 @@ impl Log {
     /// Drops the oldest lines of a log that has grown too large.
     pub fn trim(&self) {
         if let Err(error) = trim_file(&self.path) {
-            eprintln!("fgcd: could not shorten the attempt log: {error}");
+            eprintln!("lootnap: could not shorten the attempt log: {error}");
         }
     }
 }
 
 /// In place, since other processes have the file open: after a rename they would write to one nobody reads. They append,
 /// so their next line goes to the new end, and the lock keeps them from writing meanwhile. What can go wrong: a run
-/// started by an FGCD from before the lock may lose a line written in these milliseconds; stopped halfway, the
+/// started by a Lootnap from before the lock may lose a line written in these milliseconds; stopped halfway, the
 /// file keeps its newest lines and has a torn line and some lines twice.
 fn trim_file(path: &Path) -> std::io::Result<()> {
     // Not the log's own handle, which can write at the end only.
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn the_newest_lines_of_the_log_are_whole() {
-        let directory = std::env::temp_dir().join(format!("fgcd-newest-test-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("lootnap-newest-test-{}", std::process::id()));
         let path = directory.join("attempts.jsonl");
         assert!(newest_lines(&path, 100).is_err(), "no log yet");
         fs::create_dir_all(&directory).unwrap();
@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn a_line_after_a_torn_one_starts_anew() {
-        let directory = std::env::temp_dir().join(format!("fgcd-append-test-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("lootnap-append-test-{}", std::process::id()));
         let path = directory.join("attempts.jsonl");
         let mut log = Log::open(&path).unwrap();
         log.append("1").unwrap();
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn trimming_keeps_the_newest_lines_and_loses_none_written_meanwhile() {
-        let directory = std::env::temp_dir().join(format!("fgcd-log-test-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("lootnap-log-test-{}", std::process::id()));
         let path = directory.join("attempts.jsonl");
         let log = Log::open(&path).unwrap();
         fs::write(&path, "{\"small\":true}\n").unwrap();

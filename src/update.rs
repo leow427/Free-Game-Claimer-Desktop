@@ -1,4 +1,4 @@
-//! `fgcd update`: looks for a newer FGCD and puts it in this one's place, in a process of its own like all that is not
+//! `lootnap update`: looks for a newer Lootnap and puts it in this one's place, in a process of its own like all that is not
 //! the tray. The tray starts it once a day, and then starts itself again. Only what is signed with the key whose public
 //! half is in tauri.conf.json gets installed. How it takes the old one's place is each system's own, in `platform`.
 
@@ -27,7 +27,7 @@ pub const EXIT_NOT_INSTALLED: i32 = 5;
 
 /// For the look-up and the download each.
 const NETWORK_LIMIT: Duration = Duration::from_secs(10 * 60);
-/// For the two together: no claim run starts meanwhile, also when FGCD is quit and opened again. Longer than their own.
+/// For the two together: no claim run starts meanwhile, also when Lootnap is quit and opened again. Longer than their own.
 const LIMIT: Duration = Duration::from_secs(25 * 60);
 /// For each step of putting it in place that may wait for something: from there on the process is never ended halfway.
 const STEP_LIMIT: Duration = Duration::from_secs(5 * 60);
@@ -61,7 +61,7 @@ pub fn own_exe() -> std::io::Result<PathBuf> {
     std::env::current_exe().map(|exe| replaced(&exe).unwrap_or(exe))
 }
 
-/// Whether an installer has put another version in this one's place, which only Linux lets it while FGCD runs.
+/// Whether an installer has put another version in this one's place, which only Linux lets it while Lootnap runs.
 pub fn is_replaced() -> bool {
     std::env::current_exe().is_ok_and(|exe| replaced(&exe).is_some_and(|exe| exe.exists()))
 }
@@ -117,11 +117,11 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log) -> ! {
             EXIT_UPDATED
         }
         Err(Failed::Check(error)) => {
-            eprintln!("fgcd: could not look for an update: {error}");
+            eprintln!("lootnap: could not look for an update: {error}");
             1
         }
         Err(Failed::Download { version, error }) => {
-            eprintln!("fgcd: could not download the update: {error}");
+            eprintln!("lootnap: could not download the update: {error}");
             log.record(&Event::UpdateFailed { version, reason: "the download did not finish" });
             1
         }
@@ -152,7 +152,7 @@ fn update(app: &tauri::AppHandle, data_dir: &Path) -> Result<Option<String>, Fai
     let version = update.version.clone();
     #[cfg(target_os = "macos")]
     if !platform::is_replaceable() {
-        return Err(Failed::Install { version, reason: "FGCD may not replace itself where it is" });
+        return Err(Failed::Install { version, reason: "Lootnap may not replace itself where it is" });
     }
     let offered = update.clone();
     // This checks its signature.
@@ -160,7 +160,7 @@ fn update(app: &tauri::AppHandle, data_dir: &Path) -> Result<Option<String>, Fai
     let file = within(LIMIT.saturating_sub(started.elapsed()), download).map_err(|error| match error {
         Error::Reqwest(_) | Error::Network(_) => Failed::Download { version: version.clone(), error: error.to_string() },
         _ => {
-            eprintln!("fgcd: the update is refused: {error}");
+            eprintln!("lootnap: the update is refused: {error}");
             Failed::Install { version: version.clone(), reason: "the new version is not signed as it should be" }
         }
     })?;
@@ -225,8 +225,8 @@ mod tests {
 
     #[test]
     fn a_replaced_program_is_known_by_its_name() {
-        assert_eq!(replaced(Path::new("/usr/bin/fgcd (deleted)")), Some("/usr/bin/fgcd".into()));
-        assert_eq!(replaced(Path::new("/usr/bin/fgcd")), None);
+        assert_eq!(replaced(Path::new("/usr/bin/lootnap (deleted)")), Some("/usr/bin/lootnap".into()));
+        assert_eq!(replaced(Path::new("/usr/bin/lootnap")), None);
         assert!(!is_replaced());
         assert_eq!(own_exe().unwrap(), std::env::current_exe().unwrap());
     }

@@ -1,5 +1,5 @@
-//! Linux: the package's program belongs to root, and FGCD never asks for a password. So the new version's package is
-//! unpacked into FGCD's data folder, and the package's program hands over to the newest version there whenever it starts.
+//! Linux: the package's program belongs to root, and Lootnap never asks for a password. So the new version's package is
+//! unpacked into Lootnap's data folder, and the package's program hands over to the newest version there whenever it starts.
 
 use std::fs::{self, File};
 use std::io;
@@ -15,10 +15,10 @@ use tauri_plugin_updater::Update;
 /// In the data folder, with a folder for each version.
 const VERSIONS: &str = "versions";
 /// Within the package.
-const PROGRAM: &str = "usr/bin/fgcd";
+const PROGRAM: &str = "usr/bin/lootnap";
 const OWN: &str = env!("CARGO_PKG_VERSION");
 /// Names the package's program to the version it handed over to.
-const PACKAGED: &str = "FGCD_PACKAGED";
+const PACKAGED: &str = "LOOTNAP_PACKAGED";
 
 /// Not for a build that is in no package.
 pub fn is_installed() -> bool {
@@ -27,12 +27,12 @@ pub fn is_installed() -> bool {
 
 /// The program to start and to name in Start at login: it stays where it is, and knows the newest version.
 pub fn packaged() -> Option<PathBuf> {
-    std::env::var_os(PACKAGED).map(PathBuf::from)
+    std::env::var_os(PACKAGED).or_else(|| std::env::var_os(crate::old_name::PACKAGED)).map(PathBuf::from)
 }
 
 /// Goes on as the newest version, if that is not this one. Comes back if there is none or it does not start, as when the
 /// system has lost a library that only it needs.
-// shortcut: a running FGCD that was handed over to does not see that a newer package was installed by hand, until it is
+// shortcut: a running Lootnap that was handed over to does not see that a newer package was installed by hand, until it is
 // started again. Watch the package's program too if that bothers someone.
 pub fn hand_over(data_dir: &Path) {
     if !is_installed() {
@@ -43,13 +43,13 @@ pub fn hand_over(data_dir: &Path) {
     };
     // Also, two programs that each take the other for the newer one would go on for ever.
     if !super::starts_as(&program, &version) {
-        return eprintln!("fgcd: {} does not start", program.display());
+        return eprintln!("lootnap: {} does not start", program.display());
     }
     let Ok(packaged) = super::own_exe() else {
         return;
     };
     let error = Command::new(&program).args(std::env::args_os().skip(1)).env(PACKAGED, packaged).exec();
-    eprintln!("fgcd: cannot start {}: {error}", program.display());
+    eprintln!("lootnap: cannot start {}: {error}", program.display());
 }
 
 /// The newest version in `versions` that is newer than `own`, and its program.
@@ -66,7 +66,7 @@ fn found(versions: &Path) -> impl Iterator<Item = Version> {
 
 pub fn install(update: &Update, file: &[u8], data_dir: &Path) -> Result<(), &'static str> {
     put(file, &update.version, &data_dir.join(VERSIONS)).map_err(|error| {
-        eprintln!("fgcd: cannot install the update: {error}");
+        eprintln!("lootnap: cannot install the update: {error}");
         "the new version could not be put in place"
     })
 }
@@ -96,7 +96,7 @@ fn put(package: &[u8], version: &str, versions: &Path) -> io::Result<()> {
     fs::rename(unpacked, place)
 }
 
-/// Removes the versions before this one, unless this is a build that is in no package: they are the installed FGCD's.
+/// Removes the versions before this one, unless this is a build that is in no package: they are the installed Lootnap's.
 pub fn clean_up(data_dir: &Path) {
     if is_installed() {
         remove_older(&data_dir.join(VERSIONS), OWN);
@@ -115,7 +115,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("fgcd-{name}-test-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("lootnap-{name}-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         folder
@@ -130,7 +130,7 @@ mod tests {
         fs::create_dir_all(root.join("DEBIAN")).unwrap();
         fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        let control = "Package: fgcd-test\nVersion: 1\nArchitecture: all\nMaintainer: nobody\nDescription: none\n";
+        let control = "Package: lootnap-test\nVersion: 1\nArchitecture: all\nMaintainer: nobody\nDescription: none\n";
         fs::write(root.join("DEBIAN/control"), control).unwrap();
         let file = folder.join("made.deb");
         assert!(Command::new("dpkg-deb").arg("--build").args([&root, &file]).output().unwrap().status.success());
@@ -144,7 +144,7 @@ mod tests {
         for name in ["0.2.0", "0.10.0", "0.9.0", "unpacked", "package.deb"] {
             fs::create_dir(versions.join(name)).unwrap();
         }
-        assert_eq!(newest(&versions, "0.1.0"), Some(("0.10.0".into(), versions.join("0.10.0/usr/bin/fgcd"))));
+        assert_eq!(newest(&versions, "0.1.0"), Some(("0.10.0".into(), versions.join("0.10.0/usr/bin/lootnap"))));
         assert_eq!(newest(&versions, "0.10.0"), None, "it would start itself over and over");
         assert_eq!(newest(&versions, "1.0.0"), None, "a newer package was installed by hand");
         fs::remove_dir_all(versions).unwrap();

@@ -1,7 +1,7 @@
-//! `fgcd signin <store>`: the store's own sign-in page in a window, in a process of its own that ends with the
-//! window. FGCD never sees the password. Upstream's scripts run in it only to record whether the store is signed in,
+//! `lootnap signin <store>`: the store's own sign-in page in a window, in a process of its own that ends with the
+//! window. Lootnap never sees the password. Upstream's scripts run in it only to record whether the store is signed in,
 //! and once they do, it closes by itself.
-//! `fgcd open <store>` is the same window to look around in, which stays open and changes no settings: the sign-in page
+//! `lootnap open <store>` is the same window to look around in, which stays open and changes no settings: the sign-in page
 //! sends a signed-in user on to the store. On Epic the user may also claim by hand in it, which the attempt log follows. For Prime Gaming it opens on the offer to link the Epic account at, while that is
 //! needed (src/claim/link.rs).
 
@@ -137,7 +137,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
             // The limit above needs the app to answer, which it does not while a page's file dialog is open.
             std::thread::spawn(|| {
                 std::thread::sleep(TIME_LIMIT + Duration::from_secs(5 * 60));
-                let _ = writeln!(std::io::stderr(), "fgcd: the store window did not end by itself");
+                let _ = writeln!(std::io::stderr(), "lootnap: the store window did not end by itself");
                 std::process::exit(1);
             });
             Ok(())
@@ -188,7 +188,7 @@ fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
             _ => format!("Sign in to {name} with your email and password, and tick \"Remember me\""),
         },
         Showing::SignedIn => return format!("Signed in to {name}. This window closes by itself."),
-        Showing::Store => format!("{name} (Free Game Claimer Desktop)"),
+        Showing::Store => format!("{name} (Lootnap)"),
         Showing::Link => "Click \"Get game\", then agree on Epic's page to link your Epic account".into(),
         Showing::Linked => return "Your Epic account is linked. You can close this window.".into(),
     };
@@ -215,7 +215,7 @@ fn turn_on(store: &Store, storage: &mut Storage) {
     let toggles = if *storage.get("local:gogCheck") == true { &store.toggles_with_gog } else { &store.toggles };
     for toggle in toggles {
         if let Err(error) = storage.set(&format!("local:{toggle}"), json!(true)) {
-            eprintln!("fgcd: could not switch {} on: {error}", store.platform);
+            eprintln!("lootnap: could not switch {} on: {error}", store.platform);
         }
     }
 }
@@ -227,7 +227,7 @@ fn forget_sign_in(store: &Store, storage: &mut Storage) {
     if *storage.get(&login_key) == true
         && let Err(error) = storage.set(&login_key, Value::Null)
     {
-        eprintln!("fgcd: could not clear {login_key}: {error}");
+        eprintln!("lootnap: could not clear {login_key}: {error}");
     }
 }
 
@@ -244,7 +244,7 @@ fn forget_problem(store: &Store, storage: &mut Storage) {
     };
     for key in forgotten {
         if let Err(error) = storage.set(key, Value::Null) {
-            eprintln!("fgcd: could not clear {key}: {error}");
+            eprintln!("lootnap: could not clear {key}: {error}");
         }
     }
 }
@@ -260,7 +260,7 @@ fn note_checkout(events: &[Event], address: &str, now: u64, storage: &mut Storag
     if events.iter().any(|event| matches!(event, Event::CheckoutStarted { .. }))
         && let Err(error) = storage.set(LAST_EPIC_CHECKOUT_KEY, json!(now))
     {
-        eprintln!("fgcd: could not save {LAST_EPIC_CHECKOUT_KEY}: {error}");
+        eprintln!("lootnap: could not save {LAST_EPIC_CHECKOUT_KEY}: {error}");
     }
     let is_claimed = events.iter().any(|event| matches!(event, Event::AttemptEnded { outcome: Outcome::Claimed, .. }));
     let Some(key) = epic_product_key(address).filter(|_| is_claimed) else {
@@ -270,7 +270,7 @@ fn note_checkout(events: &[Event], address: &str, now: u64, storage: &mut Storag
     if pending.games.contains_key(&key) {
         pending.settle(&key);
         if let Err(error) = pending.save(data_dir) {
-            eprintln!("fgcd: could not save what waits for the user: {error}");
+            eprintln!("lootnap: could not save what waits for the user: {error}");
         }
     }
 }
@@ -390,7 +390,7 @@ impl Signin {
         let attempts = link::attempts_once_linked(&self.storage).map(|attempts| (link::ATTEMPTS_KEY, attempts));
         for (key, value) in attempts.into_iter().chain([(link::LINK_PAGE_KEY, Value::Null)]) {
             if let Err(error) = self.storage.set(key, value) {
-                eprintln!("fgcd: could not save {key}: {error}");
+                eprintln!("lootnap: could not save {key}: {error}");
             }
         }
         self.show(Showing::Linked);
@@ -425,7 +425,7 @@ impl Signin {
             value = self.storage.get(&entry.key).clone();
         } else if entry.kind == "storageSet" && pages::may_write(&host, &entry.key, &entry.value) {
             if let Err(error) = self.storage.set(&entry.key, entry.value.clone()) {
-                eprintln!("fgcd: could not save {}: {error}", entry.key);
+                eprintln!("lootnap: could not save {}: {error}", entry.key);
             }
             if entry.key.strip_prefix("local:") == Some(&self.store.login_key) {
                 self.note_sign_in(&entry.value);
@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn signing_in_switches_the_store_on_as_upstreams_popup_does() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         turn_on(store("prime"), &mut storage);
         assert_eq!(storage.get("local:primeGamingCheck"), true);
@@ -473,7 +473,7 @@ mod tests {
 
     #[test]
     fn opening_a_sign_in_window_forgets_only_that_stores_signed_in() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         storage.set("local:indieGalaLoggedIn", json!(true)).unwrap();
         storage.set("local:epicLoggedIn", json!(true)).unwrap();
@@ -487,7 +487,7 @@ mod tests {
 
     #[test]
     fn the_badge_goes_unless_the_store_is_still_signed_out() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         storage.set(BADGE_KEY, json!("!")).unwrap();
         storage.set("local:epicLoggedIn", json!(true)).unwrap();
@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn prime_gamings_signed_in_stays_after_its_window() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         storage.set(BADGE_KEY, json!("!")).unwrap();
         storage.set("local:primeGamingLoggedIn", json!(true)).unwrap();
@@ -522,7 +522,7 @@ mod tests {
         assert_eq!(sign_in("indiegala"), "Sign in to IndieGala with your email and password");
         assert_eq!(sign_in("prime"), "Choose Sign in on Amazon's page, use your email and password, and tick \"Keep me signed in\"");
         assert_eq!(of("epic", Showing::SignedIn), "Signed in to Epic Games. This window closes by itself.");
-        assert_eq!(of("epic", Showing::Store), "Epic Games (Free Game Claimer Desktop)");
+        assert_eq!(of("epic", Showing::Store), "Epic Games (Lootnap)");
         assert!(of("prime", Showing::Link).starts_with("Click \"Get game\""));
         assert_eq!(of("prime", Showing::Linked), "Your Epic account is linked. You can close this window.");
     }
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn a_sign_in_while_looking_around_counts_too() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         let epic = store("epic");
         assert!(is_about_sign_in(true, false, epic, &storage));
@@ -586,7 +586,7 @@ mod tests {
 
     #[test]
     fn a_new_sign_in_to_prime_gaming_may_have_prime() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         storage.set("local:primeGamingHasPrime", json!(false)).unwrap();
         forget_problem(store("prime"), &mut storage);
@@ -601,7 +601,7 @@ mod tests {
 
     #[test]
     fn a_claim_by_hand_settles_the_game_and_counts_as_a_checkout() {
-        let data_dir = std::env::temp_dir().join(format!("fgcd-by-hand-test-{}", std::process::id()));
+        let data_dir = std::env::temp_dir().join(format!("lootnap-by-hand-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data_dir);
         let mut storage = Storage::open(data_dir.join("storage.json")).unwrap();
         let mut pending = Pending::default();
@@ -630,7 +630,7 @@ mod tests {
 
     #[test]
     fn prime_gaming_signs_in_on_the_users_own_luna_site() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         storage.set("local:primeGamingRegionalHost", json!("luna.amazon.de")).unwrap();
         assert_eq!(sign_in_url(store("prime"), &storage).as_str(), "https://luna.amazon.de/claims/home");

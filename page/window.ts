@@ -1,4 +1,4 @@
-// The main window: upstream's popup, unchanged, with what a browser gives a popup supplied by FGCD.
+// The main window: upstream's popup, unchanged, with what a browser gives a popup supplied by Lootnap.
 import { call } from "./host";
 import { runEnded } from "./window-browser";
 import { isWebPage, openLink } from "./window-links";
@@ -13,10 +13,10 @@ import "@/entrypoints/popup/main.tsx";
 import "./window.css";
 
 // A line under upstream's "Checked at …", which window.css adds.
-const nextCheck = (text: string) => document.documentElement.style.setProperty("--fgcd-next-check", JSON.stringify(text));
+const nextCheck = (text: string) => document.documentElement.style.setProperty("--lootnap-next-check", JSON.stringify(text));
 
 // What Rust calls. The container's page adds to it (page/web.ts).
-Object.assign(globalThis, { __fgcd: { storageChanged, notice, nextCheck, runEnded, report: () => openProblemReport() } });
+Object.assign(globalThis, { __lootnap: { storageChanged, notice, nextCheck, runEnded, report: () => openProblemReport() } });
 
 // Every link leaves the window.
 document.addEventListener("click", async (event) => {

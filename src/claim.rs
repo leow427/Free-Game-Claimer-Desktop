@@ -1,7 +1,7 @@
-//! `fgcd claim`: one run of upstream's background.ts in a process of its own, which exits when it is done, since
+//! `lootnap claim`: one run of upstream's background.ts in a process of its own, which exits when it is done, since
 //! WebKit's helper processes only go away when the app quits.
 //!
-//! background.ts runs in a hidden page of FGCD's own (page/background.ts) and decides everything about the stores.
+//! background.ts runs in a hidden page of Lootnap's own (page/background.ts) and decides everything about the stores.
 //! This side is the browser around it: it answers that page's calls to the extension API, opens the tabs it asks
 //! for as windows, and carries the messages between it and the content scripts in them. Every click in a store page
 //! is upstream's.
@@ -51,7 +51,7 @@ use tabs::Tab;
 
 const BACKGROUND_WINDOW: &str = "background";
 const BACKGROUND_BUNDLE: &str = include_str!("../dist/background.js");
-const BACKGROUND_PAGE: &str = "<!DOCTYPE html><meta charset=\"utf-8\"><title>FGCD</title><script src=\"/background.js\"></script>";
+const BACKGROUND_PAGE: &str = "<!DOCTYPE html><meta charset=\"utf-8\"><title>Lootnap</title><script src=\"/background.js\"></script>";
 /// The page runs its own script and calls Rust, nothing else.
 const BACKGROUND_POLICY: &str = "default-src 'none'; script-src 'self'; connect-src 'self'";
 
@@ -106,7 +106,7 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
     #[cfg(target_os = "macos")]
     let builder = crate::app_menu::with_menu(builder.activate_ignoring_other_apps(false));
     let data_dir = data_dir.to_path_buf();
-    // While the run lasts, a click on what it shows opens FGCD's window, as one on the tray's does.
+    // While the run lasts, a click on what it shows opens Lootnap's window, as one on the tray's does.
     #[cfg(not(target_os = "macos"))]
     {
         let (clicks, clicked) = mpsc::channel();
@@ -128,7 +128,7 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("FGCD's own address is valid");
+            let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("Lootnap's own address is valid");
             let background = store_window::builder(app.handle(), BACKGROUND_WINDOW, WebviewUrl::CustomProtocol(address))
                 .visible(false)
                 .build()?;
@@ -142,7 +142,7 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
             std::thread::spawn(|| {
                 std::thread::sleep(RUN_TIMEOUT + Duration::from_secs(5 * 60));
                 // `eprintln!` panics when nobody reads stderr any more.
-                let _ = writeln!(std::io::stderr(), "fgcd: the run did not end by itself");
+                let _ = writeln!(std::io::stderr(), "lootnap: the run did not end by itself");
                 std::process::exit(EXIT_NO_RESULT);
             });
             Ok(())
@@ -160,7 +160,7 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
     std::process::exit(code)
 }
 
-/// FGCD's own pages and calls, for the background's window alone: a store page that asks gets nothing.
+/// Lootnap's own pages and calls, for the background's window alone: a store page that asks gets nothing.
 fn answer_own_page(label: &str, request: &Request<Vec<u8>>, responder: UriSchemeResponder, calls: &Sender<HostEvent>) {
     let respond = |status: u16, content_type: &str, body: &str| {
         Response::builder()
@@ -328,7 +328,7 @@ impl Host {
         let Some(idle_for) = self.background_state.idle_for() else {
             return false;
         };
-        // `fgcd claim <address>`: the list is read, so upstream can be asked for that one game.
+        // `lootnap claim <address>`: the list is read, so upstream can be asked for that one game.
         if let Some(product) = self.product.take() {
             return !self.claim_listed(&product);
         }
@@ -381,7 +381,7 @@ impl Host {
         self.log.record(&Event::ClaimRunEnded { summary: summary::summary(&logged, self.failure.as_deref(), &stores) });
         let mode = if self.trigger == Trigger::DryRun { " --dry-run (nothing ordered)" } else { "" };
         // Not `println!`, which panics when nobody reads stdout any more.
-        let _ = writeln!(std::io::stdout(), "fgcd claim{mode}: {summary}");
+        let _ = writeln!(std::io::stdout(), "lootnap claim{mode}: {summary}");
         i32::from(self.failure.is_some())
     }
 
@@ -428,7 +428,7 @@ impl Host {
     fn announce(&mut self, key: &str, old: &Value, new: &Value) {
         if let Some(name) = key.strip_prefix("local:") {
             let changes = json!({ name: { "oldValue": old, "newValue": new } });
-            self.eval_in_background(&format!("__fgcd.storageChanged({changes})"));
+            self.eval_in_background(&format!("__lootnap.storageChanged({changes})"));
         }
     }
 
@@ -440,7 +440,7 @@ impl Host {
         }
     }
 
-    /// FGCD's own values.
+    /// Lootnap's own values.
     fn store(&mut self, key: &str, value: Value) {
         self.update(key, |_| value);
     }
@@ -452,7 +452,7 @@ impl Host {
 
     fn update(&mut self, key: &str, change: impl FnOnce(&Storage) -> Value) {
         if let Err(error) = self.storage.update(key, change) {
-            let _ = writeln!(std::io::stderr(), "fgcd: could not save {key}: {error}");
+            let _ = writeln!(std::io::stderr(), "lootnap: could not save {key}: {error}");
         }
     }
 
@@ -461,7 +461,7 @@ impl Host {
             return;
         }
         if let Err(error) = self.pending.save(&self.data_dir) {
-            let _ = writeln!(std::io::stderr(), "fgcd: could not save the pending games: {error}");
+            let _ = writeln!(std::io::stderr(), "lootnap: could not save the pending games: {error}");
         }
     }
 
@@ -477,7 +477,7 @@ impl Host {
         if let Some(answer_to) = answer_to {
             self.open_messages.insert(key, answer_to);
         }
-        self.eval_in_background(&format!("__fgcd.receive({})", json!({ "key": key, "message": message, "sender": sender })));
+        self.eval_in_background(&format!("__lootnap.receive({})", json!({ "key": key, "message": message, "sender": sender })));
     }
 
     fn reply_to_page(&mut self, call: &Value) {

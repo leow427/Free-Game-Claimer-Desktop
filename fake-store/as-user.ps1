@@ -1,5 +1,5 @@
 # For GitHub's Windows machines, where everything has an administrator's rights: WebView2 then ignores the variables that lead
-# to the fake store. This runs a script of Node's with an ordinary user's rights, as people run FGCD, and passes on what it
+# to the fake store. This runs a script of Node's with an ordinary user's rights, as people run Lootnap, and passes on what it
 # prints and its exit code. Anything with those rights has a window of its own, hence the files.
 
 # Without this PowerShell goes on after an error and ends with 0.

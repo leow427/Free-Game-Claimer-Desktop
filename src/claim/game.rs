@@ -378,7 +378,7 @@ mod tests {
     use serde_json::json;
 
     fn claim(address: &str) -> Claim {
-        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-game-test-missing/storage.json")).unwrap();
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-game-test-missing/storage.json")).unwrap();
         storage.keep_nothing();
         let mut claim = Claim::new(&storage, &Url::parse(address).unwrap());
         claim.is_told = true;
@@ -737,7 +737,7 @@ mod tests {
         let freebie = "https://freebies.indiegala.com/a";
         let gog = "https://www.gog.com/";
         let at = "2026-12-22T00:00:00.000Z";
-        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-attempts-test-missing/storage.json")).unwrap();
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-attempts-test-missing/storage.json")).unwrap();
         storage.keep_nothing();
         storage.set("local:primeGamingClaimAttempts", json!({ a: at, b: at })).unwrap();
         storage.set("local:indieGalaClaimAttempts", json!({ freebie: at })).unwrap();

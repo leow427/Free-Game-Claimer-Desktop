@@ -1,14 +1,14 @@
-# FGCD in a container
+# Lootnap in a container
 
 The files are in `container/`. "Decided" is the owner's word. "For the owner to review" has the questions that came up while it was
-built, with the answer it was built with. What FGCD is and how it claims is in [plan.md](plan.md).
+built, with the answer it was built with. What Lootnap is and how it claims is in [plan.md](plan.md).
 
 ## What we want
 
-Somebody with a home server or a NAS starts FGCD with one file and one command, signs in to their stores once in a browser, and
+Somebody with a home server or a NAS starts Lootnap with one file and one command, signs in to their stores once in a browser, and
 then hears from it only when a store needs them.
 
-**Why:** a server is always on. FGCD on a laptop misses checks while the laptop sleeps, and a giveaway of 24 hours can end
+**Why:** a server is always on. Lootnap on a laptop misses checks while the laptop sleeps, and a giveaway of 24 hours can end
 meanwhile. It is also the way people with a server expect to install things.
 
 ## Decided
@@ -22,18 +22,18 @@ meanwhile. It is also the way people with a server expect to install things.
 
 ## How it is built (Dec 26 2026)
 
-Everything around FGCD is in a folder `container/`. In FGCD itself only its window differs there: it is a web page (part 2).
+Everything around Lootnap is in a folder `container/`. In Lootnap itself only its window differs there: it is a web page (part 2).
 
 | Question | Choice | Why |
 |---|---|---|
 | Form | One Docker image for Intel/AMD and ARM, and one compose file | Works in Docker, Podman, Portainer, Unraid, Synology and TrueNAS |
-| Base | `jlesage/baseimage-gui`, Ubuntu 24.04, a fixed version | About 100 MB. FGCD is tested on Ubuntu 24.04 already, and it gets the browser engine's fixes. LinuxServer's Selkies base does the same but is built for whole desktops, with `sudo` without a password: too much beside store sign-ins |
-| FGCD in it | Built from this repository, not from the `.deb` | FGCD's own updates are off by that |
+| Base | `jlesage/baseimage-gui`, Ubuntu 24.04, a fixed version | About 100 MB. Lootnap is tested on Ubuntu 24.04 already, and it gets the browser engine's fixes. LinuxServer's Selkies base does the same but is built for whole desktops, with `sudo` without a password: too much beside store sign-ins |
+| Lootnap in it | Built from this repository, not from the `.deb` | Lootnap's own updates are off by that |
 | Login | No start without a password. HTTPS only, reachable in the home network. The base's second way in, VNC without a password, is off | A server is used from another computer |
 | Data | One folder, `/config` | An update keeps the sign-ins |
-| Messages | A small notification program (dunst) passes FGCD's notifications to [Apprise](https://github.com/caronc/apprise), if the user gives it an address | No change in FGCD, and ntfy, Discord, Telegram, Gotify and email work with one setting |
+| Messages | A small notification program (dunst) passes Lootnap's notifications to [Apprise](https://github.com/caronc/apprise), if the user gives it an address | No change in Lootnap, and ntfy, Discord, Telegram, Gotify and email work with one setting |
 | Scheduled runs | Windows stay hidden, as on a computer | Looked at again only if Epic stalls |
-| FGCD's window | A real web page, the same one as on a computer. What the gift box's menu has is on it: how FGCD is doing, what waits, the stores | Sharp text, and it fits a phone. The owner asked for it after using the picture of a desktop (Dec 26 2026) |
+| Lootnap's window | A real web page, the same one as on a computer. What the gift box's menu has is on it: how Lootnap is doing, what waits, the stores | Sharp text, and it fits a phone. The owner asked for it after using the picture of a desktop (Dec 26 2026) |
 | A store's window | Slides into that page when it needs the user, and out when it is done | The one thing that has to be a picture |
 | Links | Open in the user's own browser | They look at the page with one |
 | Stopping | A claim that is going on gets up to a minute | It takes about 12 s |
@@ -41,16 +41,16 @@ Everything around FGCD is in a folder `container/`. In FGCD itself only its wind
 
 ## Few captchas, and stores that work
 
-What makes a store ask, as far as FGCD's own log and other projects show, and what the container does about it. Nothing here disguises
+What makes a store ask, as far as Lootnap's own log and other projects show, and what the container does about it. Nothing here disguises
 anything (AGENTS.md): it is an ordinary browser engine on an ordinary desktop, used from the user's own home.
 
 | What helps | How |
 |---|---|
-| Epic checkouts far apart: 8 of 11 within 3 hours of another met a captcha, 0 of 2 later ones | FGCD's scheduled runs do that already. The README advises against Claim now for several Epic games |
+| Epic checkouts far apart: 8 of 11 within 3 hours of another met a captcha, 0 of 2 later ones | Lootnap's scheduled runs do that already. The README advises against Claim now for several Epic games |
 | The connection the user always has | For servers at home. No VPN, no rented server. IndieGala seems to sign out a visit from another address, and here signing in and claiming use the same one |
 | The same returning visitor | The sign-ins and the browser's data are in `/config` and outlive updates |
-| One FGCD for each account | The README says to turn a store off in the other one, or both claim the same game at once |
-| A browser engine that lacks nothing | English as its language, which FGCD is tested with; the base has none. Graphics (computed, or by the server's card with `/dev/dri`), video, fonts and emoji are installed. A bare image leaves them out, and a check that draws something then fails or loops |
+| One Lootnap for each account | The README says to turn a store off in the other one, or both claim the same game at once |
+| A browser engine that lacks nothing | English as its language, which Lootnap is tested with; the base has none. Graphics (computed, or by the server's card with `/dev/dri`), video, fonts and emoji are installed. A bare image leaves them out, and a check that draws something then fails or loops |
 | A new browser engine | Ubuntu 24.04 gets WebKitGTK's newest versions. An image has to be built anew for them |
 | The user's true time zone | `TZ`. A container is in UTC unless told otherwise |
 | Somebody to solve the captcha that comes all the same | A message to the phone, then the page |
@@ -58,7 +58,7 @@ anything (AGENTS.md): it is an ordinary browser engine on an ordinary desktop, u
 ## The idea in one picture
 
 ```
-your browser  --->  the login  --->  FGCD's page  --->  FGCD  --->  a store's window  --->  the store
+your browser  --->  the login  --->  Lootnap's page  --->  Lootnap  --->  a store's window  --->  the store
                                           |                              on a virtual desktop
                                           +--- a picture of it, when it needs you ---+
                     \___________________________ the container ___________________________/
@@ -67,7 +67,7 @@ your browser  --->  the login  --->  FGCD's page  --->  FGCD  --->  a store's wi
                                          settings, log and sign-ins
 ```
 
-A container is a box with a program and everything it needs, which runs the same on any server. FGCD needs a desktop with
+A container is a box with a program and everything it needs, which runs the same on any server. Lootnap needs a desktop with
 windows, and a server has none. So the box brings a small desktop of its own, which nobody sees on a screen.
 
 ## The parts, and why each is there
@@ -76,30 +76,30 @@ windows, and a server has none. So the box brings a small desktop of its own, wh
 
 **What:** a screen that exists in memory only, and a small program that manages windows on it.
 
-**Why:** FGCD claims by opening the real store page in a real browser window. Epic answered Chromium started without any window
-with an error (plan.md, "What decides the design"), and on Linux FGCD's browser engine does not start without a screen at all. In a
+**Why:** Lootnap claims by opening the real store page in a real browser window. Epic answered Chromium started without any window
+with an error (plan.md, "What decides the design"), and on Linux Lootnap's browser engine does not start without a screen at all. In a
 scheduled run that window exists but is not shown. This is no trick to hide something: the window is real, only its screen is not.
 
-**What we know:** GitHub's Linux machines run FGCD like this against the fake store on every pull request. Measured over three
+**What we know:** GitHub's Linux machines run Lootnap like this against the fake store on every pull request. Measured over three
 rounds, all 147 cases passed.
 
-### 2. FGCD's page, and a store's window in it
+### 2. Lootnap's page, and a store's window in it
 
-**What:** FGCD's window is a web page there. When a store wants something from the user, that store's window slides into it, as a picture with
+**What:** Lootnap's window is a web page there. When a store wants something from the user, that store's window slides into it, as a picture with
 mouse and keyboard, and out again when it is done.
 
-**Why:** two things need a person, signing in and solving a captcha. Both belong to the browser inside FGCD, so they cannot be done in
-another one, and a picture of its window is the only way. Everything else needs no picture. The first version showed the whole desktop, FGCD's
+**Why:** two things need a person, signing in and solving a captcha. Both belong to the browser inside Lootnap, so they cannot be done in
+another one, and a picture of its window is the only way. Everything else needs no picture. The first version showed the whole desktop, Lootnap's
 window too: blurred on some screens, and hardly to be used on a phone.
 
-**How:** `fgcd window` opens no window in the container and serves the same page, to the container's web server only (`src/web.rs`). Both the
+**How:** `lootnap window` opens no window in the container and serves the same page, to the container's web server only (`src/web.rs`). Both the
 page and the picture are behind the login. The server tells an open page what is new. A page nobody looks at is told nothing.
 
-- **When the panel opens:** a window at work has a title that starts with FGCD's name, and stays out of the way. One that needs the user, for
+- **When the panel opens:** a window at work has a title that starts with Lootnap's name, and stays out of the way. One that needs the user, for
   a sign-in or a captcha, says so in its title. "Hide" puts it away without closing it.
-- **Which site it is:** the panel's header says it, since there is no address bar. FGCD puts it there, not the page in the window.
+- **Which site it is:** the panel's header says it, since there is no address bar. Lootnap puts it there, not the page in the window.
 - **Pasting** goes from the user's own clipboard to the window. A phone gets a button for its keyboard.
-- **Another website** can lead to the page and do nothing more with the user's login (`container/rootfs/etc/fgcd/page.conf`). A reverse proxy
+- **Another website** can lead to the page and do nothing more with the user's login (`container/rootfs/etc/lootnap/page.conf`). A reverse proxy
   has to pass the browser's `Host` on, or no store's window comes up.
 - **If the page is ever wrong,** the whole desktop is still at `/index.html`.
 
@@ -112,7 +112,7 @@ the handling of file permissions. It exists for Intel/AMD and ARM and has the MI
 
 **The price:** we depend on somebody else's project. If it ends, we build those parts ourselves.
 
-**Changed in it:** FGCD's page and a login page of our own in place of its own, and one rule for its window manager. The base lets every window fill
+**Changed in it:** Lootnap's page and a login page of our own in place of its own, and one rule for its window manager. The base lets every window fill
 the desktop. A window at work keeps the size it has on a computer, since a store lays its page out for that.
 
 ### 4. A login that cannot be left out
@@ -120,7 +120,7 @@ the desktop. A window at work keeps the size it has on a computer, since a store
 **What:** the container refuses to start without a password, without HTTPS, with VNC switched on, and with a word for these switches that
 the base does not know, since it takes such a word as no. Only the login that is set now counts, not an earlier one.
 
-**Why:** FGCD had no door to the network until now. Whoever opens this page is signed in to the user's stores, Amazon included. The base has no
+**Why:** Lootnap had no door to the network until now. Whoever opens this page is signed in to the user's stores, Amazon included. The base has no
 login unless one is set, so we have to insist on it.
 
 **The price:** one more step for the user, and a browser warning, since a home server has no official certificate.
@@ -129,7 +129,7 @@ login unless one is set, so we have to insist on it.
 
 **What:** settings, the log and the sign-ins are kept in one folder outside the container.
 
-**Why:** a container is thrown away at each update. Without the folder every update would sign the user out. On Linux FGCD keeps
+**Why:** a container is thrown away at each update. Without the folder every update would sign the user out. On Linux Lootnap keeps
 all of it in one place already.
 
 **To know:** that folder is as good as being signed in, so it does not belong in a shared backup. Other users of the server cannot look
@@ -140,21 +140,21 @@ into it.
 **What:** when a captcha waits or a store has signed the user out, a message goes to a service of the user's choice, such as
 [ntfy](https://ntfy.sh) or Discord. Off until the user sets it up.
 
-**Why:** nobody looks at FGCD's page all day. Without this a sign-out goes unnoticed and
-FGCD claims nothing for weeks.
+**Why:** nobody looks at Lootnap's page all day. Without this a sign-out goes unnoticed and
+Lootnap claims nothing for weeks.
 
-**Two ways:** a small helper in the container passes FGCD's notifications on, and FGCD stays as it is. Or FGCD sends them itself, which
+**Two ways:** a small helper in the container passes Lootnap's notifications on, and Lootnap stays as it is. Or Lootnap sends them itself, which
 is more reliable and also works outside a container, but is new code that sends something out of the app. The README promises
-that FGCD sends nothing by itself, so that text would have to change.
+that Lootnap sends nothing by itself, so that text would have to change.
 
 ### 7. Updates by a new image
 
-**What:** FGCD's own updates are off in the container. The user pulls a new image instead.
+**What:** Lootnap's own updates are off in the container. The user pulls a new image instead.
 
-**Why:** to update itself FGCD ends and starts the new version. In a container the end of the program is the end of the
+**Why:** to update itself Lootnap ends and starts the new version. In a container the end of the program is the end of the
 container. An image is also expected to be the version it says.
 
-**How:** FGCD updates itself only as a `.deb`. Built without one, it does not try.
+**How:** Lootnap updates itself only as a `.deb`. Built without one, it does not try.
 
 ### 8. A stop that waits
 
@@ -168,14 +168,14 @@ waits for a service's own `kill` program before (`services.d/app/kill`), so the 
 
 ## The big question: Epic
 
-FGCD has never claimed on Epic on Linux, in a container or not. Its real claim on Linux was a free add-on on Steam.
+Lootnap has never claimed on Epic on Linux, in a container or not. Its real claim on Linux was a free add-on on Steam.
 
 - Epic's sign-in page asked "Verify you are human" once of two times on Ubuntu, and the one time it was opened in the container
   (Dec 26 2026, from a home connection). Nobody tried to pass it.
 - [free-games-claimer](https://github.com/vogler/free-games-claimer), a similar project, advises against its own Docker image for Epic because
-  of captchas. It uses another browser engine, so this says little about FGCD.
+  of captchas. It uses another browser engine, so this says little about Lootnap.
 - [One report](https://www.gigazine.net/gsc_news/en/20260601-cloudflare-turnstile) says that Cloudflare's check goes round in circles in browsers
-  with FGCD's Linux engine. The one it names hides its graphics details, which FGCD does not.
+  with Lootnap's Linux engine. The one it names hides its graphics details, which Lootnap does not.
 
 Reading more does not answer this. **On Dec 27 2026 the owner signed in to Epic in the container,** with Google and at the second try, and a dry run
 found them signed in and met no captcha. All games were already owned, so a checkout there is still to be seen.
@@ -191,17 +191,17 @@ Questions that came up while building, each with the answer it was built with. A
    their own may ask for it. They can still put the proxy in front of the HTTPS page.
 2. **Which messages service?** All that Apprise knows, with one setting. That adds Python to the image.
 3. ~~**What does a link do, without a browser?**~~ It opens in the user's own.
-4. ~~**What does Quit do?**~~ The page has none. `docker compose stop` ends FGCD.
+4. ~~**What does Quit do?**~~ The page has none. `docker compose stop` ends Lootnap.
 5. ~~**Start at login** does nothing in a container.~~ It is gone there, in the window and in the menu (the owner, Dec 26 2026).
 6. **Do scheduled runs show their windows?** No, they stay hidden, as on a computer.
 7. **What if Epic refuses the container?** It still comes, for the other stores, and the README says so.
-8. **May FGCD run on a computer and a server for the same account?** The README advises against it.
+8. **May Lootnap run on a computer and a server for the same account?** The README advises against it.
 9. **Where does the image come from?** For now the compose file builds it on the user's server from the source. A finished image on
    GitHub's registry, built anew every week for the browser engine's fixes, is a release and waits for the owner's word. It would help:
    a server with a hard disk needs more than half an hour for the build, and downloads about 400 MB of tools for it.
 
-10. **Which language?** English only, the one FGCD is tested with. Store pages in other languages are open for FGCD as a whole.
-11. ~~**Where do the windows open?**~~ FGCD's is the page, and a store's slides into it.
+10. **Which language?** English only, the one Lootnap is tested with. Store pages in other languages are open for Lootnap as a whole.
+11. ~~**Where do the windows open?**~~ Lootnap's is the page, and a store's slides into it.
 12. **Who may read the data folder?** Only the user the container runs as, and root. The container sees to that at each start.
 
 ## What is left

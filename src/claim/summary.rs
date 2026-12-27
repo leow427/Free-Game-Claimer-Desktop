@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_store_that_never_answered_is_named() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         storage.set("local:primeGamingCheck", json!(true)).unwrap();
         let asked = |hosts: &[(&str, bool)]| hosts.iter().map(|(host, answered)| (host.to_string(), *answered)).collect();

@@ -1,5 +1,5 @@
 // The panel of the container's page with a store's window in it, which is on the container's desktop: for a sign-in, a captcha, or
-// whatever else a store wants from the user. What they click and type here goes to that window, and FGCD sees none of it.
+// whatever else a store wants from the user. What they click and type here goes to that window, and Lootnap sees none of it.
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { call } from "./host";
@@ -10,8 +10,8 @@ import { notice } from "./window-notice";
 /** Of a window's title (src/signin.rs, src/claim/store_pages.rs): the site, since there is no address bar, and what to do. */
 function describe(window: StoreWindow | undefined): [site: string, what: string] {
     if (!window) return ["", "Opening the store…"];
-    const own = "Free Game Claimer Desktop";
-    if (!window.needs_user) return [window.title.replace(`${own}: `, ""), "FGCD is at work here. You don't have to do anything."];
+    const own = "Lootnap";
+    if (!window.needs_user) return [window.title.replace(`${own}: `, ""), "Lootnap is at work here. You don't have to do anything."];
     const [, site = "", what] = /^(\S+\.\S+) - (.*)$/.exec(window.title) ?? [];
     return [site, (what ?? window.title).replace(` (${own})`, "")];
 }

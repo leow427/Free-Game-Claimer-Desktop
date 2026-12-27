@@ -39,10 +39,10 @@ static const char *noted(const char *path, char *const argv[]) {
     return "/usr/bin/true";
 }
 
-/// Without the library for what is not a copy of FGCD: a Mac that lets it into the system's own programs ends them, since
-/// theirs is another kind of code, and FGCD would take its notification for refused.
+/// Without the library for what is not a copy of Lootnap: a Mac that lets it into the system's own programs ends them, since
+/// theirs is another kind of code, and Lootnap would take its notification for refused.
 static char *const *environment_for(const char *program, char *const env[]) {
-    if (strstr(program, "fgcd") || !env) return env;
+    if (strstr(program, "lootnap") || !env) return env;
     int count = 0, kept = 0;
     while (env[count]) count++;
     char **own = calloc(count + 1, sizeof *own);
@@ -62,7 +62,7 @@ static int spawnp_noted(pid_t *pid, const char *path, const posix_spawn_file_act
     return posix_spawnp(pid, noted(path, argv), actions, attributes, argv, environment_for(path, env));
 }
 
-/// FGCD tells what it was not asked for only while somebody uses the keyboard or the mouse, and the test user does.
+/// Lootnap tells what it was not asked for only while somebody uses the keyboard or the mouse, and the test user does.
 static double idle_seconds(CGEventSourceStateID state, CGEventType type) {
     return 0;
 }

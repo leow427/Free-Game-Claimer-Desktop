@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::storage::{INSTALLED_KEY, Storage};
 
-pub const ALARMS_KEY: &str = "fgcd:alarms";
+pub const ALARMS_KEY: &str = "lootnap:alarms";
 const MINUTE_MS: u64 = 60_000;
 /// Between two runs the tray starts by itself, so one that keeps failing is not started over and over.
 const MIN_GAP_MS: u64 = 15 * MINUTE_MS;
@@ -114,7 +114,7 @@ pub fn is_run_due(alarms: &[Alarm], is_first: bool, last_start: Option<u64>, now
     had_a_rest && (is_first || alarms.iter().any(|alarm| alarm.is_due(now)))
 }
 
-/// Whether a run is due without an alarm. `is_start_checked`: a quiet run has run since FGCD's start, which counts as the
+/// Whether a run is due without an alarm. `is_start_checked`: a quiet run has run since Lootnap's start, which counts as the
 /// browser's for upstream's "on browser start", for which it sets no alarm that repeats.
 pub fn is_first_due(storage: &Storage, is_start_checked: bool) -> bool {
     if is_at_start_only(storage) { !is_start_checked } else { !has_run(storage) || alarms(storage.get(ALARMS_KEY)).is_empty() }
@@ -131,14 +131,14 @@ pub fn offline_since(is_waiting: bool, is_online: bool, since: Option<Instant>) 
 }
 
 /// Whether a run or an update check that is due may start now. `is_asked`: by the user. `awake_for`: since the last sleep,
-/// none if there was none since FGCD's start. `held_for`: how long it has been due without a network.
+/// none if there was none since Lootnap's start. `held_for`: how long it has been due without a network.
 pub fn may_start(is_asked: bool, awake_for: Option<Duration>, is_online: bool, held_for: Duration) -> bool {
     is_asked || (awake_for.is_none_or(|awake| awake >= AWAKE_FOR) && (is_online || held_for >= OFFLINE_LIMIT))
 }
 
 /// Between two looks at both clocks: the wall clock's step and `Instant`'s, which on macOS stands still during sleep
 /// (std uses CLOCK_UPTIME_RAW).
-// shortcut: on Windows `Instant` goes on during sleep, so no sleep is seen; ask the system once FGCD is tried there.
+// shortcut: on Windows `Instant` goes on during sleep, so no sleep is seen; ask the system once Lootnap is tried there.
 pub fn has_slept(wall: Duration, awake: Duration) -> bool {
     wall.saturating_sub(awake) > SLEPT_FOR
 }
@@ -237,7 +237,7 @@ fn next_check(alarms: &[Alarm], at_start_only: bool, chosen_hour: Option<u64>, n
             format!("Next check in about {hours} hour{}", if hours == 1 { "" } else { "s" })
         }
         (None, Some(hour)) if !alarms.is_empty() => format!("Next check at {hour}:00"),
-        (None, _) if at_start_only => "Next check when FGCD starts".into(),
+        (None, _) if at_start_only => "Next check when Lootnap starts".into(),
         _ => SOON.into(),
     }
 }
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_run_waits_until_the_computer_is_awake_and_online() {
-        assert!(may_start(false, None, true, Duration::ZERO), "FGCD just started");
+        assert!(may_start(false, None, true, Duration::ZERO), "Lootnap just started");
         assert!(may_start(false, Some(A_MINUTE), true, Duration::ZERO), "awake long enough");
         assert!(!may_start(false, Some(A_MINUTE - Duration::from_secs(1)), true, Duration::ZERO), "just woken");
         assert!(!may_start(false, None, false, AN_HOUR - Duration::from_secs(1)), "no network");
@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn the_next_check_may_be_at_a_start_or_a_chosen_hour() {
         let retry = alarm("retryAfterOffline", NOW + 2 * HOUR, None);
-        assert_eq!(next_check(&[], true, None, NOW), "Next check when FGCD starts");
+        assert_eq!(next_check(&[], true, None, NOW), "Next check when Lootnap starts");
         assert_eq!(next_check(std::slice::from_ref(&retry), true, None, NOW), "Next check in about 2 hours");
         // Upstream looks every hour then, only to see whether it is time.
         let look = alarm("checkFreeGames", NOW + HOUR / 2, Some(60.0));
@@ -381,7 +381,7 @@ mod tests {
     }
 
     fn storage(frequency: Value, hour: Value) -> Storage {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         storage.set("local:claimFrequency", frequency).unwrap();
         storage.set("local:claimHour", hour).unwrap();

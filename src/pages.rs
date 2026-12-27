@@ -215,7 +215,7 @@ mod tests {
             for action in ["claim", "retryEpicClaim", "claimListedGame", "updateFrequency", "updateActive", "recheckLogins"] {
                 assert!(check_message(host, &message(action, json!({}))).is_err(), "{action} on {host}");
             }
-            for key in ["local:epicClaimed", "local:epicCheck", "local:active", "local:listOnly", "local:lastOpened", "fgcd:alarms"] {
+            for key in ["local:epicClaimed", "local:epicCheck", "local:active", "local:listOnly", "local:lastOpened", "lootnap:alarms"] {
                 assert!(!may_write(host, key, &json!(true)), "{key} on {host}");
                 assert!(!may_read(host, key), "{key} on {host}");
             }

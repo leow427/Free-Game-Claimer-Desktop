@@ -1,4 +1,4 @@
-//! The main window as a web page, for FGCD's container (docs/container.md): the page and the calls of src/window.rs over HTTP, on a
+//! The main window as a web page, for Lootnap's container (docs/container.md): the page and the calls of src/window.rs over HTTP, on a
 //! socket that only the container's web server has a way to. That one asks for the login and speaks HTTPS.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::window::{Page, WindowEvent, file};
 
-const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Free Game Claimer Desktop</title>\
+const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Lootnap</title>\
     <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"><meta name=\"theme-color\" content=\"#121315\">\
     <link rel=\"icon\" href=\"/icon/48.png\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\"><link rel=\"manifest\" href=\"/site.webmanifest\">\
     <link rel=\"stylesheet\" href=\"/web.css\"><div id=\"root\"></div><script src=\"/start.js\"></script><script src=\"/web.js\"></script></html>";
@@ -22,7 +22,7 @@ const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; i
     connect-src 'self' https://formspree.io/f/mjyyanzn; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MAX_HEAD: u64 = 16 * 1024;
 const MAX_BODY: u64 = 1024 * 1024;
-/// How soon FGCD notices that a page is gone. The web server in between closes a connection that is silent for a minute.
+/// How soon Lootnap notices that a page is gone. The web server in between closes a connection that is silent for a minute.
 /// shortcut: what a page is told in its last second is lost, until somebody misses it.
 const PULSE: Duration = Duration::from_secs(1);
 
@@ -63,7 +63,7 @@ fn answer(stream: &UnixStream, events: &Sender<WindowEvent>) -> io::Result<()> {
                 let body = match replied.recv() {
                     Ok(Ok(value)) => json!({ "value": value }),
                     Ok(Err(error)) => json!({ "error": error }),
-                    Err(_) => json!({ "error": "FGCD is ending" }),
+                    Err(_) => json!({ "error": "Lootnap is ending" }),
                 };
                 write(stream, "200 OK", "application/json", body.to_string().as_bytes())
             }
@@ -86,7 +86,7 @@ fn answer(stream: &UnixStream, events: &Sender<WindowEvent>) -> io::Result<()> {
     }
 }
 
-/// What Rust does to the page in FGCD's own window, one line of JSON each: the name of a function in `__fgcd`, then what it gets.
+/// What Rust does to the page in Lootnap's own window, one line of JSON each: the name of a function in `__lootnap`, then what it gets.
 fn stream_events(mut stream: &UnixStream, page: String, events: &Sender<WindowEvent>) -> io::Result<()> {
     stream.write_all(head("200 OK", "text/event-stream").as_bytes())?;
     stream.write_all(b"X-Accel-Buffering: no\r\n\r\n")?;
@@ -239,7 +239,7 @@ mod tests {
         assert!(page.starts_with("HTTP/1.1 200 ") && page.contains("frame-ancestors 'none'") && page.ends_with("</html>"));
         let connections = POLICY.split("; ").find_map(|rule| rule.trim().strip_prefix("connect-src ")).unwrap();
         assert_eq!(connections, "'self' https://formspree.io/f/mjyyanzn");
-        assert!(ask(&events, "GET /window.js HTTP/1.0\r\n\r\n", None).starts_with("HTTP/1.1 404 "), "the page of FGCD's own window");
+        assert!(ask(&events, "GET /window.js HTTP/1.0\r\n\r\n", None).starts_with("HTTP/1.1 404 "), "the page of Lootnap's own window");
         assert!(ask(&events, "GET /icon/48.png HTTP/1.0\r\n\r\n", None).contains("image/svg+xml"));
     }
 }

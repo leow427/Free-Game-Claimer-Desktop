@@ -3,6 +3,6 @@
 # claim that is going on would lose its window. So it gets a minute to finish: webview.lock is held by whatever has a store page open.
 kill "$1"
 # Nobody is at a sign-in window any more.
-pkill -f '^/usr/bin/fgcd (signin|open) '
-lock=$XDG_DATA_HOME/io.github.leow427.fgcd/webview.lock
+pkill -f '^/usr/bin/lootnap (signin|open) '
+lock=$XDG_DATA_HOME/io.github.leow427.lootnap/webview.lock
 [ ! -e "$lock" ] || flock --timeout 60 "$lock" true

@@ -1,4 +1,4 @@
-// The test user: what a person at the computer sees of FGCD (its windows, its notifications, its menu) and does there. A
+// The test user: what a person at the computer sees of Lootnap (its windows, its notifications, its menu) and does there. A
 // part loaded into each process of the test copy (way-in/user.m on macOS) connects to this and answers, one line of JSON each way:
 //   its first line            { process: "claim", pid }        the command it was started with, or "tray"
 //   a notification            { notice: { title, body } }      instead of showing it, so a test leaves none behind
@@ -62,7 +62,7 @@ class Process {
 class User {
     /** Every notification so far, in order: { title, body }. */
     notices = [];
-    /** Every page FGCD wanted to open in the browser. */
+    /** Every page Lootnap wanted to open in the browser. */
     opened = [];
     processes = new Set();
 

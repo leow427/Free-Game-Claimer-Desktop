@@ -1,5 +1,5 @@
 // Runs the ordinary app against the fake store and counts how often it did what it should:
-//   npm run fake-store -- --on-this-screen [rounds] [--long] [--app <an fgcd program>] [--part 1/3] [how a case's name starts]
+//   npm run fake-store -- --on-this-screen [rounds] [--long] [--app <a lootnap program>] [--part 1/3] [how a case's name starts]
 // It brings windows to the front again and again, so without that word it runs on GitHub's machines only.
 // docs/claiming.md says what it shows on the screen and what it cannot tell.
 
@@ -48,7 +48,7 @@ function buildApp() {
     // Not target/debug: the owner may be running that one.
     const target = join(root, "target", "fake-store");
     execFileSync("cargo", ["build", "--locked", "--target-dir", target], { cwd: root, stdio: "inherit" });
-    return join(target, "debug", process.platform === "win32" ? "fgcd.exe" : "fgcd");
+    return join(target, "debug", process.platform === "win32" ? "lootnap.exe" : "lootnap");
 }
 
 /** What no case may end with, whatever it is about. */

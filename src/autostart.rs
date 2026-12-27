@@ -17,11 +17,30 @@ pub fn is_on(id: &str) -> Option<bool> {
     (!container::is_inside()).then(|| own_exe().is_ok_and(|exe| platform::is_on(&exe, id)))
 }
 
-/// Whether this FGCD may turn itself on: the user's own, not a development build or a test copy, which nobody wants to meet
+/// Whether this Lootnap may turn itself on: the user's own, not a development build or a test copy, which nobody wants to meet
 /// again after a restart.
 pub fn is_by_default() -> bool {
-    let is_users_own = if cfg!(target_os = "macos") { is_installed() } else { !cfg!(debug_assertions) };
-    is_users_own && !container::is_inside() && std::env::var_os("FGCD_DATA_DIR").is_none()
+    is_users_own() && !container::is_inside()
+}
+
+pub fn is_users_own() -> bool {
+    let is_release = if cfg!(target_os = "macos") { is_installed() } else { !cfg!(debug_assertions) };
+    is_release && std::env::var_os("LOOTNAP_DATA_DIR").is_none()
+}
+
+/// This program's entry takes the place of the one under the identifier `old`, if there is one.
+pub fn replace(old: &str, id: &str) -> io::Result<()> {
+    if !platform::is_there(old) {
+        return Ok(());
+    }
+    set(true, id)?;
+    platform::remove(old)
+}
+
+/// Whether that entry starts the program at `exe`.
+#[cfg(target_os = "linux")]
+pub fn starts(exe: &Path, id: &str) -> bool {
+    platform::is_on(exe, id)
 }
 
 pub fn set(on: bool, id: &str) -> io::Result<()> {
@@ -48,6 +67,10 @@ mod platform {
 
     pub fn is_on(exe: &Path, id: &str) -> bool {
         path(id).and_then(|path| fs::read_to_string(path).ok()).is_some_and(|text| text == entry(exe, id))
+    }
+
+    pub fn is_there(id: &str) -> bool {
+        path(id).is_some_and(|path| path.exists())
     }
 
     pub fn add(exe: &Path, id: &str) -> io::Result<()> {
@@ -110,7 +133,7 @@ mod platform {
                 _ => quoted.push(character),
             }
         }
-        format!("[Desktop Entry]\nType=Application\nName=Free Game Claimer Desktop\nExec=\"{quoted}\" {LOGIN_FLAG}\nTerminal=false\n")
+        format!("[Desktop Entry]\nType=Application\nName=Lootnap\nExec=\"{quoted}\" {LOGIN_FLAG}\nTerminal=false\n")
     }
 }
 
@@ -138,12 +161,16 @@ mod platform {
         reg(&["query", RUN_KEY, "/f", &entry(exe), "/d", "/e"]).is_ok_and(|found| found.contains(id))
     }
 
+    pub fn is_there(id: &str) -> bool {
+        reg(&["query", RUN_KEY, "/v", id]).is_ok()
+    }
+
     pub fn add(exe: &Path, id: &str) -> io::Result<()> {
         reg(&["add", RUN_KEY, "/v", id, "/d", &entry(exe), "/f"]).map(|_| ())
     }
 
     pub fn remove(id: &str) -> io::Result<()> {
-        if reg(&["query", RUN_KEY, "/v", id]).is_err() {
+        if !is_there(id) {
             return Ok(());
         }
         reg(&["delete", RUN_KEY, "/v", id, "/f"]).map(|_| ())
@@ -156,29 +183,29 @@ mod tests {
 
     #[test]
     fn the_launch_agent_is_a_valid_property_list() {
-        let directory = std::env::temp_dir().join(format!("fgcd-autostart-test-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("lootnap-autostart-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("agent.plist");
-        std::fs::write(&path, platform::entry(Path::new("/Applications/A & B <c>.app/Contents/MacOS/fgcd"), "x.test")).unwrap();
+        std::fs::write(&path, platform::entry(Path::new("/Applications/A & B <c>.app/Contents/MacOS/lootnap"), "x.test")).unwrap();
         let read = std::process::Command::new("/usr/bin/plutil")
             .args(["-extract", "ProgramArguments.0", "raw", "-o", "-"])
             .arg(&path)
             .output()
             .unwrap();
-        assert_eq!(String::from_utf8_lossy(&read.stdout).trim(), "/Applications/A & B <c>.app/Contents/MacOS/fgcd");
+        assert_eq!(String::from_utf8_lossy(&read.stdout).trim(), "/Applications/A & B <c>.app/Contents/MacOS/lootnap");
         std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn an_app_that_will_be_gone_does_not_start_at_login() {
-        assert!(is_temporary(Path::new("/private/var/folders/x/AppTranslocation/1/d/F G.app/Contents/MacOS/fgcd")));
-        assert!(is_temporary(Path::new("/Volumes/Free Game Claimer Desktop/F G.app/Contents/MacOS/fgcd")));
-        assert!(!is_temporary(Path::new("/Applications/F G.app/Contents/MacOS/fgcd")));
+        assert!(is_temporary(Path::new("/private/var/folders/x/AppTranslocation/1/d/F G.app/Contents/MacOS/lootnap")));
+        assert!(is_temporary(Path::new("/Volumes/Lootnap/F G.app/Contents/MacOS/lootnap")));
+        assert!(!is_temporary(Path::new("/Applications/F G.app/Contents/MacOS/lootnap")));
     }
 
     #[test]
     fn on_then_off_in_a_scratch_home() {
-        let home = std::env::temp_dir().join(format!("fgcd-autostart-home-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("lootnap-autostart-home-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", "autostart::tests::on_then_off_leaves_nothing"])
@@ -199,7 +226,7 @@ mod tests {
         assert_eq!(is_on("x.test"), Some(true));
         // What the app wrote before it was moved.
         let path = platform::path("x.test").unwrap();
-        std::fs::write(&path, platform::entry(Path::new("/elsewhere/fgcd"), "x.test")).unwrap();
+        std::fs::write(&path, platform::entry(Path::new("/elsewhere/lootnap"), "x.test")).unwrap();
         assert_eq!(is_on("x.test"), Some(false));
         set(false, "x.test").unwrap();
         assert!(!path.exists());

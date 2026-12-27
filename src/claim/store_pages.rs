@@ -24,7 +24,7 @@ const STEAM_ATTEMPTS_KEY: &str = "local:steamClaimAttempts";
 /// Like a sign-in window's: the site first, then what to do.
 fn asking_title(page: &Url, game: &str, what: &str) -> String {
     let site = page.host_str().unwrap_or_default();
-    format!("{site} - {game}: the store shows {what}. FGCD goes on by itself once it's done")
+    format!("{site} - {game}: the store shows {what}. Lootnap goes on by itself once it's done")
 }
 
 /// A checked message from a store page to the background.
@@ -89,7 +89,7 @@ impl Host {
                     && let Some(code) = codes::handed_on(&url)
                 {
                     claim.sent_code = code["code"].as_str().map(String::from);
-                    self.eval_in_background(&format!("__fgcd.codeHandedOn({code})"));
+                    self.eval_in_background(&format!("__lootnap.codeHandedOn({code})"));
                 }
             }
             // Comes only from `exchange`, as `HostEvent::Exchanged`.
@@ -167,7 +167,7 @@ impl Host {
             return match reported_sign_in(&host, &entry) {
                 Some(true) => {
                     if let Err(error) = self.store_for_page(&entry.key, entry.value) {
-                        let _ = writeln!(std::io::stderr(), "fgcd: could not save {EPIC_LOGIN_KEY}: {error}");
+                        let _ = writeln!(std::io::stderr(), "lootnap: could not save {EPIC_LOGIN_KEY}: {error}");
                     }
                     self.end_renewal(true);
                 }
@@ -301,8 +301,8 @@ impl Host {
                     if container::is_inside() {
                         let _ = tab.window.maximize();
                     }
-                    let place = if container::is_inside() { "Do it on FGCD's page." } else { "Its window is in front." };
-                    notify::show("FGCD needs you", &format!("{title}: the store shows {what}. {place}"));
+                    let place = if container::is_inside() { "Do it on Lootnap's page." } else { "Its window is in front." };
+                    notify::show("Lootnap needs you", &format!("{title}: the store shows {what}. {place}"));
                 }
             }
             // Upstream would wait for this tab for 15 minutes. A user who sees it may go on in it.
@@ -353,7 +353,7 @@ impl Host {
 
     fn save_attempts(&mut self, key: &str, attempts: Value) {
         if let Err(error) = self.store_for_page(key, attempts) {
-            let _ = writeln!(std::io::stderr(), "fgcd: could not save {key}: {error}");
+            let _ = writeln!(std::io::stderr(), "lootnap: could not save {key}: {error}");
         }
     }
 

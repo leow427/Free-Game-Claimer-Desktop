@@ -1,4 +1,4 @@
-//! `fgcd window`: the main window, upstream's popup (page/window.ts), in a process of its own that ends with it, so the
+//! `lootnap window`: the main window, upstream's popup (page/window.ts), in a process of its own that ends with it, so the
 //! tray app stays without a webview. This side is the browser around the popup: storage, links and its messages.
 //!
 //! The tray starts it and holds both ends: a line on standard output is a click for the tray (`Tray::click`), a line on
@@ -56,14 +56,14 @@ pub struct State {
 }
 
 const WINDOW: &str = "main";
-const TITLE: &str = "Free Game Claimer Desktop";
-const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Free Game Claimer Desktop</title>\
+const TITLE: &str = "Lootnap";
+const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Lootnap</title>\
     <link rel=\"stylesheet\" href=\"/window.css\"><div id=\"root\"></div><script src=\"/window.js\"></script></html>";
 /// Its own files, the games' images from the stores and the inbox for bug reports (page/window-report.tsx), nothing else;
 /// `blob:` is the Claimed tab's CSV.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src 'self' blob: https://formspree.io/f/mjyyanzn";
 /// The page's cache of game images, apart from the stores' sessions, which only one process may have open.
-const PROFILE: [u8; 16] = *b"fgcd main window";
+const PROFILE: [u8; 16] = *b"lootnap's window";
 const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 /// In the container, with the page open nowhere.
 const UNWATCHED_INTERVAL: Duration = Duration::from_secs(5);
@@ -74,9 +74,9 @@ const BACKGROUND: Color = Color(0x1f, 0x20, 0x23, 0xff);
 /// The tray's word for it, not storage's: a run that was killed leaves that set.
 pub const IS_CLAIMING_KEY: &str = "local:isClaiming";
 /// For the switch of page/window-start-at-login.tsx. Not in storage either: the system has it.
-const STARTS_AT_LOGIN_KEY: &str = "fgcd:startsAtLogin";
+const STARTS_AT_LOGIN_KEY: &str = "lootnap:startsAtLogin";
 
-pub const REPOSITORY: &str = "https://github.com/leow427/Free-Game-Claimer-Desktop";
+pub const REPOSITORY: &str = "https://github.com/leow427/Lootnap";
 // shortcut: shows the profile until GitHub Sponsors is on for the account, change it if donations go elsewhere.
 const DONATE_URL: &str = "https://github.com/sponsors/leow427";
 
@@ -98,9 +98,9 @@ pub enum WindowEvent {
     Finished,
 }
 
-/// Where the page is open: FGCD's own window, or a browser that shows the container's page.
+/// Where the page is open: Lootnap's own window, or a browser that shows the container's page.
 pub struct Page {
-    /// Comes with its writes too (page/window-storage.ts). Empty in FGCD's window, the only page there.
+    /// Comes with its writes too (page/window-storage.ts). Empty in Lootnap's window, the only page there.
     id: String,
     tell: Tell,
 }
@@ -112,7 +112,7 @@ impl Page {
         Page { id, tell: Box::new(tell) }
     }
 
-    /// Calls that function of `__fgcd` in the page. False: the page is gone.
+    /// Calls that function of `__lootnap` in the page. False: the page is gone.
     pub fn tell(&self, name: &str, args: &[Value]) -> bool {
         (self.tell)(name, args)
     }
@@ -159,7 +159,7 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
             // It has a Dock icon and a menu while it is open; the bundle says it has none.
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
-            let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("FGCD's own address is valid");
+            let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("Lootnap's own address is valid");
             let state = State { starts_at_login: autostart::is_on(&app.config().identifier), ..State::default() };
             let main = MainWindow::new(Some(app.handle().clone()), storage, log_path, state);
             let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(address))
@@ -173,12 +173,12 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
                 .initialization_script(main.start_script(""))
-                .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost"))
+                .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("lootnap.localhost"))
                 .on_page_load(move |window, payload| {
                     if payload.event() == PageLoadEvent::Finished {
                         let tell = move |name: &str, args: &[Value]| {
                             let args: Vec<String> = args.iter().map(Value::to_string).collect();
-                            let _ = window.eval(format!("__fgcd.{name}({})", args.join(", ")));
+                            let _ = window.eval(format!("__lootnap.{name}({})", args.join(", ")));
                             true
                         };
                         let _ = loads.send(WindowEvent::Loaded(Page::new(String::new(), tell)));
@@ -208,7 +208,7 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
 /// In the container: the page for the user's browsers, on a socket for the container's web server.
 #[cfg(unix)]
 pub fn serve(storage: Storage, log_path: PathBuf) -> ! {
-    let socket = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("the container has a folder for it")).join("fgcd.sock");
+    let socket = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("the container has a folder for it")).join("lootnap.sock");
     // Of the process before this one.
     let _ = std::fs::remove_file(&socket);
     let listener = std::os::unix::net::UnixListener::bind(&socket).expect("the page has its socket");
@@ -281,8 +281,8 @@ fn is_shown(key: &str) -> bool {
     key.starts_with("local:") && key != IS_CLAIMING_KEY
 }
 
-/// The page's values: the extension's, not FGCD's own. Until the first run has stored them, it gets what that run
-/// will store: the welcome card and FGCD's schedule, not upstream's.
+/// The page's values: the extension's, not Lootnap's own. Until the first run has stored them, it gets what that run
+/// will store: the welcome card and Lootnap's schedule, not upstream's.
 fn page_values(storage: &Storage) -> Map<String, Value> {
     let shown = storage.values().iter().filter(|(key, _)| is_shown(key));
     let mut values: Map<String, Value> = shown.map(|(key, value)| (key.clone(), value.clone())).collect();
@@ -337,9 +337,9 @@ fn next_check(storage: &Storage, is_claiming: bool, is_online: bool, now: u64) -
 }
 
 struct MainWindow {
-    /// Of FGCD's own window. None in the container.
+    /// Of Lootnap's own window. None in the container.
     app: Option<AppHandle>,
-    /// Those that can be told something. FGCD's window has one, once it has loaded.
+    /// Those that can be told something. Lootnap's window has one, once it has loaded.
     pages: Vec<Page>,
     storage: Storage,
     log_path: PathBuf,
@@ -399,7 +399,7 @@ impl MainWindow {
             ("IsNew", json!(is_new_user(&self.storage))),
             ("SignIns", json!(is_web.then_some(sign_ins))),
         ];
-        values.map(|(name, value)| format!("const __fgcd{name} = {value};\n")).concat()
+        values.map(|(name, value)| format!("const __lootnap{name} = {value};\n")).concat()
     }
 
     fn run(mut self, received: &Receiver<WindowEvent>) {
@@ -479,7 +479,7 @@ impl MainWindow {
         }
     }
 
-    /// Not before the page in FGCD's window has loaded: what comes until then waits for it. The container's page comes and goes.
+    /// Not before the page in Lootnap's window has loaded: what comes until then waits for it. The container's page comes and goes.
     fn may_tell(&self) -> bool {
         self.app.is_none() || !self.pages.is_empty()
     }
@@ -749,7 +749,7 @@ pub fn finished_text(run: &Value) -> Option<String> {
 }
 
 fn busy_text(is_claiming: bool) -> &'static str {
-    if is_claiming { "FGCD is still checking the stores. Try again when it's done." } else { "FGCD is busy. Close the store's window if one is open, or try again in a few minutes." }
+    if is_claiming { "Lootnap is still checking the stores. Try again when it's done." } else { "Lootnap is busy. Close the store's window if one is open, or try again in a few minutes." }
 }
 
 /// The tray keeps a sign-in or a check that comes while it is busy for later.
@@ -770,8 +770,8 @@ enum Destination {
     Browser(String),
 }
 
-/// Where a link of the popup's leads. A store's sign-in page opens in FGCD's own window, whose session the claims use.
-/// Upstream's links for support and donations lead to FGCD's developer, who answers for this app.
+/// Where a link of the popup's leads. A store's sign-in page opens in Lootnap's own window, whose session the claims use.
+/// Upstream's links for support and donations lead to Lootnap's developer, who answers for this app.
 fn destination(address: &str, storage: &Storage) -> Option<Destination> {
     let url = Url::parse(address).ok()?;
     let host = https_host(&url)?;
@@ -803,7 +803,7 @@ mod tests {
     use super::*;
 
     fn storage() -> Storage {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         storage
     }
@@ -816,7 +816,7 @@ mod tests {
     }
 
     #[test]
-    fn sign_in_links_open_fgcds_own_window() {
+    fn sign_in_links_open_lootnaps_own_window() {
         let mut storage = storage();
         for store in &UPSTREAM.stores {
             assert_eq!(destination(&store.login_url, &storage), Some(Destination::SignIn(&store.id)));
@@ -826,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn support_and_donations_go_to_fgcds_developer() {
+    fn support_and_donations_go_to_lootnaps_developer() {
         assert_eq!(opened("https://svitspindler.com/donate?src=epic-free-games-claim-popup"), DONATE_URL);
         assert_eq!(opened("https://github.com/spin311/epic-free-games-claim"), REPOSITORY);
         assert!(opened("https://svitspindler.com/contact").starts_with(REPOSITORY));
@@ -847,7 +847,7 @@ mod tests {
     #[test]
     fn only_web_addresses_are_opened() {
         assert_eq!(opened("https://store.steampowered.com/app/1/A/"), "https://store.steampowered.com/app/1/A/");
-        for address in ["file:///etc/passwd", "javascript:alert(1)", "http://www.gog.com/", "fgcd://localhost/", "x"] {
+        for address in ["file:///etc/passwd", "javascript:alert(1)", "http://www.gog.com/", "lootnap://localhost/", "x"] {
             assert_eq!(destination(address, &storage()), None, "{address}");
         }
     }
@@ -858,15 +858,15 @@ mod tests {
         for words in ["your Mac", "menu bar", "taskbar", "system tray"] {
             assert!(!page.contains(words), "\"{words}\" is not true on every system");
         }
-        assert!(page.contains("__fgcdGiftBox"));
+        assert!(page.contains("__lootnapGiftBox"));
         assert_eq!(notify::GIFT_BOX.contains("menu bar"), cfg!(target_os = "macos"));
     }
 
     #[test]
     fn the_switch_for_start_at_login_shows_what_the_tray_says() {
         let page = include_str!("../dist/window.js");
-        assert!(page.contains(&format!("\"{STARTS_AT_LOGIN_KEY}\"")) && page.contains("__fgcdStartsAtLogin"));
-        let storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        assert!(page.contains(&format!("\"{STARTS_AT_LOGIN_KEY}\"")) && page.contains("__lootnapStartsAtLogin"));
+        let storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         for (starts_at_login, shown) in [(Some(true), json!(true)), (Some(false), json!(false)), (None, Value::Null)] {
             let state = State { starts_at_login, ..State::default() };
             assert_eq!(first_values(&storage, &state)[STARTS_AT_LOGIN_KEY], shown, "from the first moment on");
@@ -909,7 +909,7 @@ mod tests {
 
     /// The page's process and a claim run's, on one file.
     fn window_and_run(name: &str) -> (PathBuf, Storage, Storage) {
-        let directory = std::env::temp_dir().join(format!("fgcd-window-test-{}-{name}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("lootnap-window-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         let open = || Storage::open(directory.join("storage.json")).unwrap();
         (directory.clone(), open(), open())
@@ -1071,7 +1071,7 @@ mod tests {
         assert!(is_new_user(&storage), "also with the welcome answered");
         storage.set(INSTALLED_KEY, json!("4.3.3")).unwrap();
         assert!(!is_new_user(&storage));
-        assert!(include_str!("../dist/window.js").contains("__fgcdIsNew"));
+        assert!(include_str!("../dist/window.js").contains("__lootnapIsNew"));
     }
 
     #[test]
@@ -1098,7 +1098,7 @@ mod tests {
     }
 
     #[test]
-    fn before_the_first_run_the_page_gets_the_welcome_and_fgcds_schedule() {
+    fn before_the_first_run_the_page_gets_the_welcome_and_lootnaps_schedule() {
         let mut storage = storage();
         let shown = |storage: &Storage| {
             let values = page_values(storage);

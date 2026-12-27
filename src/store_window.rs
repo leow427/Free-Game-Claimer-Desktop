@@ -1,4 +1,4 @@
-//! A webview window on a store's site, with FGCD's page bundle in it, for claim runs and for signing in.
+//! A webview window on a store's site, with Lootnap's page bundle in it, for claim runs and for signing in.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -53,7 +53,7 @@ impl Handle {
             "scripts": scripts,
             "asksSignIn": asks_sign_in,
         });
-        format!("(() => {{\nconst __fgcdConfig = {config};\n{bundle}\n}})();\n")
+        format!("(() => {{\nconst __lootnapConfig = {config};\n{bundle}\n}})();\n")
     }
 
     /// The address is read in the same evaluation, so it is the page's that answered. `location` cannot be replaced
@@ -89,7 +89,7 @@ pub struct Options<'a> {
     pub scripts: &'a [Value],
 }
 
-/// A window for FGCD's pages and stores alike: opened behind what the user is doing, never slowed while hidden.
+/// A window for Lootnap's pages and stores alike: opened behind what the user is doing, never slowed while hidden.
 pub fn builder<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     WebviewWindowBuilder::new(app, label, url)
         .inner_size(1200.0, 850.0)
@@ -115,7 +115,7 @@ pub fn open(
     let on_leaving = on_event.clone();
     builder
         .on_navigation(move |url| {
-            // FGCD's own page is out of a store page's reach.
+            // Lootnap's own page is out of a store page's reach.
             let is_allowed = !is_own_page(url);
             if is_allowed {
                 on_leaving(PageEvent::Leaving(url.clone()));
@@ -134,8 +134,8 @@ pub fn open(
 
 /// A popup a page asked for, tied to that page as in a browser: Epic's and Google's sign-ins answer to `window.opener`.
 ///
-/// A window of FGCD's own. On macOS wry never closes the one it would make: `close_finished_popups` does. On Windows that one
-/// stays open after FGCD's process has ended. On Linux it is 200 pixels high, with the whole address as its title.
+/// A window of Lootnap's own. On macOS wry never closes the one it would make: `close_finished_popups` does. On Windows that one
+/// stays open after Lootnap's process has ended. On Linux it is 200 pixels high, with the whole address as its title.
 /// `opener` is the label of the window that asked for it. `on_page` hears of each page in the popup, now and then twice.
 pub fn open_popup(
     app: &AppHandle,
@@ -178,7 +178,7 @@ pub fn open_popup(
             NewWindowResponse::Create { window }
         }
         Err(error) => {
-            eprintln!("fgcd: the popup did not open: {error}");
+            eprintln!("lootnap: the popup did not open: {error}");
             NewWindowResponse::Deny
         }
     }
@@ -247,7 +247,7 @@ fn is_empty(popup: &WebviewWindow) -> bool {
     popup.hwnd().is_ok_and(|window| unsafe { GetWindow(window.0, GW_CHILD) }.is_null())
 }
 
-/// In front of every app and kept there: FGCD has no Dock icon to find a covered window by, and macOS may refuse to
+/// In front of every app and kept there: Lootnap has no Dock icon to find a covered window by, and macOS may refuse to
 /// make an app active that the user did not just click.
 pub fn raise(window: &WebviewWindow) {
     let _ = window.unminimize();
@@ -285,11 +285,11 @@ pub fn show_with_popups(window: &WebviewWindow) {
     }
 }
 
-pub const SCHEME: &str = "fgcd";
+pub const SCHEME: &str = "lootnap";
 
 fn is_own_page(url: &Url) -> bool {
     // Windows serves a custom scheme as http://<scheme>.localhost.
-    url.scheme() == SCHEME || url.host_str() == Some("fgcd.localhost")
+    url.scheme() == SCHEME || url.host_str() == Some("lootnap.localhost")
 }
 
 /// 128 bits from the standard library's randomly keyed hasher; enough for names and secrets a page cannot guess.
@@ -310,7 +310,7 @@ mod tests {
         assert!(!frame.contains(&handle.secret));
         assert!(frame.contains(&handle.frame_token));
         let page = handle.script("bundle", false, false, &scripts);
-        assert!(page.contains(&handle.secret) && page.find("__fgcdConfig").unwrap() < page.find("bundle").unwrap());
+        assert!(page.contains(&handle.secret) && page.find("__lootnapConfig").unwrap() < page.find("bundle").unwrap());
         assert_ne!(Handle::new().secret, handle.secret);
     }
 
@@ -348,8 +348,8 @@ mod tests {
     }
 
     #[test]
-    fn a_store_page_cannot_open_fgcds_own() {
-        for own in ["fgcd://localhost/", "http://fgcd.localhost/call"] {
+    fn a_store_page_cannot_open_lootnaps_own() {
+        for own in ["lootnap://localhost/", "http://lootnap.localhost/call"] {
             assert!(is_own_page(&Url::parse(own).unwrap()));
         }
         assert!(!is_own_page(&Url::parse("https://store.epicgames.com/").unwrap()));

@@ -17,7 +17,7 @@ use crate::upstream::UPSTREAM;
 
 pub const EPIC_LOGIN_KEY: &str = "local:epicLoggedIn";
 /// Whether a run ever started with Epic signed in. Before that a renewal would only keep a new user waiting for a minute.
-pub const WAS_SIGNED_IN_KEY: &str = "fgcd:epicWasSignedIn";
+pub const WAS_SIGNED_IN_KEY: &str = "lootnap:epicWasSignedIn";
 /// Epic's sign-in page signs the user in within seconds when it does so by itself.
 const RENEWAL_TIMEOUT: Duration = Duration::from_secs(60);
 const PROBE_INTERVAL: Duration = Duration::from_secs(1);
@@ -41,10 +41,10 @@ impl Host {
         let url = signin::sign_in_url(store, &self.storage);
         let scripts: Vec<Value> =
             UPSTREAM.scripts.iter().filter(|script| script.platform == store.platform).map(|script| script.registration()).collect();
-        match self.open_window(url.as_str(), "FGCD", false, &scripts, None) {
+        match self.open_window(url.as_str(), "Lootnap", false, &scripts, None) {
             Ok(window) => {
                 self.tabs.get_mut(&window).expect("the tab is open").is_renewal = true;
-                // The page only waits for its answer, and Epic's two pages at once are the most memory FGCD ever takes. Not
+                // The page only waits for its answer, and Epic's two pages at once are the most memory Lootnap ever takes. Not
                 // sent to an empty page instead: WebKit may keep the one before it.
                 if let Some(tab) = self.tabs.get_mut(&kept.tab) {
                     let (_, page, id) = &kept.answer_to;
@@ -139,7 +139,7 @@ impl Host {
 
 /// Whether Epic is or ever was signed in, so that there is something to renew.
 pub fn was_signed_in(storage: &Storage) -> bool {
-    // For a sign-in from before FGCD kept the second key.
+    // For a sign-in from before Lootnap kept the second key.
     let claims = storage.get("local:claimHistory").as_array();
     let has_claimed = claims.is_some_and(|claims| claims.iter().any(|claim| claim["platform"] == attempts::EPIC));
     has_claimed || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY].iter().any(|key| *storage.get(key) == true)
@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn a_sign_in_that_never_was_is_not_renewed() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         assert!(!was_signed_in(&storage));
         storage.set(EPIC_LOGIN_KEY, json!(false)).unwrap();
@@ -172,7 +172,7 @@ mod tests {
         storage.set("local:claimHistory", json!([{ "title": "A", "platform": "Steam" }])).unwrap();
         assert!(!was_signed_in(&storage));
         storage.set("local:claimHistory", json!([{ "title": "A", "platform": "Epic Games" }])).unwrap();
-        assert!(was_signed_in(&storage), "signed out before FGCD kept that key");
+        assert!(was_signed_in(&storage), "signed out before Lootnap kept that key");
     }
 
     #[test]

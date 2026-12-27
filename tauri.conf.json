@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Free Game Claimer Desktop",
-  "mainBinaryName": "fgcd",
-  "identifier": "io.github.leow427.fgcd",
+  "productName": "Lootnap",
+  "mainBinaryName": "lootnap",
+  "identifier": "io.github.leow427.lootnap",
   "build": {
     "beforeBuildCommand": "npm run bundle"
   },
@@ -20,7 +20,7 @@
     ],
     "category": "Utility",
     "publisher": "leow427",
-    "homepage": "https://github.com/leow427/Free-Game-Claimer-Desktop",
+    "homepage": "https://github.com/leow427/Lootnap",
     "shortDescription": "Claims free games from Epic, Steam and other stores",
     "longDescription": "It runs beside the clock, claims the free games of Epic Games, Steam, GOG, IndieGala and Prime Gaming with your own accounts, and tells you when it needs you.",
     "copyright": "GPL-3.0",
@@ -39,7 +39,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdFQ0Q1MzkxODRENDBFN0YKUldSL0R0U0VrVlBOZm5zWVFrT3h2OWZ4NlhkbWRMWGVDOXFPRkcvRnE4dWQ4OGpIQjdNbUVQV3AK",
       "endpoints": [
-        "https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest/download/latest.json"
+        "https://github.com/leow427/Lootnap/releases/latest/download/latest.json"
       ],
       "requireSignedVersion": true
     }

@@ -1,6 +1,6 @@
 {
-    "name": "Free Game Claimer Desktop",
-    "short_name": "FGCD",
+    "name": "Lootnap",
+    "short_name": "Lootnap",
     "start_url": "/",
     "display": "standalone",
     "background_color": "#17181b",

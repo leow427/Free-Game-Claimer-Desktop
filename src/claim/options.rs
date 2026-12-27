@@ -1,4 +1,4 @@
-//! What a claim run was asked to do: the arguments of `fgcd claim`.
+//! What a claim run was asked to do: the arguments of `lootnap claim`.
 
 use serde_json::{Value, json};
 

@@ -25,10 +25,10 @@ xcrun notarytool history --keychain-profile fgcd-notary >/dev/null || stop "Appl
 files=target/release-files
 bash scripts/installer-files.sh "${1:-}"
 # GitHub changes a file's name when it has spaces.
-dmg=$files/FGCD_$version.dmg
-update=$files/FGCD_$version.app.tar.gz
-setup=$files/FGCD_${version}_x64-setup.exe
-deb=$files/FGCD_${version}_amd64.deb
+dmg=$files/Lootnap_$version.dmg
+update=$files/Lootnap_$version.app.tar.gz
+setup=$files/Lootnap_${version}_x64-setup.exe
+deb=$files/Lootnap_${version}_amd64.deb
 
 # Installed copies on Windows and Linux take the installers themselves as their update. First, as it also tries the password,
 # which no command gets that runs code of a dependency's, such as its build script. --no: npx fetches nothing by itself.
@@ -42,30 +42,32 @@ done
 bash scripts/check.sh
 
 npx --no tauri build --no-bundle --target universal-apple-darwin
+# Tauri joins the two processors' versions of the main program only (src/bin/fgcd.rs).
+lipo -create -output target/universal-apple-darwin/release/fgcd target/{aarch64,x86_64}-apple-darwin/release/fgcd
 APPLE_SIGNING_IDENTITY="Developer ID Application" TAURI_SIGNING_PRIVATE_KEY=$key \
     TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$password npx --no tauri bundle \
     --target universal-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
 built=target/universal-apple-darwin/release/bundle
-cp "$built/dmg/Free Game Claimer Desktop_${version}_universal.dmg" "$dmg"
-cp "$built/macos/Free Game Claimer Desktop.app.tar.gz" "$update"
+cp "$built/dmg/Lootnap_${version}_universal.dmg" "$dmg"
+cp "$built/macos/Lootnap.app.tar.gz" "$update"
 
 # Apple's ticket covers the app inside too, which is also the one in the update. A refusal ends this at the stapler.
 xcrun notarytool submit "$dmg" --keychain-profile fgcd-notary --wait
 xcrun stapler staple "$dmg"
 spctl --assess --type open --context context:primary-signature "$dmg"
 
-node - "$version" "$built/macos/Free Game Claimer Desktop.app.tar.gz.sig" "$setup.sig" "$deb.sig" >"$files/latest.json" <<'EOF'
+node - "$version" "$built/macos/Lootnap.app.tar.gz.sig" "$setup.sig" "$deb.sig" >"$files/latest.json" <<'EOF'
 const [version, mac, windows, linux] = process.argv.slice(2);
 const update = (file, signature) => ({
     signature: require("fs").readFileSync(signature, "utf8"),
-    url: `https://github.com/leow427/Free-Game-Claimer-Desktop/releases/download/v${version}/${file}`,
+    url: `https://github.com/leow427/Lootnap/releases/download/v${version}/${file}`,
 });
 const platforms = {
-    "darwin-aarch64": update(`FGCD_${version}.app.tar.gz`, mac),
-    "darwin-x86_64": update(`FGCD_${version}.app.tar.gz`, mac),
-    "windows-x86_64": update(`FGCD_${version}_x64-setup.exe`, windows),
-    "linux-x86_64": update(`FGCD_${version}_amd64.deb`, linux),
+    "darwin-aarch64": update(`Lootnap_${version}.app.tar.gz`, mac),
+    "darwin-x86_64": update(`Lootnap_${version}.app.tar.gz`, mac),
+    "windows-x86_64": update(`Lootnap_${version}_x64-setup.exe`, windows),
+    "linux-x86_64": update(`Lootnap_${version}_amd64.deb`, linux),
 };
 console.log(JSON.stringify({ version, platforms }, null, 2));
 EOF

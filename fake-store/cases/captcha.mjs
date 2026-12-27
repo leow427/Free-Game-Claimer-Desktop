@@ -1,4 +1,4 @@
-// Epic's captcha: whether the user is told, finds it and can solve it, and what FGCD does while nobody does.
+// Epic's captcha: whether the user is told, finds it and can solve it, and what Lootnap does while nobody does.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
@@ -6,13 +6,13 @@ import { HOUR, epicGame } from "../made-up.mjs";
 import { until } from "../user.mjs";
 
 // In the container nobody has a window in front of them.
-const PLACE = process.env.FGCD_CONTAINER ? "Do it on FGCD's page." : "Its window is in front.";
+const PLACE = process.env.LOOTNAP_CONTAINER ? "Do it on Lootnap's page." : "Its window is in front.";
 
 /** What a person has to go by while a captcha waits. */
 async function isShown(app, title) {
     const { user } = app;
     const notice = await user.notice(`${title}: the store shows a captcha. ${PLACE}`, 60_000);
-    equal(notice.title, "FGCD needs you");
+    equal(notice.title, "Lootnap needs you");
     const window = await until("the captcha's window in front", async () => (await user.windows()).find(({ isOnTop }) => isOnTop));
     await user.reads(window, "solve the captcha and the claim will finish by itself");
     // The words are there a moment before the screen shows them.

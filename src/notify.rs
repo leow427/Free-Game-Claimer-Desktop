@@ -4,7 +4,7 @@ use crate::container;
 #[cfg(target_os = "macos")]
 pub use macos::is_bundled;
 
-/// FGCD's icon in the words of each system, for what FGCD tells the user.
+/// Lootnap's icon in the words of each system, for what Lootnap tells the user.
 pub const GIFT_BOX: &str = if cfg!(target_os = "macos") {
     "the gift box in the menu bar"
 } else if cfg!(target_os = "windows") {
@@ -20,10 +20,10 @@ const MENU_CLICK: &str = if cfg!(target_os = "windows") { "right-click" } else {
 /// `what` the user is to do in the menu, first: Windows and Ubuntu cut a notification after some words. The container's page has
 /// the same choices (page/web-menu.tsx).
 pub fn in_menu(what: &str) -> String {
-    if container::is_inside() { format!("{what} on FGCD's page.") } else { format!("{what} in FGCD's menu: {MENU_CLICK} {GIFT_BOX}.") }
+    if container::is_inside() { format!("{what} on Lootnap's page.") } else { format!("{what} in Lootnap's menu: {MENU_CLICK} {GIFT_BOX}.") }
 }
 
-/// Where a click on a notification goes. On macOS it opens FGCD by itself.
+/// Where a click on a notification goes. On macOS it opens Lootnap by itself.
 #[cfg(not(target_os = "macos"))]
 static CLICKS: std::sync::OnceLock<std::sync::mpsc::Sender<String>> = std::sync::OnceLock::new();
 
@@ -40,7 +40,7 @@ fn clicked() {
     }
 }
 
-/// What FGCD says unasked. Ubuntu cuts both to one line, so the title says what it is about and `body` starts with what to do.
+/// What Lootnap says unasked. Ubuntu cuts both to one line, so the title says what it is about and `body` starts with what to do.
 #[derive(Debug, PartialEq)]
 pub struct Notice {
     pub title: String,
@@ -58,7 +58,7 @@ pub fn show(title: &str, body: &str) {
     try_show(title, body);
 }
 
-/// For the answer to something the user did. If macOS has yet to ask them whether FGCD may show it, it asks now, and the
+/// For the answer to something the user did. If macOS has yet to ask them whether Lootnap may show it, it asks now, and the
 /// answer comes once they said yes.
 pub fn show_answer(title: &str, body: &str) {
     #[cfg(target_os = "macos")]
@@ -72,12 +72,12 @@ pub fn show_answer(title: &str, body: &str) {
 pub fn try_show(title: &str, body: &str) -> bool {
     let sent = send(title, body);
     if let Err(error) = &sent {
-        eprintln!("fgcd: no notification shown ({error}): {title}: {body}");
+        eprintln!("lootnap: no notification shown ({error}): {title}: {body}");
     }
     sent.is_ok()
 }
 
-/// Whether the user lets FGCD show notifications. Without an answer from macOS in time, nothing says that they do not.
+/// Whether the user lets Lootnap show notifications. Without an answer from macOS in time, nothing says that they do not.
 #[cfg(target_os = "macos")]
 pub fn is_allowed() -> bool {
     !macos::is_bundled() || macos::is_authorized().unwrap_or(true)
@@ -105,7 +105,7 @@ fn send(title: &str, body: &str) -> Result<(), String> {
 }
 
 /// At the start of each process: macOS may ask the one whose window is in front whether to show a notification, also when
-/// another process of FGCD's sent it.
+/// another process of Lootnap's sent it.
 #[cfg(target_os = "macos")]
 pub fn prepare() {
     if macos::is_bundled() {
@@ -113,7 +113,7 @@ pub fn prepare() {
     }
 }
 
-/// macOS asks the user once, and later calls change nothing. For when the user is there and knows what FGCD is:
+/// macOS asks the user once, and later calls change nothing. For when the user is there and knows what Lootnap is:
 /// an unanswered question counts as a no.
 #[cfg(target_os = "macos")]
 pub fn ask_permission() {
@@ -135,9 +135,9 @@ fn send(title: &str, body: &str) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn send(title: &str, body: &str) -> Result<(), String> {
-    const APP: &str = "Free Game Claimer Desktop";
+    const APP: &str = "Lootnap";
     let mut notification = notify_rust::Notification::new();
-    // An installed FGCD's entry among the applications has its name and icon.
+    // An installed Lootnap's entry among the applications has its name and icon.
     notification.appname(APP).hint(notify_rust::Hint::DesktopEntry(APP.into()));
     // "default" is a click on the notification itself.
     let shown = notification.summary(title).body(body).action("default", "Open").show();
@@ -153,16 +153,15 @@ fn send(title: &str, body: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// `identifier` in tauri.conf.json, which the installer gives FGCD's entry in the Start menu.
-#[cfg(any(target_os = "windows", test))]
-const IDENTIFIER: &str = "io.github.leow427.fgcd";
+/// `identifier` in tauri.conf.json, which the installer gives Lootnap's entry in the Start menu.
+pub const IDENTIFIER: &str = "io.github.leow427.lootnap";
 
 /// The entry itself, named after `productName`, among the user's programs.
 #[cfg(any(target_os = "windows", test))]
-const START_MENU_ENTRY: &str = r"Microsoft\Windows\Start Menu\Programs\Free Game Claimer Desktop.lnk";
+const START_MENU_ENTRY: &str = r"Microsoft\Windows\Start Menu\Programs\Lootnap.lnk";
 
 /// Windows shows nothing, and says nothing of it, for a program without an entry in the Start menu that gives a name of its
-/// own. So without one, not installed or removed by the user, FGCD uses PowerShell's.
+/// own. So without one, not installed or removed by the user, Lootnap uses PowerShell's.
 #[cfg(target_os = "windows")]
 fn has_start_menu_entry() -> bool {
     dirs::data_dir().is_some_and(|roaming| roaming.join(START_MENU_ENTRY).exists())
@@ -192,7 +191,7 @@ mod macos {
     /// It takes milliseconds.
     const ANSWER_LIMIT: Duration = Duration::from_secs(2);
 
-    /// Whether FGCD may show notifications, while macOS asks the user, and what waits for the answer.
+    /// Whether Lootnap may show notifications, while macOS asks the user, and what waits for the answer.
     #[derive(Default)]
     pub struct Question {
         is_open: bool,
@@ -234,7 +233,7 @@ mod macos {
         unsafe impl NSObjectProtocol for Delegate {}
 
         unsafe impl UNUserNotificationCenterDelegate for Delegate {
-            /// Without an answer macOS shows nothing while a window of FGCD's is the active one.
+            /// Without an answer macOS shows nothing while a window of Lootnap's is the active one.
             #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
             fn will_present(
                 &self,
@@ -288,7 +287,7 @@ mod macos {
                 Ok(()) => return,
             };
             // Not `eprintln!`: a panic may not cross into macOS's code.
-            let _ = writeln!(std::io::stderr(), "fgcd: no notifications will be shown: {problem}");
+            let _ = writeln!(std::io::stderr(), "lootnap: no notifications will be shown: {problem}");
         });
         center().requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert, &answered);
     }
@@ -315,7 +314,7 @@ mod macos {
     pub fn send(title: &str, body: &str) -> Result<(), String> {
         // Without permission macOS takes a notification, reports no error and shows nothing.
         if !is_authorized()? {
-            return Err("FGCD has no permission; System Settings, Notifications".into());
+            return Err("Lootnap has no permission; System Settings, Notifications".into());
         }
         answer(|sender| {
             let handed_over = RcBlock::new(move |error: *mut NSError| {
@@ -374,7 +373,7 @@ pub fn is_user_present() -> bool {
     unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT_EVENT) < 60.0 }
 }
 
-// shortcut: always taken as present, ask the desktop for its idle time once FGCD is tried there.
+// shortcut: always taken as present, ask the desktop for its idle time once Lootnap is tried there.
 #[cfg(not(target_os = "macos"))]
 pub fn is_user_present() -> bool {
     true
@@ -394,7 +393,7 @@ mod tests {
 
     #[test]
     fn how_the_first_run_ended_waits_for_the_users_yes() {
-        let ended = Some(("FGCD".to_string(), "Check finished: claimed: A.".to_string()));
+        let ended = Some(("Lootnap".to_string(), "Check finished: claimed: A.".to_string()));
         let mut question = Question::default();
         question.waiting = ended.clone();
         assert!(question.open());
@@ -409,8 +408,8 @@ mod tests {
 
     #[test]
     fn only_an_app_has_notifications_of_its_own() {
-        assert!(is_app("/Applications/Free Game Claimer Desktop.app"));
-        assert!(!is_app("/Users/someone/FGCD/target/debug"));
+        assert!(is_app("/Applications/Lootnap.app"));
+        assert!(!is_app("/Users/someone/Lootnap/target/debug"));
         assert!(!is_bundled(), "a test runs outside a bundle, where asking for the notification center throws");
     }
 }

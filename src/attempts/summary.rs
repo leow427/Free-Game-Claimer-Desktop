@@ -1,4 +1,4 @@
-//! The summary of the attempt log that `fgcd log` prints.
+//! The summary of the attempt log that `lootnap log` prints.
 
 use std::collections::BTreeMap;
 
@@ -134,10 +134,10 @@ impl std::fmt::Display for Summaries {
         }
         write!(f, "manual (the owner clicked):\n{}", self.manual)?;
         for (store, summary) in &self.auto {
-            write!(f, "\nauto, {store} (fgcd claim):\n{summary}")?;
+            write!(f, "\nauto, {store} (lootnap claim):\n{summary}")?;
         }
         for (store, summary) in &self.dry_run {
-            write!(f, "\nauto dry runs, {store} (fgcd claim --dry-run, stop before ordering):\n{summary}")?;
+            write!(f, "\nauto dry runs, {store} (lootnap claim --dry-run, stop before ordering):\n{summary}")?;
         }
         let (close, apart, hours) = (&self.close, &self.apart, CHECKOUT_SPACING_MS / 3_600_000);
         write!(f, "\nEpic's automatic checkouts that met a captcha, dry runs included:")?;
@@ -250,9 +250,9 @@ mod tests {
         assert!(!summaries.dry_run.contains_key("Steam"));
         let printed = summaries.to_string();
         assert!(printed.starts_with("since 1970-01-01, the log's oldest line:\nmanual (the owner clicked):\n  attempts: 1\n"));
-        assert!(printed.contains("auto, Epic Games (fgcd claim):\n  attempts: 3\n  met a captcha: 1 (passed: 0)\n"));
-        assert!(printed.contains("\nauto, Steam (fgcd claim):\n  attempts: 1\n"));
-        assert!(printed.contains("\nauto dry runs, Epic Games (fgcd claim --dry-run, stop before ordering):\n  attempts: 1\n  met a captcha: 1 (passed: 1)\n"));
+        assert!(printed.contains("auto, Epic Games (lootnap claim):\n  attempts: 3\n  met a captcha: 1 (passed: 0)\n"));
+        assert!(printed.contains("\nauto, Steam (lootnap claim):\n  attempts: 1\n"));
+        assert!(printed.contains("\nauto dry runs, Epic Games (lootnap claim --dry-run, stop before ordering):\n  attempts: 1\n  met a captcha: 1 (passed: 1)\n"));
     }
 
     #[test]

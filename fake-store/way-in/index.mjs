@@ -1,4 +1,4 @@
-// How a test copy of FGCD reaches the fake store and trusts it, and how the test user (user.mjs) gets into it. All of it
+// How a test copy of Lootnap reaches the fake store and trusts it, and how the test user (user.mjs) gets into it. All of it
 // comes from outside and holds for the test's own processes only: no certificate is installed and no setting is changed.
 //
 // Each system's file has:

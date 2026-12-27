@@ -12,17 +12,19 @@ use std::time::SystemTime;
 
 use serde_json::{Map, Value};
 
-/// The version of the file's format, apart from upstream's version: raise it when FGCD's own keys change their meaning or
+use crate::old_name;
+
+/// The version of the file's format, apart from upstream's version: raise it when Lootnap's own keys change their meaning or
 /// shape, and convert older files in `parse`. A file without the number is format 1.
 const FORMAT: u64 = 1;
 /// Only in the file, never among the values.
-const FORMAT_KEY: &str = "fgcd:format";
+const FORMAT_KEY: &str = "lootnap:format";
 
-/// FGCD's own keys that more than one of its processes uses; `schedule::ALARMS_KEY` is one more.
-pub const LAST_RUN_KEY: &str = "fgcd:lastRun";
-pub const BADGE_KEY: &str = "fgcd:badge";
+/// Lootnap's own keys that more than one of its processes uses; `schedule::ALARMS_KEY` is one more.
+pub const LAST_RUN_KEY: &str = "lootnap:lastRun";
+pub const BADGE_KEY: &str = "lootnap:badge";
 /// The upstream version the stored values are from; none before the first run.
-pub const INSTALLED_KEY: &str = "fgcd:upstreamVersion";
+pub const INSTALLED_KEY: &str = "lootnap:upstreamVersion";
 
 pub struct Storage {
     /// None: a dry run, which keeps nothing.
@@ -42,7 +44,7 @@ pub struct Change {
 }
 
 impl Storage {
-    /// A missing file is empty storage; an unreadable one, or one from a newer FGCD, is an error, so it is never
+    /// A missing file is empty storage; an unreadable one, or one from a newer Lootnap, is an error, so it is never
     /// overwritten.
     pub fn open(path: PathBuf) -> io::Result<Storage> {
         let mut storage = Storage::unread(path);
@@ -153,20 +155,21 @@ impl Storage {
 
 fn parse(text: &str) -> io::Result<Map<String, Value>> {
     let invalid = |error: String| io::Error::new(io::ErrorKind::InvalidData, error);
-    let mut values: Map<String, Value> = serde_json::from_str(text).map_err(|error| invalid(error.to_string()))?;
+    let values: Map<String, Value> = serde_json::from_str(text).map_err(|error| invalid(error.to_string()))?;
+    let mut values: Map<String, Value> = values.into_iter().map(|(key, value)| (old_name::key(key), value)).collect();
     let format = values.remove(FORMAT_KEY).unwrap_or(FORMAT.into());
     if format != FORMAT {
-        return Err(invalid(format!("its format is {format} and this FGCD knows {FORMAT}; a newer FGCD may have written it")));
+        return Err(invalid(format!("its format is {format} and this Lootnap knows {FORMAT}; a newer Lootnap may have written it")));
     }
     Ok(values)
 }
 
-/// Whether the file is there and is no JSON any more. One from a newer FGCD is not damaged.
+/// Whether the file is there and is no JSON any more. One from a newer Lootnap is not damaged.
 pub fn is_damaged(path: &Path) -> bool {
     fs::read(path).is_ok_and(|text| serde_json::from_slice::<Map<String, Value>>(&text).is_err())
 }
 
-/// Puts a damaged file aside under another name, so that FGCD starts anew.
+/// Puts a damaged file aside under another name, so that Lootnap starts anew.
 pub fn set_aside(path: &Path) -> io::Result<()> {
     let _lock = lock(path)?;
     // Another process may have repaired it meanwhile.
@@ -208,11 +211,11 @@ mod tests {
 
     #[test]
     fn only_a_damaged_file_is_put_aside() {
-        let directory = std::env::temp_dir().join(format!("fgcd-damaged-test-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("lootnap-damaged-test-{}", std::process::id()));
         fs::create_dir_all(&directory).unwrap();
         let path = directory.join("storage.json");
         assert!(!is_damaged(&path), "a missing file is empty storage");
-        for good in ["{}", r#"{"fgcd:format": 99, "local:counter": 1}"#] {
+        for good in ["{}", r#"{"lootnap:format": 99, "local:counter": 1}"#] {
             fs::write(&path, good).unwrap();
             assert!(!is_damaged(&path), "{good}");
             set_aside(&path).unwrap();
@@ -230,7 +233,7 @@ mod tests {
     use serde_json::json;
 
     fn scratch_path(name: &str) -> PathBuf {
-        let directory = std::env::temp_dir().join(format!("fgcd-storage-test-{}-{name}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("lootnap-storage-test-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
         directory.join("storage.json")
     }
@@ -296,8 +299,8 @@ mod tests {
         let mut run = Storage::open(path.clone()).unwrap();
         let mut window = Storage::open(path.clone()).unwrap();
         let add = |storage: &mut Storage, name: &str| {
-            storage.update("fgcd:alarms", |stored| {
-                let mut names = stored.get("fgcd:alarms").as_array().cloned().unwrap_or_default();
+            storage.update("lootnap:alarms", |stored| {
+                let mut names = stored.get("lootnap:alarms").as_array().cloned().unwrap_or_default();
                 names.push(json!(name));
                 json!(names)
             })
@@ -305,7 +308,7 @@ mod tests {
         add(&mut run, "a").unwrap();
         add(&mut window, "b").unwrap();
         add(&mut run, "c").unwrap();
-        assert_eq!(run.get("fgcd:alarms"), &json!(["a", "b", "c"]));
+        assert_eq!(run.get("lootnap:alarms"), &json!(["a", "b", "c"]));
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
@@ -336,13 +339,13 @@ mod tests {
         fs::write(&path, r#"{"local:counter": 1}"#).unwrap();
         let mut storage = Storage::open(path.clone()).unwrap();
         storage.set("local:counter", json!(2)).unwrap();
-        assert_eq!(on_disk(), json!({ "fgcd:format": 1, "local:counter": 2 }), "a file without a number is format 1");
+        assert_eq!(on_disk(), json!({ "lootnap:format": 1, "local:counter": 2 }), "a file without a number is format 1");
         assert_eq!(storage.refresh().unwrap(), []);
         let mut reopened = Storage::open(path.clone()).unwrap();
         assert_eq!(reopened.values().len(), 1, "the number is not a value");
         reopened.set("local:counter", json!(3)).unwrap();
 
-        for newer in [json!({ "fgcd:format": 2 }), json!({ "fgcd:format": "x" })] {
+        for newer in [json!({ "lootnap:format": 2 }), json!({ "lootnap:format": "x" })] {
             fs::write(&path, newer.to_string()).unwrap();
             assert!(Storage::open(path.clone()).is_err());
             assert!(storage.set("local:counter", json!(4)).is_err(), "nor by a process that was already running");

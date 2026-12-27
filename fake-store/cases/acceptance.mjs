@@ -1,4 +1,4 @@
-// How many pages are open at once, since each costs the user memory: Epic's alone takes more than the rest of FGCD together.
+// How many pages are open at once, since each costs the user memory: Epic's alone takes more than the rest of Lootnap together.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { due, epicGame, freebie, hash } from "../made-up.mjs";

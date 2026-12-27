@@ -1,4 +1,4 @@
-# Plan for Free Game Claimer Desktop (FGCD)
+# Plan for Lootnap
 
 Written Dec 20 2026 from a read of upstream at `75e32ba` (v4.3.3). The design sections came before any
 test; "First test" and "Where it stands" say what has been tried live since. What is left to do, the open questions and
@@ -29,26 +29,26 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
    store page in a tab and clicking the same buttons a user would. There are no passwords and no
    API tokens: the browser's own cookies are the sign-in.
 2. **Epic answers headless Chromium with 403** (`canary/stores.canary.ts`; upstream's CI runs a
-   headed browser under `xvfb`). FGCD therefore needs a real browser engine with a window, even if
+   headed browser under `xvfb`). Lootnap therefore needs a real browser engine with a window, even if
    the window is hidden. Claiming with HTTP requests alone is not an option for Epic.
 3. **Hidden pages get throttled.** Firefox and Edge slow a background tab's checkout for minutes
-   (upstream #386), and upstream works around it by selecting the tab. A hidden FGCD window will
+   (upstream #386), and upstream works around it by selecting the tab. A hidden Lootnap window will
    meet the same thing. (Measured since: it is slowed, and the first hidden Epic claim worked all the same.)
 4. **The store-page code barely touches the extension API.** Outside `background.ts`, nearly every
    extension call is `browser.runtime.sendMessage` (33 uses) or `runtime.onMessage`. The content
    scripts could run unchanged in any engine that provides those two functions.
-5. **GPL-3.0 applies to FGCD.** A port that reuses upstream's code must be GPL-3.0 with public
+5. **GPL-3.0 applies to Lootnap.** A port that reuses upstream's code must be GPL-3.0 with public
    source. Donations and paid distribution are allowed.
 
 ## Hurdles, in priority order
 
-| # | Hurdle | What upstream gives us | What FGCD has to add |
+| # | Hurdle | What upstream gives us | What Lootnap has to add |
 |---|---|---|---|
 | 1 | Persistent authentication | Sign-in detection per store (`utils/loginState.ts`, `loginUrls.ts`) | A browser profile of its own that keeps cookies on disk across restarts; a sign-in window; a notice when a store signs out |
 | 2 | CAPTCHA handling | Detects Epic's captcha, shows a banner in the page, reports a `captcha` state with "Try again" | Show the hidden window and send a desktop notification; count how often it happens |
 | 3 | Reliable claiming | Zero-price check on Epic's order (`epicOrderTotal.ts`), confirmed-claim records (`confirmedClaims.ts`, `claimHistory.ts`), Steam ownership check (`steamOwnership.ts`), one checkout at a time | Keep these as they are; the same guarantees have to hold after the port |
 | 4 | Account security | Never sees passwords | Profile directory readable only by the user, separate from the user's own browser; nothing leaves the machine |
-| 5 | Upstream compatibility | — | Submodule pinned to a commit; reuse content scripts and `utils/` unchanged where possible; a check that fails when upstream changes a file FGCD has ported by hand |
+| 5 | Upstream compatibility | — | Submodule pinned to a commit; reuse content scripts and `utils/` unchanged where possible; a check that fails when upstream changes a file Lootnap has ported by hand |
 | 6 | Background execution | Schedule rules (`utils/scheduling.ts`, `enums/claimFrequency.ts`) | Start at login, run after wake from sleep, close the browser engine when a run ends |
 | 7 | Cross-platform | — | launchd, Windows startup entry, systemd user unit or XDG autostart |
 | 8 | Resource use | — | No browser engine in memory between runs |
@@ -56,26 +56,27 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
 
 ## Decided (Dec 20 2026)
 
-- **Name:** Free Game Claimer Desktop, FGCD for short. The binary is `fgcd`.
+- **Name:** Lootnap. The binary is `lootnap`. Up to 0.1.1 it was Free Game Claimer Desktop, FGCD for short
+  ([why it changed](#renamed-to-lootnap-dec-27-2026)).
 - **Why it exists:** for people who use Safari, and for people who want claims to happen without a
   browser open. Upstream already covers Chrome, Firefox and the Chromium browsers.
 - **Engine:** the system webview (WKWebView, WebView2, WebKitGTK) inside a Tauri app. The
   fallback, if Epic's bot checks reject it, is an installed browser with a profile of its own.
-- **Split (changed Dec 20 2026):** FGCD hosts upstream's extension code instead of rewriting it.
+- **Split (changed Dec 20 2026):** Lootnap hosts upstream's extension code instead of rewriting it.
   That covers the scripts that run inside store pages and the orchestration in `background.ts`
   (listing each store's games, deciding what to claim, pacing, retries). Rust is the app, the
   service, the tray and the security boundary, and supplies what a browser gives an extension:
   windows, storage, timers and notifications. The reason: `background.ts` is over 2,000 lines and
   changes several times a week, and matching all five stores by hand would mean porting it again
   after every change. The main window is upstream's popup too (changed Dec 22 2026, see "Main window").
-- **Claim runs are a process of their own** (`fgcd claim`) that exits when done, so upstream's
+- **Claim runs are a process of their own** (`lootnap claim`) that exits when done, so upstream's
   code and the webview use memory only while a claim runs.
 - **Stores:** all five that upstream has (Epic, Steam, GOG, IndieGala, Prime Gaming). Epic first,
   then Steam. Each store needs its own sign-in and its own test in the webview. Prime Gaming
   relies on rewriting a request header, which a webview may not offer.
-- **App identifier:** `io.github.leow427.fgcd`. It decides where sessions are stored, so it cannot
-  change after the first release without signing everyone out.
-- **Source:** <https://github.com/leow427/Free-Game-Claimer-Desktop>, private for now.
+- **App identifier:** `io.github.leow427.lootnap`. It decides where sessions are stored, so a change
+  has to move them. It was `io.github.leow427.fgcd` up to 0.1.1.
+- **Source:** <https://github.com/leow427/Lootnap>, public since Dec 24 2026.
 - **Platforms:** macOS first (the author's daily machine), then Windows and Linux.
 - **Priority:** reliability over features. Captcha handling and the other hurdles above come
   before a second store or a nicer UI.
@@ -83,10 +84,10 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
 ## What follows from those
 
 - **It is a per-user app that starts at login, not a system service.** A webview needs the user's
-  desktop session, so FGCD cannot claim while nobody is logged in.
-- **Sign-in happens once, in FGCD's own window.** A webview cannot read Safari's cookies. The user
-  types into the store's real page; FGCD never sees the password.
-- **A captcha is never solved by FGCD.** It shows the window, sends a notification and waits, as
+  desktop session, so Lootnap cannot claim while nobody is logged in.
+- **Sign-in happens once, in Lootnap's own window.** A webview cannot read Safari's cookies. The user
+  types into the store's real page; Lootnap never sees the password.
+- **A captcha is never solved by Lootnap.** It shows the window, sends a notification and waits, as
   upstream does (10 minutes), then tries again on the next run.
 - **Light means no webview between runs.** The process that waits is Rust only; a webview exists
   while a claim runs or a window is open.
@@ -96,10 +97,10 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
 - Background throttling can be switched off for a webview on macOS 14 and later. Tried since: it does not give a hidden
   page animations or quick timers, see "What a hidden window changes". Windows and Linux have no such switch.
 - Rust can evaluate a script in a store page and read the result back, so a page's state can be
-  read without giving the page any way to call into FGCD.
+  read without giving the page any way to call into Lootnap.
 - For a store page to send messages to Rust (what `runtime.sendMessage` needs), each allowed
   address has to be listed in a capability. Epic's own scripts on that page could then send the
-  same messages, so Rust has to treat every one as untrusted. FGCD does without: Rust polls the pages instead.
+  same messages, so Rust has to treat every one as untrusted. Lootnap does without: Rust polls the pages instead.
 
 ## Open at the start
 
@@ -122,10 +123,10 @@ What upstream does (Epic only, `epic.content.ts`, `utils/claimPacing.ts`):
   seconds between. Its own note: several checkouts at once met a captcha on nearly every claim,
   and whether the pause helps "is an experiment".
 
-What FGCD will not do: solving services, automatic solvers, or disguising the webview as
+What Lootnap will not do: solving services, automatic solvers, or disguising the webview as
 something else. They defeat the check the store put there and put the user's account at risk.
 
-FGCD's plan, decided Dec 20 2026 as something to try. The numbers (two retries, 3 hours, 48 hours, once a day)
+Lootnap's plan, decided Dec 20 2026 as something to try. The numbers (two retries, 3 hours, 48 hours, once a day)
 are guesses to tune from the attempt log; what it says so far is under "Decided Dec 22 2026".
 
 Kept throughout:
@@ -134,7 +135,7 @@ Kept throughout:
 - Upstream's one-at-a-time pacing, and in scheduled runs 3 hours between Epic checkouts where the giveaway's end
   allows it.
 - A log of every claim attempt and whether a captcha showed, so the rate is a number, not a guess.
-- A captcha is solved in FGCD's own window. It belongs to the checkout page in FGCD's webview, so
+- A captcha is solved in Lootnap's own window. It belongs to the checkout page in Lootnap's webview, so
   solving one in another browser does nothing.
 - A scheduled run never raises a window. A run the user started brings its window to the front, and keeps it
   there, when a captcha or another check needs them (changed Dec 21 2026, see "First signed-in dry run").
@@ -158,7 +159,7 @@ What the measured rate changes:
 
 - Captchas are rare: steps 3 to 6 almost never run.
 - Captchas show on nearly every attempt: quiet retries are pointless. The flow becomes one
-  notification a week and one click, or FGCD moves to the fallback engine.
+  notification a week and one click, or Lootnap moves to the fallback engine.
 
 ## First step
 
@@ -176,8 +177,8 @@ app only watched.
 - **"Sign in with Google" did nothing.** It opens a popup, which the webview dropped. The test app
   now allows popups; tried again on Dec 22 2026, the popup opened and stayed grey. Google's policy is to refuse sign-in
   from embedded webviews. **On Dec 24 2026 Google's sign-in page opened properly** on Epic, on macOS, Windows and Ubuntu, since
-  FGCD opens popups in windows of its own (Dec 23). The testers stopped at its email field. The owner signed in to Epic with it
-  to the end that day, on Windows, in FGCD's window. The popup had gone behind Epic's window, which happened on Ubuntu too. FGCD now ties the two on
+  Lootnap opens popups in windows of its own (Dec 23). The testers stopped at its email field. The owner signed in to Epic with it
+  to the end that day, on Windows, in Lootnap's window. The popup had gone behind Epic's window, which happened on Ubuntu too. Lootnap now ties the two on
   Windows and Linux: on Ubuntu the popup was seen to stay in front, also after the sign-in was asked for again.
 - **The session lasts** through closing and reopening the window, and through killing the app and
   starting it again. A reboot is not tested yet.
@@ -187,14 +188,14 @@ app only watched.
 
 - **Epic serves the plain webview.** The free-games page loaded with its game cards, with no 403
   and no Cloudflare check, signed out and signed in. The webview's user agent was left as it is; it has no `Safari/` part.
-- **Memory.** `fgcd` alone, before any window: 14 MB. With Epic's page open: about 527 MB across
+- **Memory.** `lootnap` alone, before any window: 14 MB. With Epic's page open: about 527 MB across
   the app and WebKit's helper processes (347 MB of it the page itself). After the window closes
   the page's processes go, but WebKit's GPU and networking helpers stay until Quit (about 25 MB,
-  plus `fgcd` at 29 MB in a debug build).
+  plus `lootnap` at 29 MB in a debug build).
 - **What that changes:** "no webview between runs" is not met by closing the window. A claim run
   may have to be a process of its own that exits when it is done.
 - **Where sessions are stored.** An unbundled `cargo run` binary keeps them under the process
-  name (`~/Library/WebKit/fgcd`, `~/Library/HTTPStorages/fgcd.binarycookies`). A bundled app
+  name (`~/Library/WebKit/lootnap`, `~/Library/HTTPStorages/lootnap.binarycookies`). A bundled app
   uses the identifier instead, so a sign-in made with `cargo run` does not carry over to an
   installed build.
 - **The reading script runs in the page's own JavaScript world**, so Epic's scripts could see it
@@ -205,8 +206,8 @@ app only watched.
 Dec 22 2026. The host is complete. Signed in, it has claimed six Epic games, the last one unattended in a hidden window (see
 "The first unattended claim"), and a free add-on on Steam (see "The first signed-in Steam claim").
 
-**How it works.** `fgcd claim` runs upstream's `background.ts` in a hidden page of FGCD's own
-(`page/background*.ts`, `page/host.ts`), served over the `fgcd:` scheme to that window only. `src/claim.rs`
+**How it works.** `lootnap claim` runs upstream's `background.ts` in a hidden page of Lootnap's own
+(`page/background*.ts`, `page/host.ts`), served over the `lootnap:` scheme to that window only. `src/claim.rs`
 and `src/claim/` answer its extension calls: storage with `onChanged`, alarms, messages, tabs and windows (each tab is a window),
 `scripting`, notifications, badge, permissions, i18n, manifest, `onInstalled` and `onStartup`. Rust polls the
 handle `page/handle.ts` installs in each store page; the address is read in the same evaluation, and
@@ -223,7 +224,7 @@ open, 5 minutes after that idle point with store pages still open (15 if one is 
 the tray app holds `tray.lock`, opens no webview and starts both as processes of their own. Upstream's alarms are
 saved in `storage.json`; the tray starts `claim --scheduled` when one is due, also after sleep or when the clock
 went back, at least 15 minutes apart. The captcha plan above is in `src/flow.rs`. A bundled app keeps its WebKit
-session under its bundle identifier (`io.github.leow427.fgcd`), not under `fgcd`: the owner signs in again in the
+session under its bundle identifier (`io.github.leow427.lootnap`), not under `lootnap`: the owner signs in again in the
 bundled app.
 
 The webview reports nothing for a page that fails to load, so a request page not loaded after 10 s is closed and
@@ -232,9 +233,9 @@ closed. When the background's own page crashes (macOS) or says nothing for 5 min
 (macOS) ends with "its page crashed", is logged as `page_crashed`, and the run goes on. The game is then tried again in the next
 run, unless its attempt had begun (`checkout_started`), since the order may be out. Tried signed out on Dec 23 2026 with Epic and IndieGala.
 `cargo build` refuses a `dist/` older than its sources, and the bundling
-fails when upstream has a content script FGCD does not list.
+fails when upstream has a content script Lootnap does not list.
 
-**Tried live, signed out, as `fgcd-dev` with `FGCD_DATA_DIR` set**
+**Tried live, signed out, as `lootnap-dev` with `LOOTNAP_DATA_DIR` set**
 
 - Claim now: the install event ran, Epic's and Steam's lists were read, Epic's claim page reported "signed out",
   upstream stopped the rest and the process exited.
@@ -244,7 +245,7 @@ fails when upstream has a content script FGCD does not list.
   game not in Epic's list was refused.
 - The lock: with a sign-in window open, a claim run and a second sign-in both exited with code 3.
 - The tray: it started a scheduled run by itself when the alarms were due, and none when they were not.
-- `fgcd signin <store>` for all five; GOG recorded "signed out".
+- `lootnap signin <store>` for all five; GOG recorded "signed out".
 - Packaging: `npx tauri build` gives the .app (no Dock icon) and a .dmg. A test bundle under another identifier
   ran a claim and its tray.
 - Signing (Dec 22 2026): the .app and .dmg signed with a Developer ID and the hardened runtime pass `codesign --verify`. A
@@ -257,14 +258,14 @@ fails when upstream has a content script FGCD does not list.
 - A claim while the display is locked or asleep, and a check that was missed while the Mac slept.
 - The tray's menu items by hand, notifications and the "user is present" check.
 - On Windows and Linux: what "The first claims on Windows and Linux" lists as not tried.
-- Recovery from a page that crashes in a signed-in checkout, and that quitting an FGCD started at login leaves
+- Recovery from a page that crashes in a signed-in checkout, and that quitting a Lootnap started at login leaves
   its claim run alone.
 
 ## First signed-in dry run (Dec 21 2026)
 
-Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing was ordered.
+Five Epic games, `lootnap claim --dry-run`, on a Mac busy with other work. Nothing was ordered.
 
-- **Epic had signed FGCD out about a day after the first sign-in**, with no reboot between. Why is not known; a
+- **Epic had signed Lootnap out about a day after the first sign-in**, with no reboot between. Why is not known; a
   second sign-in worked. Whether that one lasts decides if unattended claims can work.
 - **Demonic Mahjong reached the free order** in about 6 s, with no captcha.
 - **The other four met a captcha.** The owner never saw its window, which opened behind the other apps, and solved
@@ -277,9 +278,9 @@ Five Epic games, `fgcd claim --dry-run`, on a Mac busy with other work. Nothing 
   "Get". Its window came to the front, the owner solved it, and the script reached the free order by itself 24 s
   after "Get". So a solved captcha does not stop a claim. A captcha on a lone checkout also says that spacing
   checkouts out may not be enough to avoid them.
-- **First real claim by the script (`fgcd claim <address>`, the same game):** claimed 11 s after its checkout
-  started, no captcha. Epic's page then read as owned in a dry run with an empty `FGCD_DATA_DIR`.
-- **First run of several real claims (`fgcd claim`, Dec 22 2026):** all four remaining games claimed, and all five
+- **First real claim by the script (`lootnap claim <address>`, the same game):** claimed 11 s after its checkout
+  started, no captcha. Epic's page then read as owned in a dry run with an empty `LOOTNAP_DATA_DIR`.
+- **First run of several real claims (`lootnap claim`, Dec 22 2026):** all four remaining games claimed, and all five
   then read as owned. Demonic Mahjong, the first, met no captcha and took 11 s. Courier of the Dead, Wondering
   Heart and Bunnyhop each met one 1 to 3 s after "Get". In both runs of several games only the first met none.
 - **Those three captchas went away by themselves 122 to 123 s after "Get"**, and the claim then finished. The four unseen ones of
@@ -301,7 +302,7 @@ them has been needed live yet.
   interval set in the window (`browser_start` counts as a day; hourly checks also ask for 12 hours, so that a night
   asleep fits). Otherwise it goes now: a last chance is worth a captcha. So does a game with no known end, which could
   otherwise be held for good behind one that fails every day.
-  Upstream notes an attempt just before it opens the tab; for a game held back FGCD removes that note, as upstream
+  Upstream notes an attempt just before it opens the tab; for a game held back Lootnap removes that note, as upstream
   does for one it did not really try, or it would wait a day. "Claim now" still claims all.
   Known limit: a computer that stays off or asleep for longer than that can miss a game that was held.
 - **A giveaway that ends within a day of the last try is tried again after 3 hours**, not 20, as upstream does. Epic's
@@ -312,17 +313,17 @@ them has been needed live yet.
   after the owner had solved one for the same game. Of 2 that started 72 minutes and about a day after, none did. So
   checkouts close together look like the trigger, rather than the number of tries. **Not proven:** both of those 2
   were the same game, Demonic Mahjong, a 24-hour giveaway, and the others have dates that look like publishers' sales,
-  so the kind of game may matter instead. `fgcd log` now counts captchas by the time since the checkout before
+  so the kind of game may matter instead. `lootnap log` now counts captchas by the time since the checkout before
   started, with 3 hours as the line: 8 of 11 below it, the 72-minute one included, and 0 of 2 above. The second one above,
   Dungeon Clawler, was a 24-hour giveaway too, so it does not settle which of the two it is.
 - **A captcha in a run the user started also gives a notification**, and each waiting game has its own menu item.
 
 ## Decided later (Dec 20 2026)
 
-- **FGCD checks every 6 hours.** It sets upstream's `claimFrequency` to every 6 hours when it is unset; upstream's
+- **Lootnap checks every 6 hours.** It sets upstream's `claimFrequency` to every 6 hours when it is unset; upstream's
   default is daily, but its rule that a game is retried only 24 hours later can then skip a day. Confirmed by
   the owner.
-- **`fgcd log` counts by store.** Automated claims and dry runs each print attempts, captchas (and how many
+- **`lootnap log` counts by store.** Automated claims and dry runs each print attempts, captchas (and how many
   passed) and claims per store. Only Epic's page reports a captcha today, so the other stores' captcha counts
   read 0 rather than measure anything; dry runs are Epic-only; the totals cover what is left
   of the log, from the day it prints, not one run.
@@ -333,11 +334,11 @@ them has been needed live yet.
 
 ## The first release (decided Dec 23 2026)
 
-The owner wants to be faster without racing. What takes long now is seeing FGCD work by itself, so the owner uses the installed
+The owner wants to be faster without racing. What takes long now is seeing Lootnap work by itself, so the owner uses the installed
 app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 
 - **In it:** macOS, signed and notarized, for Apple silicon and Intel; updates that arrive by themselves; notifications of
-  FGCD's own; help with linking the Epic account at Amazon; a store page that crashes costs no game; texts for strangers.
+  Lootnap's own; help with linking the Epic account at Amazon; a store page that crashes costs no game; texts for strangers.
 - **Windows and Linux are in it too** (changed Dec 24 2026), as early test versions without a certificate. They update
   themselves like the Mac's. The free way to a certificate for Windows needs a release first
   ([releasing.md](releasing.md#a-certificate-for-windows-for-free)).
@@ -355,31 +356,31 @@ app from now on, whose sign-ins are its own, and the rest is built meanwhile.
 **Updates, tried Dec 23 2026** with two signed copies under a test identity, a throwaway key and a server on the same Mac. The
 tray of the older copy found the newer one, put it in its place and started it; its signature was still valid.
 An update was refused, and the app left as it was, when its file had one byte changed, when it was announced under a higher version than
-it was signed for, and when FGCD may not write to the folder it is in. Without an answer from the server, or when the download
-breaks off, FGCD tries again an hour later. A download that stood still was given up after 10 minutes. How it works and how a release is made: [releasing.md](releasing.md). An update from
+it was signed for, and when Lootnap may not write to the folder it is in. Without an answer from the server, or when the download
+breaks off, Lootnap tries again an hour later. A download that stood still was given up after 10 minutes. How it works and how a release is made: [releasing.md](releasing.md). An update from
 GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 
 ## 0.1.0 is out (Dec 24 2026)
 
-- [The release](https://github.com/leow427/Free-Game-Claimer-Desktop/releases/tag/v0.1.0) is commit 3409714. Windows and Ubuntu came
+- [The release](https://github.com/leow427/Lootnap/releases/tag/v0.1.0) is commit 3409714. Windows and Ubuntu came
   first, since the owner did not have the update key's password at hand; the Mac app, the signed update files and `latest.json`
-  followed on Dec 25 2026. So the installers can go out before the rest: without `latest.json` an installed FGCD finds no answer and
+  followed on Dec 25 2026. So the installers can go out before the rest: without `latest.json` an installed Lootnap finds no answer and
   asks again an hour later.
 - **Checked before:** both installers were installed and started on GitHub's Windows Server 2025 and Ubuntu 24.04, where the tray
   and its window kept running. The Mac app is notarized, runs on Apple silicon and Intel by its architectures, and answered
-  `fgcd version` from the .dmg. All four update signatures fit the key in `tauri.conf.json`.
+  `lootnap version` from the .dmg. All four update signatures fit the key in `tauri.conf.json`.
 - **Checked after:** the public files are the same bytes, and the website's buttons lead to them.
 - **Not tried:** the .dmg's app in use, the installers on a real computer (the `.deb` ran in a virtual machine,
   see [the first claims](#the-first-claims-on-windows-and-linux-dec-24-2026)), an Intel Mac, and an update from GitHub.
 
 ## 0.1.1 is out (Dec 26 2026)
 
-- [The release](https://github.com/leow427/Free-Game-Claimer-Desktop/releases/tag/v0.1.1) is commit 5151cc0. It has fixes only, those of
+- [The release](https://github.com/leow427/Lootnap/releases/tag/v0.1.1) is commit 5151cc0. It has fixes only, those of
   [the states nobody meant](#the-states-nobody-meant-dec-26-2026).
 - **The first real update, by itself, on all three systems.** On fresh machines of GitHub's (Windows Server, Ubuntu 24.04, macOS) the
   public 0.1.0 was installed and started as at login. Its tray found 0.1.1 on GitHub, put it in place within 2 s and started it 4 s
   later. The Mac app was still signed and notarized after it, and there was no newer version then.
-- **On the owner's Mac too.** The look was due, but FGCD's window was open. After the owner had closed it, 0.1.1 was in place and
+- **On the owner's Mac too.** The look was due, but Lootnap's window was open. After the owner had closed it, 0.1.1 was in place and
   running 4 s later, with the settings as they were.
 - **Checked:** the four update signatures, over the files and over the version, with a script of its own; the app in the .dmg and the
   one in the update are the same; the public files are the same bytes; the website's buttons lead to them.
@@ -388,7 +389,7 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 
 ## The website (Dec 24 2026)
 
-`site/` is one page for people who only want to install FGCD: plain HTML, CSS and a small script, with no build step. Any
+`site/` is one page for people who only want to install Lootnap: plain HTML, CSS and a small script, with no build step. Any
 static host can serve the folder as it is. Its look is the app icon's. Its fonts are in the folder, so a visitor's browser asks
 nobody but the host and GitHub.
 
@@ -397,20 +398,21 @@ They need no change for a release as long as `scripts/release-files.sh` keeps th
 such a file, or an answer from GitHub, a link leads to the releases page. "What's new" names the version and is written by hand, so
 it goes online once the release is out.
 
-It is at [fgcd.leowalsh.dev](https://fgcd.leowalsh.dev), on the owner's Cloudflare account. `cf deploy ./site` puts the folder there, by
-hand after a change; `cloudflare.config.ts` names the address and `site/_headers` has the security headers. The page may connect
+It is at [lootnap.leowalsh.dev](https://lootnap.leowalsh.dev), on the owner's Cloudflare account. `cf deploy ./site` puts the folder there, by
+hand after a change; `cloudflare.config.ts` names the address, and the
+old one, fgcd.leowalsh.dev, for links that are out there; `site/_headers` has the security headers. The page may connect
 to GitHub's API only, so a new outside address has to go in there first.
 
 ## The reviews before the first release (Dec 23 2026)
 
 Three reviews of all the code (safety, performance, a first-time user) and one click-through of the real window by somebody who
-had never used FGCD. Nobody found a way to a paid order, around a store's check, or to private data in the log. When idle,
-FGCD needs next to nothing. What they led to:
+had never used Lootnap. Nobody found a way to a paid order, around a store's check, or to private data in the log. When idle,
+Lootnap needs next to nothing. What they led to:
 
 - **The user hears of a sign-out,** once until they have signed in again. Before, only the menu said that a store had signed them
   out. It does not remind them, since Epic and Steam are on by default and not everybody uses both; the menu's "!" stays.
 - **A notice counts as told only once it was shown.** One that macOS did not take stays due.
-- **The menu says when FGCD cannot do its job:** notifications are off, the app was moved while it ran, `storage.json` cannot be
+- **The menu says when Lootnap cannot do its job:** notifications are off, the app was moved while it ran, `storage.json` cannot be
   read. It also says when the next check is and how long ago the last run was.
 - **A due run waits** until the Mac has been awake for a minute and has a network. Offline, a run used to start about every 18
   minutes; one started in a short wake during the night was cut off by the next sleep. After an hour without a network it
@@ -421,7 +423,7 @@ FGCD needs next to nothing. What they led to:
 - **A sign-in window says when it worked and closes itself** 5 s later, since WebKit writes a cookie up to 5 s late. "Open
   store" stays open, so a claim by hand is made there. Prime Gaming's script records a sign-in only when a run asks it to, so
   after the owner's sign-in on Dec 23 2026 the window stayed open and the store looked signed out. In the windows the user opens,
-  FGCD's page bundle now calls upstream's `detectAndRecordLoginState` for it.
+  Lootnap's page bundle now calls upstream's `detectAndRecordLoginState` for it.
 - **Opening a sign-in window forgets that the store was signed in** (found by the owner in the installed app, Dec 23 2026: "Signed
   in" beside a login page). The store's page says it again within seconds if it is still so. A "signed out" is kept, since the
   menu's reminder rests on it.
@@ -433,11 +435,11 @@ FGCD needs next to nothing. What they led to:
 - **IndieGala is left alone while it is off.** Upstream asked it in every run.
 - **A store window ends itself** five minutes after its hour, even when its page hangs.
 - **Start at login refuses an app opened from a disk image,** which would be gone at the next start.
-- **Start at login is on for a new user** (the owner, Dec 24 2026), with a switch in the window too. Off, FGCD claimed nothing after a
-  restart, and the only word about it was the last line of the first steps. FGCD turns it on once, at its first start from a place
-  where it can stay, and `is_login_settled` in `tray.json` then keeps it as the user leaves it. Whoever had FGCD before that keeps
-  what they had. Development builds and copies with `FGCD_DATA_DIR` never turn it on by themselves.
-- **If the menu bar part fails inside, FGCD ends** instead of leaving an icon that does nothing.
+- **Start at login is on for a new user** (the owner, Dec 24 2026), with a switch in the window too. Off, Lootnap claimed nothing after a
+  restart, and the only word about it was the last line of the first steps. Lootnap turns it on once, at its first start from a place
+  where it can stay, and `is_login_settled` in `tray.json` then keeps it as the user leaves it. Whoever had Lootnap before that keeps
+  what they had. Development builds and copies with `LOOTNAP_DATA_DIR` never turn it on by themselves.
+- **If the menu bar part fails inside, Lootnap ends** instead of leaving an icon that does nothing.
 
 **Tried in a test copy** with empty data (Dec 23 2026): the first start, "Claim now" signed out, which now says "you're not signed
 in" with a link, and a sign-in window that was told "signed in", said so in its title and closed after 5 s. Trying it showed that a
@@ -451,21 +453,21 @@ closes after a real sign-in.
 
 ## Linking the Epic account at Amazon (Dec 23 2026)
 
-Prime Gaming's offers for Epic need the user's Epic account linked at Amazon. FGCD leads the user there, and the user agrees on
-Epic's page; FGCD still clicks nothing.
+Prime Gaming's offers for Epic need the user's Epic account linked at Amazon. Lootnap leads the user there, and the user agrees on
+Epic's page; Lootnap still clicks nothing.
 
 - **How it is seen:** a popup on Epic's site from a Prime Gaming claim means that the account is not linked. The claim ends with
   "needs your Epic account linked at Amazon" and logs `link_needed`.
 - **How the user gets there:** the tray says so once and has the item "Link your Epic account at Amazon", which opens the offer's
-  page. The page is kept in `fgcd:epicLinkPage` until an offer for Epic is claimed, in a run or by hand in that window. The tray
+  page. The page is kept in `lootnap:epicLinkPage` until an offer for Epic is claimed, in a run or by hand in that window. The tray
   stops asking once the offer is over or these offers are switched off.
 - **When the offers are tried again:** they keep upstream's 24 hours between tries. Once an offer for Epic is claimed while
   the link was asked for, the tries of all of them are given back.
-- **No black window any more:** on macOS the popups of a store window are FGCD's own windows and close within about a second of
+- **No black window any more:** on macOS the popups of a store window are Lootnap's own windows and close within about a second of
   their page, or its opener, asking for it.
 - **Tried** with local pages only: five popups, four of which had to close and did. Not tried with Amazon's and Epic's pages, which needs
   an account that is not linked. The owner's log has the one real popup, from linking by hand on Dec 23 2026: it opened on
-  `www.epicgames.com`, as FGCD expects.
+  `www.epicgames.com`, as Lootnap expects.
 
 **The wheel:** the run that wins a prize on IndieGala's wheel names it in its summary. The attempt log only says that there was one,
 since the text is the page's and may be a code.
@@ -485,41 +487,41 @@ The owner asked for a window that looks like the extension, as light and fast as
 - **It is upstream's popup, unchanged, on Preact instead of React** (`page/window*.ts`, `scripts/bundle.mjs`). This
   replaces the earlier plan of a settings window in plain TypeScript: a copy would have to follow upstream's popup
   by hand. Upstream's Android layout makes it fill the window. The script is 141 KB, 44 KB gzipped.
-- **FGCD's own look on top** (Dec 23 2026, the owner's choice from a mockup; the layout stays upstream's). `page/window.css`
+- **Lootnap's own look on top** (Dec 23 2026, the owner's choice from a mockup; the layout stays upstream's). `page/window.css`
   comes after upstream's stylesheet: the icon's yellow instead of green, warnings in orange since upstream's amber is too
   close to it, "In library" still green, the header and tabs stay while the page scrolls, and a wide window keeps a 560 px
-  column. The bundle puts "Free Game Claimer Desktop" into upstream's header and fails if that text is gone; upstream's
-  icon addresses answer with FGCD's icon (`dist/logo.svg`, cut from `icons/icon.svg`). Tried in WebKit at 360 and 1100 px.
+  column. The bundle puts "Lootnap" into upstream's header and fails if that text is gone; upstream's
+  icon addresses answer with Lootnap's icon (`dist/logo.svg`, cut from `icons/icon.svg`). Tried in WebKit at 360 and 1100 px.
   Not seen on Windows and Linux, where the title may need two lines beside Donate; the owner would then drop "Desktop".
 - **No donation card** (Dec 23 2026, the owner's decision: donating should never feel forced). Upstream shows one from 20
   claimed games on; `page/window-no-asking.ts` has it count as answered. The header's Donate button stays.
-- **It is a process of its own** (`fgcd window`, `src/window.rs`), so the tray still has no webview and the window
+- **It is a process of its own** (`lootnap window`, `src/window.rs`), so the tray still has no webview and the window
   uses memory only while open. The two talk over stdin and stdout: clicks go to the tray, busy and claiming come back.
-- **It opens when the user starts FGCD and from the tray's "Open FGCD".** Start at login passes `--login` and opens
+- **It opens when the user starts Lootnap and from the tray's "Open Lootnap".** Start at login passes `--login` and opens
   nothing. An entry written by an earlier build lacks the flag; switch Start at login off and on once.
 - **"Claim automatically" in the window and in the menu are one setting**, upstream's `local:active`. Switching it on in the
   window starts a scheduled run, in which upstream decides whether one is due. While something else runs, that check waits. Switched
   on in the menu, the next check comes when it is due.
 - **A schedule change runs upstream's own `initializeAlarms`** in the window (`schedule.js`, loaded only then), and
   "Notify about new games" its `handleNotifySwitch`. A chosen hour counts only under "Once a day"; it stays stored
-  under the others, where it once made FGCD's checks early and upstream skip them.
+  under the others, where it once made Lootnap's checks early and upstream skip them.
 - **`storage.json` has several writers now:** each write takes `storage.lock`, re-reads the file and changes one key,
   starting from what is in the file (`Storage::update`). A claim run passes the window's changes on to upstream's
   background.
-- **`storage.json` says its own format** (Dec 23 2026): `fgcd:format`, now 1, written with every change. It is apart from
-  `fgcd:upstreamVersion`, the extension's. A file without it is format 1. A file with another number is not read and never
-  overwritten, so going back to an older FGCD claims nothing instead of spoiling the file. A release that changes the format
+- **`storage.json` says its own format** (Dec 23 2026): `lootnap:format`, now 1, written with every change. It is apart from
+  `lootnap:upstreamVersion`, the extension's. A file without it is format 1. A file with another number is not read and never
+  overwritten, so going back to an older Lootnap claims nothing instead of spoiling the file. A release that changes the format
   raises `FORMAT` in `src/storage.rs` and converts older files there.
 - **Before the first run** the page is given the welcome card and "Every 6 hours" without storing them.
 - **"Signed out" and the "!" in the tray come from the login keys of the stores that are on,** not from the badge, which
   upstream's popup clears when it opens. The badge still stands for other problems. Prime Gaming's state is unknown after its
   sign-in window closes, unless its page said "signed in".
 - **A card's Claim is answered with an error once no claim run is going,** so that upstream's button is free again.
-- **Links:** Log in opens FGCD's sign-in window, also when clicked during a run: the tray opens each one asked for when
-  the run has ended. Donate, Contact and the GitHub link go to FGCD's developer and repository, not upstream's (the
-  owner's decision). Upstream's buttons for a problem open FGCD's own form, see "Bug reports". Other https links open in the default browser.
+- **Links:** Log in opens Lootnap's sign-in window, also when clicked during a run: the tray opens each one asked for when
+  the run has ended. Donate, Contact and the GitHub link go to Lootnap's developer and repository, not upstream's (the
+  owner's decision). Upstream's buttons for a problem open Lootnap's own form, see "Bug reports". Other https links open in the default browser.
 - **Left out:** upstream's sign-in recheck when the popup opens (`recheckLogins`), which would need a webview for
-  each store; and upstream's translations, since the rest of FGCD is English only.
+  each store; and upstream's translations, since the rest of Lootnap is English only.
 
 Measured on a release build: the window has its content 314 to 328 ms after launch (about 1 s the first time). The
 window's process uses 38 MB, WebKit's helper processes not counted. The tray uses 23 MB, 24 MB before this change.
@@ -530,25 +532,25 @@ run started by the real tray with the window open.
 
 **Not verified**
 
-- A signed-in claim started from the window, the tray's "Open FGCD" clicked by hand, and links opening in the browser.
+- A signed-in claim started from the window, the tray's "Open Lootnap" clicked by hand, and links opening in the browser.
 - The window in a bundled app (Dock icon, reopening from the Dock), and on Windows and Linux.
 - Donate leads to GitHub Sponsors, which is not set up for the account yet. The icon (`icons/icon.svg`, Dec 22 2026) has not been seen in the Dock or Finder yet.
 
 ## The first claims on Windows and Linux (Dec 24 2026)
 
-FGCD 0.1.0 from its installers, on a Windows 11 PC and in the virtual machine with Ubuntu Desktop 24.04, both on Steam:
+Lootnap 0.1.0 from its installers, on a Windows 11 PC and in the virtual machine with Ubuntu Desktop 24.04, both on Steam:
 
-- **The sign-in worked with Steam's QR code.** The owner scanned it in FGCD's window with the Steam app. FGCD saw the sign-in and closed
+- **The sign-in worked with Steam's QR code.** The owner scanned it in Lootnap's window with the Steam app. Lootnap saw the sign-in and closed
   the window by itself. On Windows the first code stayed blurred with a spinner; opening the window again gave one that worked.
 - **Upstream's script claimed a free add-on on each,** 2.3 s after its checkout started and with no captcha: The Holiday Express on
   Windows, Train Sim World 7: Metrolink Holiday Train Pack on Ubuntu. The runs were started by hand with `claim --listed` and an entry
   put into `local:steamGames`, as in "The first signed-in Steam claim".
 - **Steam's side was checked.** Afterwards neither page had a free offer for this account, while signed out both still had one. Ubuntu
-  got the same answer for the add-on claimed on Windows, so it does not come from FGCD's own records.
-- **A normal run after it (`fgcd claim`) ended well on both.** The sign-in still held, Steam listed no free game, and the stores where
+  got the same answer for the add-on claimed on Windows, so it does not come from Lootnap's own records.
+- **A normal run after it (`lootnap claim`) ended well on both.** The sign-in still held, Steam listed no free game, and the stores where
   nobody is signed in were reported as signed out.
 
-**Scheduled runs, later that day.** The installed FGCD's own tray started them. For the first and the third, the time of the next check
+**Scheduled runs, later that day.** The installed Lootnap's own tray started them. For the first and the third, the time of the next check
 was moved forward in `storage.json`.
 
 - **Windows, Prime Gaming's code for GOG:** WarBreeds. GOG confirmed the code 6 s after the claim began. The owner had signed in to
@@ -558,7 +560,7 @@ was moved forward in `storage.json`.
   Mac did not take the game first.
 - **Ubuntu:** the run started and ended well after 11 s, but nothing was left to claim. Nobody signed in to Epic there.
 
-**0.1.0's `.deb`, installed over a running, older FGCD on Ubuntu:** the tray started the new version within seconds, and Steam was still
+**0.1.0's `.deb`, installed over a running, older Lootnap on Ubuntu:** the tray started the new version within seconds, and Steam was still
 signed in. It is the file of the release, byte for byte.
 
 **Not tried:** a full game on Steam, IndieGala, a scheduled claim on Linux, and any claim with the screen locked. The owner had both
@@ -569,14 +571,14 @@ installations removed on Dec 25 2026, the virtual machine included, so another t
 A scheduled run of the installed 0.1.0 on the owner's Mac, at its normal time (19:21), claimed two games in hidden windows. Nobody
 had moved its time or started it, and there was no captcha.
 
-- **GOG:** Memoria, the first GOG giveaway FGCD has found. GOG confirmed it 1 s after the claim began. The sign-in was two
+- **GOG:** Memoria, the first GOG giveaway Lootnap has found. GOG confirmed it 1 s after the claim began. The sign-in was two
   days old. The GOG library was not looked at.
 - **Epic:** DEATHLOOP, a 24-hour giveaway. "Get" at 0 s, "Device not supported" at 0 s, "Add to library" at 7 s, done at 13 s.
   Upstream's script closes Epic's "Device not supported" notice and goes on. The sign-in from Dec 23 at 22:06 still held after 45 hours;
   the ones before it were lost within about a day.
 - **IndieGala:** signed out, so its new freebie was left. The sign-in from Dec 23 worked on Dec 24 at 01:16 and was gone on Dec 25 at
   01:19. In between, two scheduled runs got a server error from its freebies page (502 and 500), which answered normally without a
-  sign-in. Whether the two belong together is not known. A new sign-in to that account is refused since, and not only in FGCD: see
+  sign-in. Whether the two belong together is not known. A new sign-in to that account is refused since, and not only in Lootnap: see
   "IndieGala refuses the sign-in".
 
 Whether the display was locked was not noted.
@@ -585,8 +587,8 @@ Whether the display was locked was not noted.
 
 **Solved the same evening with a new account** ([below](#what-worked-a-new-account-with-a-password)). The old one was not let in again.
 
-After the sign-in from Dec 23 was gone, IndieGala answered the owner's email and password in FGCD's window on the Mac with "Invalid
-username or password." The same account was in use in Safari and on a phone, so FGCD looked like the cause. **It is not:** a new
+After the sign-in from Dec 23 was gone, IndieGala answered the owner's email and password in Lootnap's window on the Mac with "Invalid
+username or password." The same account was in use in Safari and on a phone, so Lootnap looked like the cause. **It is not:** a new
 sign-in is refused in ordinary browsers too. All tries were on Dec 26, on the same Mac, by the owner by hand:
 
 | Where | Result |
@@ -597,13 +599,13 @@ sign-in is refused in ordinary browsers too. All tries were on Dec 26, on the sa
 | Chrome, "Sign in with Google" | back on the home page, not signed in |
 | Safari, a new private window | refused |
 
-- **Not the cause of the refusal:** cookies left in FGCD's store, FGCD's scripts and the webview. So FGCD does not clear a store's
+- **Not the cause of the refusal:** cookies left in Lootnap's store, Lootnap's scripts and the webview. So Lootnap does not clear a store's
   cookies before a sign-in: the empty copy was refused as well.
 - **IndieGala's IP check** is on for the account: for a visit from an address it does not expect, it opens no session and emails a code
-  to enter on its sign-in page. The saved sign-in in FGCD seems to set it off. Four such emails came 6 to 9 s after FGCD had opened
+  to enter on its sign-in page. The saved sign-in in Lootnap seems to set it off. Four such emails came 6 to 9 s after Lootnap had opened
   IndieGala: a scheduled run on Dec 24 at 01:15, and its sign-in window on Dec 25 at 10:16 and on Dec 26 at 11:38 and 12:30. The empty
   copy set off none. The owner entered the codes several times, on the usual connection and over a VPN: still not signed in.
-- **Why the sign-in from Dec 23 was lost, most likely:** it was made from another address than the one FGCD's runs come from, and
+- **Why the sign-in from Dec 23 was lost, most likely:** it was made from another address than the one Lootnap's runs come from, and
   the first run after it set off the check. The run still spun the wheel; by Dec 25 at 01:19 the sign-in was gone. The emails agree:
   those sent during that sign-in, from 22:36 to 22:40, name another address than the one sent for the run at 01:15.
 - **Not known:** why IndieGala refuses the password, and why its code does not help. It may be the account, the IP check, or
@@ -622,30 +624,30 @@ The debug copy read only the code and the message on the page, never a field, an
 
 The owner made an account under a different email address, with IndieGala's Google button.
 
-- **Google's button does not sign in to FGCD's window:** it led back to the home page, signed out, twice (20:30). Chrome did the same
+- **Google's button does not sign in to Lootnap's window:** it led back to the home page, signed out, twice (20:30). Chrome did the same
   with the old account.
 - **An account made with Google has no password, and IndieGala's settings page cannot give it one.** It answers "Error [e510] - Current
   password is wrong" and has no field for a current password. Others with a Google account
   [met](https://forums.indiegala.com/threads/getting-e510-error-when-changing-account-details.25969/)
   [the same](https://forums.indiegala.com/threads/getting-there-was-an-error-when-trying-to-log-into-client-and-e510-error-when-trying-to-change-account-details.26131/).
-- **Then the owner got in,** and FGCD's window recorded the sign-in at 20:38. The advice was "Reset your password" on the login page,
+- **Then the owner got in,** and Lootnap's window recorded the sign-in at 20:38. The advice was "Reset your password" on the login page,
   then the email and that password. Whether it was done exactly so was not noted.
 - **Claim now at 20:40 claimed all 8 listed freebies in one run,** within a minute, in the installed 0.1.1. IndieGala answered each one
   as newly added; no captcha showed. The wheel offered no spin, and why is not known. The library was not looked at.
-- **FGCD's record of claimed freebies had to go first.** Upstream keeps it by the freebie's address (`local:indieGalaClaimed`), whichever
+- **Lootnap's record of claimed freebies had to go first.** Upstream keeps it by the freebie's address (`local:indieGalaClaimed`), whichever
   account claimed it. The new account would have got only the one freebie the old account did not have.
 
 **Not known yet:** whether this sign-in lasts. The last one was lost after its first scheduled run.
 
 ## Bug reports (Dec 24 2026)
 
-The owner's decision: friends who test FGCD report from the app, anonymously and without a GitHub account. Before, a report was
+The owner's decision: friends who test Lootnap report from the app, anonymously and without a GitHub account. Before, a report was
 a public issue on GitHub.
 
 - **One form** in the main window (`page/window-report.tsx`), opened from the header, the footer, a store's warning and the tray's
   "Report a bug…". It stands in for upstream's `utils/problemReport.ts`; the bundle fails if one of upstream's ways to it is lost.
 - **Rust makes the text** (`src/report.rs`), the form shows that text and sends it. Diagnostics are upstream's and on by default.
-  FGCD's log, its newest 32 KB, is off by default.
+  Lootnap's log, its newest 32 KB, is off by default.
 - **The page sends it to Formspree,** the one outside address its policy lets it connect to. Formspree's free plan takes a small
   number of reports a month. Past that, sending fails, and the form offers an issue on GitHub, without the email address and the log.
 - **While `storage.json` cannot be read** there is no main window, so the tray's menu has no "Report a bug…" either.
@@ -674,7 +676,7 @@ run has:
 - reports `visibilityState` "hidden", gets no animation frames, ends no CSS transition or animation, and fires timers
   about once a second, in the page and in its iframes. `BackgroundThrottlingPolicy::Disabled` does not change that.
 - may never finish loading when an MP4 `<video>` that preloads or autoplays is in the page before its load event. Two real
-  Steam pages never finished hidden and took under 2 s in a visible window. FGCD now goes on after 45 s (see "Steam").
+  Steam pages never finished hidden and took under 2 s in a visible window. Lootnap now goes on after 45 s (see "Steam").
 - handles messages, clicks, layout and Rust's evaluations as a visible one does.
 
 Windows that are covered, outside every screen, or transparent behind the others behave like the hidden one.
@@ -702,7 +704,7 @@ under `local:activityLog`):
 
 ## The first IndieGala claims (Dec 22 2026)
 
-Signed in by the owner, the development build claimed all 8 listed freebies with `fgcd claim --listed IndieGala <link>`, one
+Signed in by the owner, the development build claimed all 8 listed freebies with `lootnap claim --listed IndieGala <link>`, one
 run each. IndieGala answered each one as newly added; no captcha showed. The owner's library was not looked at.
 Claim now was not used, since it also spins the wheel, which signing in to IndieGala had turned on.
 
@@ -718,13 +720,13 @@ only by kind of store, so a Claim now takes all of them.
 - **First run:** Arcadia Fallen, for Amazon Games, was claimed in 3 s. All seven Epic offers ended after 9 s with "its page ended
   without a report".
 - **The cause:** the owner's Epic account was not linked at Amazon. "Get game" then opens Epic's page in a popup, which a hidden
-  claim window drops. The owner linked it by hand in a window of FGCD's and claimed one offer, CLeM, there. The popup stayed
+  claim window drops. The owner linked it by hand in a window of Lootnap's and claimed one offer, CLeM, there. The popup stayed
   behind as a black window. What is wanted instead is in todo.md.
 - **Second run:** the other six Epic offers were claimed, each in 3 to 4 s, in hidden windows. No captcha showed.
 - **Checked:** a third run asked Amazon again, which listed all eight as claimed. The libraries at Epic and Amazon Games were
   not looked at.
 
-**Open store** in the tray (`fgcd open <store>`) was built for this: the sign-in window without its change of settings. The
+**Open store** in the tray (`lootnap open <store>`) was built for this: the sign-in window without its change of settings. The
 command is tried; the menu item is not clicked yet.
 
 **Since then** a scheduled run claimed an offer with a code for GOG, on Windows
@@ -733,7 +735,7 @@ scheduled claim for Amazon Games or Epic, a regional Luna site.
 
 ## The installed app's first claim (Dec 23 2026)
 
-A signed build in /Applications, signed in by the owner to all five stores. `fgcd claim`, started by hand at 23:55, took 41 s.
+A signed build in /Applications, signed in by the owner to all five stores. `lootnap claim`, started by hand at 23:55, took 41 s.
 
 - **Epic:** Fortune Seller was claimed in 15 s, with no captcha. Its order button said "Add to library", which upstream's built-in
   labels know. Its page at Epic was not looked at afterwards.
@@ -760,7 +762,7 @@ an Epic game whose page never took the message (Dec 23 2026; covered by a test, 
 store signed out, upstream does it itself. A page that never loads is opened again in every run until the giveaway ends.
 
 **Open: does Steam's sign-in outlast a day?** It holds from one run to the next. Public sources: Steam's web token lasts about a day, and Steam's own
-pages renew it through login.steampowered.com from a longer-lived cookie. FGCD asks for the list and the owned games from
+pages renew it through login.steampowered.com from a longer-lived cookie. Lootnap asks for the list and the owned games from
 `/robots.txt`, which may not renew it. If a signed-in run a day later finds Steam signed out, start that page at
 `https://login.steampowered.com/jwt/refresh?redir=https%3A%2F%2Fstore.steampowered.com%2Frobots.txt`; tried signed out only,
 where it ends on `/robots.txt`.
@@ -781,7 +783,7 @@ It was one checkout, 18 hours after the last. To make the check due, `local:last
 - "Sign in with Google" opened a small window that stayed grey (`popup` in the log, origin `www.epicgames.com`). The
   cause is not looked into; the owner said it can wait.
 - The owner did not see the "Remember me" box in the first window, and ticked it when signing in again.
-- **Epic can renew a sign-in by itself.** Told "signed out" at 17:02, FGCD's sign-in window showed the store signed in 7 to
+- **Epic can renew a sign-in by itself.** Told "signed out" at 17:02, Lootnap's sign-in window showed the store signed in 7 to
   9 s after Epic's sign-in page opened, twice (18:55 and 19:09). The owner confirmed that it was automatic: nothing was
   clicked. One window in between stayed on the sign-in page, so it does not always happen, and a hidden window is not tried.
   Since the same day a claim run opens that page once, hidden, when Epic says "signed out", before it asks the user; see
@@ -790,17 +792,17 @@ It was one checkout, 18 hours after the last. To make the check due, `local:last
 
 ## Do sign-ins last? (measured Dec 22 2026)
 
-**Cookies survive the way FGCD ends** (macOS 27, Tauri 2.13.1, unbundled, a local server). 712 runs ended as a claim run
+**Cookies survive the way Lootnap ends** (macOS 27, Tauri 2.13.1, unbundled, a local server). 712 runs ended as a claim run
 or a sign-in window does, by a direct exit or by SIGKILL, 0 to 10 s after a cookie was set. The next process, started at
 once, always had the newest persistent cookie, on a busy Mac and on a quiet one. WebKit writes cookies 1 to 5 s late, but
 its network helper saves them when the app goes away. So the end of a run stays as it is.
 
 **Cookies without an expiry date never survive a run.** A store that uses one unless "Remember me" is ticked forgets the
 user each time. Public projects report 8-hour cookies for Epic without it and 30-day ones with it (not verified), which
-fits the sign-in that was lost after a day. The sign-in window and the welcome card ask to tick it. If Epic signs FGCD
+fits the sign-in that was lost after a day. The sign-in window and the welcome card ask to tick it. If Epic signs Lootnap
 out again, open its sign-in window first: the account may still be remembered there.
 
-**Epic signed FGCD out again within 16 hours.** The last proof of a sign-in is the claim that ended on Dec 22 at 01:15; the
+**Epic signed Lootnap out again within 16 hours.** The last proof of a sign-in is the claim that ended on Dec 22 at 01:15; the
 scheduled run at 17:02 was told "signed out". The run at 09:26 opened no Epic page, and `local:epicLoggedIn` still said
 `true` until 17:02: it holds what the last Epic page showed, not whether the session is alive. "Remember me" was probably not
 ticked: the owner first saw the box that evening, and ticked it when signing in at 19:11. The run at 17:02 also showed that Epic's product page loads and answers in a hidden window, 6 s after
@@ -834,49 +836,49 @@ as not renewed, and the user is asked.
 
 `.github/workflows/upstream.yml` runs `npm run update-upstream` every night on Linux and keeps nothing of it: the pin stays
 where it is. When it fails GitHub emails the owner, which is GitHub's own notice for a failed run, and does so every night
-until FGCD's side is fixed. When the pin is already the newest version nothing is built. It does not see a change of
+until Lootnap's side is fixed. When the pin is already the newest version nothing is built. It does not see a change of
 meaning, so the diff still has to be read; the run's log lists the commits and files.
 
 ## Windows and Linux (Dec 22 2026)
 
 `.github/workflows/checks.yml` runs the four commands on both, for pull requests, code pushes to `main` and pushes to
-`ci/**`; macOS is built locally. Both build and pass the tests. On Dec 23 and 24 2026 FGCD was used by hand on Windows 11 and in a
+`ci/**`; macOS is built locally. Both build and pass the tests. On Dec 23 and 24 2026 Lootnap was used by hand on Windows 11 and in a
 virtual machine with Ubuntu Desktop 24.04 (GNOME on Wayland), signed out: [user-flow-audit.md](user-flow-audit.md) has what was
-found. FGCD has claimed on both since, see "The first claims on Windows and Linux". What is known to differ:
+found. Lootnap has claimed on both since, see "The first claims on Windows and Linux". What is known to differ:
 
 - The webview's data follows the bundle identifier there, not the program's name, so a renamed test copy would open the
-  owner's sessions. With `FGCD_DATA_DIR` set FGCD changes its identifier, which gives it sessions of its own.
+  owner's sessions. With `LOOTNAP_DATA_DIR` set Lootnap changes its identifier, which gives it sessions of its own.
 - The setting that keeps a hidden window from being slowed works on macOS only, so a hidden checkout may stall.
 - On Linux the main window has a webview folder of its own, since two processes on one cookie file could lose a sign-in.
 - The Windows tray cannot show the "!"; a waiting captcha shows only in the menu and the notification. Ubuntu shows it.
 - On Windows a click on the gift box opens the window and a right click the menu. Elsewhere every click opens the menu.
-- A click on a notification opens the window. macOS does that by itself for an app; elsewhere FGCD does (`notify::open_on_click`). Not on
+- A click on a notification opens the window. macOS does that by itself for an app; elsewhere Lootnap does (`notify::open_on_click`). Not on
   Windows once the notification is in the notification centre: seen on a real PC, 4 of 4.
-- GNOME brings a covered window to the front only when it is hidden and shown again, since a click in the icon's menu gives FGCD no token.
-- A `.deb` installed over a running FGCD takes its file away. The tray sees that (`update::is_replaced`) and starts the new version.
-- Starting FGCD again opens the window of the one that runs. macOS does that by itself; elsewhere the second one leaves a file
+- GNOME brings a covered window to the front only when it is hidden and shown again, since a click in the icon's menu gives Lootnap no token.
+- A `.deb` installed over a running Lootnap takes its file away. The tray sees that (`update::is_replaced`) and starts the new version.
+- Starting Lootnap again opens the window of the one that runs. macOS does that by itself; elsewhere the second one leaves a file
   `open.request` for the first.
 - Links from the window reach the browser on Linux with a token that lets it come to the front. GNOME shows nothing otherwise.
-- FGCD knows whether there is a network on macOS and Linux, not on Windows.
+- Lootnap knows whether there is a network on macOS and Linux, not on Windows.
 - A desktop without tray icons (GNOME without the AppIndicator extension) has no menu, so no Quit. The window, with the switch for
-  Start at login, comes back by starting FGCD again.
-- `fgcd log` probably prints nothing in a Windows release build.
-- An installed FGCD updates itself on both since Dec 24 2026, see below.
+  Start at login, comes back by starting Lootnap again.
+- `lootnap log` probably prints nothing in a Windows release build.
+- An installed Lootnap updates itself on both since Dec 24 2026, see below.
 - The installers are an NSIS setup for this user on Windows and a .deb on Linux ([releasing.md](releasing.md)). Only an installed
-  FGCD has its own name on Windows' notifications: the name comes from its entry in the Start menu.
+  Lootnap has its own name on Windows' notifications: the name comes from its entry in the Start menu.
 
 ## Updates on Windows and Linux (Dec 24 2026)
 
-The owner wants FGCD to update itself on all three systems. [releasing.md](releasing.md#how-an-installed-fgcd-updates-itself) says how it
+The owner wants Lootnap to update itself on all three systems. [releasing.md](releasing.md#how-an-installed-lootnap-updates-itself) says how it
 works; why it is built like that:
 
 - **The updater plugin looks, downloads and checks the signature on every system, but installs on macOS only.** On Windows its
-  installation ends FGCD before the installer has run, so nothing is left to notice a failure. On Linux it asks for an
-  administrator's password, which FGCD never handles and nobody may be there to give.
+  installation ends Lootnap before the installer has run, so nothing is left to notice a failure. On Linux it asks for an
+  administrator's password, which Lootnap never handles and nobody may be there to give.
 - **Windows:** the program is renamed while it runs, so its own installer can put the new one in place unseen. The old one comes
   back if that fails.
 - **Linux:** the new version goes into the user's data folder and the package's program hands over to it, as Steam and
-  Discord do. An `apt` repository would update FGCD with the rest of the system, but needs a place to host it and a key of its own.
+  Discord do. An `apt` repository would update Lootnap with the rest of the system, but needs a place to host it and a key of its own.
 - **On Linux the update comes over rustls,** not OpenSSL, so that one package fits systems with different versions of it.
 
 **Tried on GitHub's machines** (Windows Server, Ubuntu 22.04 and macOS), with `.github/workflows/updates.yml`: a version was installed as
@@ -886,7 +888,7 @@ An update from a real release came with [0.1.1](#011-is-out-dec-26-2026). Not tr
 
 ## A fake store (built Dec 24 2026)
 
-FGCD's reliability could only be measured with real giveaways, a few a week. `npm run fake-store` now runs the whole app against
+Lootnap's reliability could only be measured with real giveaways, a few a week. `npm run fake-store` now runs the whole app against
 made-up games as often as wanted, on macOS, Windows and Linux. [claiming.md](claiming.md#runs-against-a-fake-store) has how to run it
 and what it cannot show.
 
@@ -904,7 +906,7 @@ and what it cannot show.
 own environment variables on Windows, give its webviews a proxy on the same computer and accept the fake store's certificate.
 A first try with a cargo feature in the app worked as well and was dropped for the reason above. On a person's computer the hosts file
 and a certificate in the keychain are not used, though they are simpler: they hold for the whole computer, so the owner's browser and
-the installed FGCD, which is signed in, would have met the fake store too.
+the installed Lootnap, which is signed in, would have met the fake store too.
 
 **Measured on GitHub's machines,** each case with a copy of its own and with upstream's real waits:
 
@@ -918,17 +920,17 @@ the installed FGCD, which is signed in, would have met the fake store too.
 macOS plays 48 cases and not 49: a second start goes through macOS there, which knows no test copy. In the 500 runs WebView2 left out a
 page's start 13 times, and each was made up for.
 
-**What it found in FGCD,** all fixed:
+**What it found in Lootnap,** all fixed:
 
 - **A check could hang for two hours.** A setting that changed just as a check started, as when a user opens the window and soon
   presses "Claim now", was sent to a page whose script did not run yet. It was lost but counted, so the check waited for the page
   until its time limit, and the window said "Checking…". Seen in 4 of 80 tries on Linux; `src/claim/background.rs` now decides when a
   page can be told, with tests.
-- **Starting FGCD again could open no window.** When its window was just closing, the tray told that window to come to the front, and
+- **Starting Lootnap again could open no window.** When its window was just closing, the tray told that window to come to the front, and
   it went away with the message. Seen in 1 of 40 tries on Windows. The window now says that it is there, and one that ends without
   saying so is opened anew.
 - **A game or a whole store could be given up although its page had loaded,** on Windows. WebView2 now and then says only that a page
-  has loaded and not that it came, and FGCD then took the tab for one without a page and refused each message to it: "not tried, its
+  has loaded and not that it came, and Lootnap then took the tab for one without a page and refused each message to it: "not tried, its
   page did not load or answer", or a list never asked for. Seen in 14 of 1,200 runs with one IndieGala game, and very likely what lost
   Epic's list once before. A page that has loaded now counts as there; `src/claim/page.rs` decides it, with tests.
 
@@ -940,20 +942,20 @@ page's start 13 times, and each was made up for.
 - When the stores are gone, each one still to be looked up costs a run about a minute, since upstream asks four times. The run ends by
   itself and names what it could not reach.
 - A scheduled run claims one Epic game and holds the second, and a run some hours later claims that one.
-- `fgcd claim` ends by itself on Windows. That it did not was seen twice over SSH, in a session without a desktop, and never on
+- `lootnap claim` ends by itself on Windows. That it did not was seen twice over SSH, in a session without a desktop, and never on
   GitHub's desktop.
 
-**Seen in the pictures** of a captcha, a sign-in and the main window on each system, looked at by an AI that did not know FGCD: with a
+**Seen in the pictures** of a captcha, a sign-in and the main window on each system, looked at by an AI that did not know Lootnap: with a
 captcha it is clear what to do and what follows, and nothing covers it. The main window says "Checking…" for up to a second after "Check
 finished". On the bare Linux desktop of GitHub's machines (Openbox) a sign-in window opens behind the main window; on Ubuntu's it came
 to the front.
 
 ## A container for servers (built Dec 26 2026)
 
-FGCD on a server, used through a web page behind a login. Why it is built as it is, and the questions for the owner, are in
+Lootnap on a server, used through a web page behind a login. Why it is built as it is, and the questions for the owner, are in
 [container.md](container.md). Not published: the compose file builds the image from the source.
 
-**FGCD's window is a real web page there** since Dec 26 2026, the owner's choice; the first version showed a picture of the whole desktop. The fake
+**Lootnap's window is a real web page there** since Dec 26 2026, the owner's choice; the first version showed a picture of the whole desktop. The fake
 store plays a person with nothing but a browser at it, wide and as on a phone (`fake-store/cases/page.mjs`).
 
 - **Tested without a real store,** on a home server of the owner's (Intel, Ubuntu 26.04) and on GitHub's machines (Intel and ARM), by
@@ -963,7 +965,7 @@ store plays a person with nothing but a browser at it, wide and as on a phone (`
   the time zone from `TZ`, `navigator.webdriver` false. The user agent is WebKitGTK's own.
 - **At the real stores, signed out:** the first look listed 7 free games. Steam's front page opened. Epic's sign-in page showed "Verify you are
   human", which nobody clicked.
-- **Needs** about 300 MB with FGCD's window open, 650 MB with Steam's page and 820 MB with Epic's. The image has 1.6 GB, unpacked.
+- **Needs** about 300 MB with Lootnap's window open, 650 MB with Steam's page and 820 MB with Epic's. The image has 1.6 GB, unpacked.
   A build from nothing passed with 2 GB of memory and no swap.
 - **Signed in to Epic** (Dec 27 2026, the owner by hand, with "Sign in with Google"). The first try came to nothing: Google's popup opened, and
   77 s later the owner closed the window with Epic still not signed in. The second went through 15 s after its popup opened. Why the
@@ -977,7 +979,7 @@ store plays a person with nothing but a browser at it, wide and as on a phone (`
 
 ## Less memory while games are claimed (Dec 27 2026)
 
-FGCD needs the most memory for the few minutes in which a check has store pages open. The owner asked for less, without losing
+Lootnap needs the most memory for the few minutes in which a check has store pages open. The owner asked for less, without losing
 reliability. Three changes, none of which alters what a store's page contains or does:
 
 - **Epic's claim page is closed while the sign-in is renewed,** and a new one opens for the same claim. Until then both of Epic's pages
@@ -1003,7 +1005,7 @@ requests takes about 31 MB. Not measured: several stores with games at once, whe
 took 44 to 51 s before and takes 56 to 68 s now.
 
 **What a review found, now fixed:** upstream notes the tries at all of a store's games before it opens the first page. With the pages one
-after the other, a run that is cut off leaves more games noted that were never opened, and each would have rested for a day. FGCD now
+after the other, a run that is cut off leaves more games noted that were never opened, and each would have rested for a day. Lootnap now
 takes those notes back.
 
 **Looked at and not done:** blocking Epic's images or WebGL, since the pages have to stay as a store sends them; WebView2's low-memory mode
@@ -1011,7 +1013,7 @@ on Epic's page and private interfaces of the browser engines, since either may c
 
 ## The states nobody meant (Dec 26 2026)
 
-[state-machines.md](state-machines.md) lists the 81 lifecycles in FGCD and the extension that no type names, with 127 places where
+[state-machines.md](state-machines.md) lists the 81 lifecycles in Lootnap and the extension that no type names, with 127 places where
 they reach a state nobody meant, and says what became of each. What was decided while they were fixed:
 
 - **A run that failed counts as not done.** Its check comes again within the hour, not a whole interval later. The background page
@@ -1020,19 +1022,48 @@ they reach a state nobody meant, and says what became of each. What was decided 
 - **A claim run that ends without a result has an exit code of its own,** 6. The tray then no longer points to "Last run", which
   would be the run before.
 - **What the user clicks while something runs waits its turn,** in one queue in the tray, and each click is answered. The tray also
-  sees what an FGCD before it left running, by asking whether `webview.lock` is held. A click that a closing store window no longer
+  sees what a Lootnap before it left running, by asking whether `webview.lock` is held. A click that a closing store window no longer
   takes opens it anew.
-- **A code goes on the list before anything can lose it.** FGCD reads it from the address as Prime Gaming's page leaves for the store
+- **A code goes on the list before anything can lose it.** Lootnap reads it from the address as Prime Gaming's page leaves for the store
   that redeems it, and hands it to upstream's own list; upstream takes it off once it is redeemed. A gift won on IndieGala's wheel
   goes there as its page opens.
 - **A store window is read once more after the user closed it,** hidden and for 5 s at most, so that a sign-in made just before
   counts. On macOS, Cmd+Q in a claim run's or a store's window closes that window like Cmd+W, instead of ending the process.
 - **Lists that two processes change** are changed by what was added and removed, never written back whole.
 - **Upstream hears of an install or an update until it has dealt with it.** Its version is stored after that, not before.
-- **The old version waits beside the new one until that has answered `fgcd version`,** on all three systems, and comes back if it
+- **The old version waits beside the new one until that has answered `lootnap version`,** on all three systems, and comes back if it
   does not. Only the look-up and the download have a limit for the whole of them; putting the new version in place is not ended
-  halfway. One gap is left: after a power cut while Windows' installer writes, somebody has to start `fgcd-old.exe`, which repairs
-  `fgcd.exe` and goes on as that. On macOS it is a power cut before a new version that does not start has been asked.
+  halfway. One gap is left: after a power cut while Windows' installer writes, somebody has to start `lootnap-old.exe`, which repairs
+  `lootnap.exe` and goes on as that. On macOS it is a power cut before a new version that does not start has been asked.
 
 Tested without a window only, but for two things on GitHub's machines: a code whose page never comes, as a new case of the fake
-store, and on Windows a damaged `fgcd.exe` that the old program puts right, as a part of `updates.yml`.
+store, and on Windows a damaged `lootnap.exe` that the old program puts right, as a part of `updates.yml`.
+
+## Renamed to Lootnap (Dec 27 2026)
+
+**Why:** on Dec 26 2026 the extension's author added to its README that the name "Free Game Claimer" and the icon are not part of
+the GPL. Whoever publishes a changed version needs a name and an icon of their own, and has to say that it is not the original.
+Free Game Claimer Desktop had an icon of its own, but not a name. The owner chose Lootnap: it loots while you nap.
+
+**What changed:** everything that carried the name. The program, the app identifier, the repository, the website's address, the
+container, the environment variables (`LOOTNAP_...`) and the keys in `storage.json`. These keep the old one on purpose:
+
+- what lets 0.1.1 become Lootnap (below), the release notes of 0.1.0 and 0.1.1, and the files of those releases;
+- the update key's file and the notary profile on the owner's Mac, and the website's worker on Cloudflare, which nobody else sees;
+- every mention of the extension itself, which is called Free Game Claimer.
+
+**Nobody has to do anything.** An installed 0.1.1 finds the next release at the repository's old address, which GitHub forwards. So
+no repository may ever get the old name again. It installs Lootnap as an update, and the first start then does the rest:
+
+| | What the user finds after it |
+|---|---|
+| Settings, log, sign-ins | As before. They are moved, not copied, once the old program has ended. If that fails, Lootnap uses them where they are and tries again at its next start. |
+| Start at login | On if it was on. macOS may say once more that the app runs in the background. |
+| Notices | One that Free Game Claimer Desktop is now Lootnap, once the user is at the computer. macOS allows notifications by identifier, so there Lootnap asks for them again at that moment. Otherwise it would stay silent about captchas until the next sign-in. |
+| Mac | `Lootnap.app`, in the same place. |
+| Windows | Lootnap in the Start menu, on the desktop and in Settings > Apps. Its folder keeps the old name. |
+| Ubuntu | Lootnap runs, but the list of apps shows the old name until the new `.deb` is installed by hand. That one removes the old package. |
+| Container | The data moves by itself too. The name to sign in to the page with is now `lootnap`. `FGCD_NOTIFY_URLS` still works. |
+
+**The one trap:** someone who installs Lootnap by hand beside the old app has both. While the old one runs, Lootnap leaves its data
+alone: on a Mac it asks the user to quit the old one first, elsewhere the old one opens its window.

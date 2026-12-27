@@ -31,7 +31,7 @@ export async function startServer(certificate, sites) {
         const chunks = [];
         for await (const chunk of request) chunks.push(chunk);
         requests.push({ at: Date.now(), method: request.method, host: url.host, path: url.pathname });
-        // FGCD opens it to ask the store something from there. IndieGala answers it with a page of its own.
+        // Lootnap opens it to ask the store something from there. IndieGala answers it with a page of its own.
         if (url.pathname === "/robots.txt") {
             const [type, text] = url.host.endsWith(".indiegala.com") ? ["text/html", `<h1>Not found</h1>${IN_TOUCH}`] : ["text/plain", "User-agent: *\n"];
             return response.writeHead(200, { "Content-Type": type }).end(text);

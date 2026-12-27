@@ -5,7 +5,7 @@ param([Parameter(Mandatory)][string]$Prefix, [Parameter(Mandatory)][string]$Brow
 
 $ErrorActionPreference = "Stop"
 
-# WebView2 ignores its variables then, and FGCD would look for the real stores.
+# WebView2 ignores its variables then, and Lootnap would look for the real stores.
 $user = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if ($user.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "not with an administrator's rights, see as-user.ps1"

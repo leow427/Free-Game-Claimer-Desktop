@@ -1,4 +1,4 @@
-// Loaded into a test copy of FGCD on macOS (DYLD_INSERT_LIBRARIES), so the app itself needs no switch for tests. In that
+// Loaded into a test copy of Lootnap on macOS (DYLD_INSERT_LIBRARIES), so the app itself needs no switch for tests. In that
 // one process each webview reaches the fake store on this computer instead of the internet and trusts its certificate.
 // The pages keep the stores' real addresses. Nothing is installed and no setting of the system changes.
 
@@ -37,9 +37,9 @@ static IMP replace(SEL method, IMP with) {
 
 __attribute__((constructor)) static void redirect(void) {
     port = getenv("FAKE_STORE_PORT");
-    // The owner's sessions belong to the program named fgcd.
-    if (!port || !getenv("FGCD_DATA_DIR") || !strcmp(getprogname(), "fgcd")) {
-        fputs("redirect: needs FAKE_STORE_PORT, FGCD_DATA_DIR and a program not named fgcd\n", stderr);
+    // The owner's sessions belong to the program named lootnap.
+    if (!port || !getenv("LOOTNAP_DATA_DIR") || !strcmp(getprogname(), "lootnap")) {
+        fputs("redirect: needs FAKE_STORE_PORT, LOOTNAP_DATA_DIR and a program not named lootnap\n", stderr);
         _exit(1);
     }
     init_view = (void *)replace(@selector(initWithFrame:configuration:), (IMP)redirected_init);

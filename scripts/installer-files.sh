@@ -27,12 +27,12 @@ gh run download "$run" --dir "$downloads"
 files=target/release-files
 mkdir -p "$files"
 # An earlier run's, whose signatures are not for the files of this one. If this one stops halfway, there is nothing to publish.
-rm -f "$files/latest.json" "$files/FGCD_$version"[._]*
+rm -f "$files/latest.json" "$files/Lootnap_$version"[._]*
 # GitHub changes a file's name when it has spaces.
-setup=$files/FGCD_${version}_x64-setup.exe
-deb=$files/FGCD_${version}_amd64.deb
-cp "$downloads/installer-Windows/Free Game Claimer Desktop_${version}_x64-setup.exe" "$setup"
-cp "$downloads/installer-Linux/Free Game Claimer Desktop_${version}_amd64.deb" "$deb"
+setup=$files/Lootnap_${version}_x64-setup.exe
+deb=$files/Lootnap_${version}_amd64.deb
+cp "$downloads/installer-Windows/Lootnap_${version}_x64-setup.exe" "$setup"
+cp "$downloads/installer-Linux/Lootnap_${version}_amd64.deb" "$deb"
 
 echo "Ready in $files, nothing is published:"
 ls -lh "$setup" "$deb"

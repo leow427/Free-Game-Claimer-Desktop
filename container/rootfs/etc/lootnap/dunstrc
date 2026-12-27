@@ -1,0 +1,5 @@
+# Lootnap's notifications go to the services in LOOTNAP_NOTIFY_URLS. Its page tells the same by itself, so none is drawn over a store's window.
+[pass-on]
+    summary = "*"
+    script = /usr/local/bin/pass-on
+    skip_display = true

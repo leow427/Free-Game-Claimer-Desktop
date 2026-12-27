@@ -1,4 +1,4 @@
-//! Whose sign-ins the recorded "signed in" are about. Every build of FGCD shares storage.json, but on macOS WebKit keeps
+//! Whose sign-ins the recorded "signed in" are about. Every build of Lootnap shares storage.json, but on macOS WebKit keeps
 //! the sign-ins themselves under the program's own name, so one build's "signed in" can be wrong for another.
 
 use std::io;
@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::storage::{Storage, set_aside};
 use crate::upstream::UPSTREAM;
 
-const SESSIONS_OF_KEY: &str = "fgcd:sessionsOf";
+pub const SESSIONS_OF_KEY: &str = "lootnap:sessionsOf";
 
 /// Before anything else reads the storage. Never stops the start.
 pub fn check(identifier: &str, data_dir: &Path) {
@@ -18,7 +18,7 @@ pub fn check(identifier: &str, data_dir: &Path) {
         forget_sign_ins_of_another(&mut storage, &name)
     });
     if let Err(error) = checked {
-        eprintln!("fgcd: could not check whose sign-ins storage.json records: {error}");
+        eprintln!("lootnap: could not check whose sign-ins storage.json records: {error}");
     }
 }
 
@@ -63,7 +63,7 @@ mod tests {
 
     /// Every store signed in but Steam, which is signed out.
     fn recorded_by(name: Value) -> Storage {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         for store in &UPSTREAM.stores {
             storage.set(&format!("local:{}", store.login_key), json!(store.id != "steam")).unwrap();
@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn another_programs_signed_in_is_forgotten() {
-        assert_forgotten(recorded_by(json!("fgcd")));
+        assert_forgotten(recorded_by(json!("lootnap")));
     }
 
     #[test]
@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn a_sign_in_made_after_starting_over_is_kept() {
-        let data_dir = std::env::temp_dir().join(format!("fgcd-start-over-test-{}", std::process::id()));
+        let data_dir = std::env::temp_dir().join(format!("lootnap-start-over-test-{}", std::process::id()));
         std::fs::create_dir_all(&data_dir).unwrap();
         let path = data_dir.join("storage.json");
         std::fs::write(&path, "{").unwrap();

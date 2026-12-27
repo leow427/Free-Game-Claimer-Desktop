@@ -40,12 +40,12 @@ export const cases = [
             equal(summary, "needs your Epic account linked at Amazon: Cobalt Garden");
             ok(events.some(({ event }) => event === "link_needed"));
             // Where the menu's "Link your Epic account at Amazon" leads.
-            equal(app.stored()["fgcd:epicLinkPage"], `https://luna.amazon.com/claims/${store.offers[0].slug}/dp/${store.offers[0].id}`);
+            equal(app.stored()["lootnap:epicLinkPage"], `https://luna.amazon.com/claims/${store.offers[0].slug}/dp/${store.offers[0].id}`);
             deepEqual(store.orders, []);
             store.isEpicLinked = true;
             // Claim now does not wait out upstream's day between two tries.
             equal((await app.run()).summary, "claimed: Cobalt Garden");
-            equal(app.stored()["fgcd:epicLinkPage"] ?? null, null);
+            equal(app.stored()["lootnap:epicLinkPage"] ?? null, null);
             deepEqual(store.orders, ["cobalt-garden-epic"]);
         },
     },

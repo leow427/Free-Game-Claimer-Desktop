@@ -1,7 +1,7 @@
 # Renewing Epic's sign-in without the user: design
 
 Written Dec 22 2026. Epic's sign-in page has twice signed the owner back in with nobody clicking (plan.md, "The first
-unattended claim"). When Epic says "signed out" during a claim run, FGCD opens that page once in a hidden window, touches
+unattended claim"). When Epic says "signed out" during a claim run, Lootnap opens that page once in a hidden window, touches
 nothing, and carries on with the claim if Epic signs the user in. If not, everything goes on as before.
 
 ## Flow
@@ -12,7 +12,7 @@ It all happens in the claim run's host, `src/claim/renewal.rs`. Upstream sees on
    to close its tab. The first time in a run, the host keeps that message back: no answer, not passed on, not followed.
 2. The host opens Epic's sign-in address (`signin::sign_in_url`) in a hidden window, in every kind of run. Only Epic's content
    scripts run in it, popups are refused, and it is no tab to upstream. Once it is open, the host closes the claim
-   tab's window, shown or not: Epic's two pages at once were FGCD's memory peak, and the claim page only waits for its answer.
+   tab's window, shown or not: Epic's two pages at once were Lootnap's memory peak, and the claim page only waits for its answer.
    To upstream the tab stays open. If the sign-in window does not open, the claim page stays and the message is passed on at once.
 3. **Renewed** means: that very window reports `local:epicLoggedIn` as `true`, which upstream's script does on the store page
    that Epic's sign-in page leads back to. `false` is ignored, since the page may still move on. The host then closes the
@@ -22,7 +22,7 @@ It all happens in the claim run's host, `src/claim/renewal.rs`. Upstream sees on
    sign-in window and passes the kept message on, as it would have at once before. Upstream records "signed out" and forgets
    the attempt. Its answer closes the claim tab: the page would have asked for that next, but is gone. Upstream then stops, and
    the tray asks the user to sign in.
-5. Not at all before a claim run has once started with Epic signed in (`fgcd:epicWasSignedIn`) or claimed a game there: a new
+5. Not at all before a claim run has once started with Epic signed in (`lootnap:epicWasSignedIn`) or claimed a game there: a new
    user who starts a claim before signing in would wait a minute for nothing. Until Dec 24 2026 only their first claim was
    spared that.
 6. Once per run. A second `epicClaimSignedOut`, also after a renewal that seemed to work, is passed on at once.

@@ -1,5 +1,5 @@
 //! Codes the user could lose. Prime Gaming's page hands a code on in the address of the page that redeems it, and upstream keeps
-//! it only once that page has tried. So FGCD puts it on upstream's list of codes as the page leaves (page/kept-codes.ts);
+//! it only once that page has tried. So Lootnap puts it on upstream's list of codes as the page leaves (page/kept-codes.ts);
 //! upstream takes it off again once it is redeemed.
 
 use serde_json::{Value, json};

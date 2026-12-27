@@ -1,5 +1,5 @@
 // The way in on Linux: a library loaded into the test copy, and a message bus of its own for its notifications. It needs
-// gcc, WebKitGTK's development files and dbus-daemon, which a build of FGCD needs as well, and a desktop or xvfb-run.
+// gcc, WebKitGTK's development files and dbus-daemon, which a build of Lootnap needs as well, and a desktop or xvfb-run.
 
 import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, writeFileSync } from "node:fs";
