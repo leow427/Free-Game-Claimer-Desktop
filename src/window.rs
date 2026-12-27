@@ -437,16 +437,20 @@ impl MainWindow {
                 Ok(WindowEvent::Menu(menu)) => self.menu = menu,
                 #[cfg(unix)]
                 Ok(WindowEvent::Finished) => {
+                    // Also shows who is still there: one who has left is only noticed as they are told something.
+                    self.tell("runEnded", &[]);
                     if self.pages.is_empty() {
                         let _ = tell_tray("unseen");
                     }
                 }
-                // The user has left the container's page since their click.
-                Ok(WindowEvent::Say(text)) if self.app.is_none() && self.pages.is_empty() => {
-                    notify::show_answer(TITLE, &text);
-                    self.unsaid = Some(text);
+                Ok(WindowEvent::Say(text)) => {
+                    self.say(&text);
+                    // The user has left the container's page since their click.
+                    if self.app.is_none() && self.pages.is_empty() {
+                        notify::show_answer(TITLE, &text);
+                        self.unsaid = Some(text);
+                    }
                 }
-                Ok(WindowEvent::Say(text)) => self.say(&text),
                 Ok(WindowEvent::Report) => self.open_report(),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,

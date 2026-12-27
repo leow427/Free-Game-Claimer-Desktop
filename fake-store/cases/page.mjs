@@ -118,14 +118,23 @@ export const cases = [
         await visitor.panel(true, RUN_MS);
 
         await visitor.goAway();
-        // FGCD notices within some seconds that nobody is there.
-        await wait(7_000);
+        // FGCD notices within a second that nobody is there.
+        await wait(2_000);
         process.kill([...user.processes].find(({ name }) => name === "claim").pid, "SIGKILL");
         await until("the end of the claim run", () => ![...user.processes].some(({ name }) => name === "claim"));
-        await wait(3_000);
+        await user.notice("The claim run stopped unexpectedly.", 15_000);
         await visitor.comeBack();
         await visitor.reads("The claim run stopped unexpectedly.");
         deepEqual(store.orders, []);
+    }),
+    onPage("a claim that ends while nobody is there", {}, async ({ store, user, visitor }) => {
+        store.games = [epicGame("Juniper Road")];
+        await visitor.signIn();
+        await visitor.button("Claim now").click();
+        await until("the claim run", () => [...user.processes].some(({ name }) => name === "claim"));
+        await visitor.goAway();
+        await user.notice("Check finished: claimed: Juniper Road.", RUN_MS);
+        deepEqual(store.orders, ["juniper-road"]);
     }),
     onPage("a game that waits, on a phone", PHONE, async ({ store, app, user, visitor }) => {
         store.games = [epicGame("Hollow Tower", { captchaMs: 24 * HOUR, endsInDays: 1 })];

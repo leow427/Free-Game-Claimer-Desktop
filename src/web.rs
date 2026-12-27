@@ -22,8 +22,9 @@ const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; i
     connect-src 'self' https://formspree.io/f/mjyyanzn; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MAX_HEAD: u64 = 16 * 1024;
 const MAX_BODY: u64 = 1024 * 1024;
-/// Shorter than the web server waits for the next word.
-const PULSE: Duration = Duration::from_secs(5);
+/// How soon FGCD notices that a page is gone. The web server in between closes a connection that is silent for a minute.
+/// shortcut: what a page is told in its last second is lost, until somebody misses it.
+const PULSE: Duration = Duration::from_secs(1);
 
 struct Request {
     method: String,
@@ -226,12 +227,9 @@ mod tests {
         assert!(heard.contains(&format!("data: [\"hello\",\"{}\"]\n\n", build())), "{heard}");
         assert!(heard.ends_with("data: [\"notice\",\"a\\nb\"]\n\n"), "{heard}");
         let page = told.join().unwrap();
-        // The browser's end is closed: a write fails, then nobody takes what is told.
-        let is_gone = (0..100).any(|_| {
-            std::thread::sleep(Duration::from_millis(10));
-            !page.tell("notice", &[json!("c")])
-        });
-        assert!(is_gone);
+        // The browser's end is closed. What comes now must not count as told, not even the first word.
+        std::thread::sleep(PULSE + Duration::from_millis(500));
+        assert!(!page.tell("notice", &[json!("c")]));
     }
 
     #[test]
