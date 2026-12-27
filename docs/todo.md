@@ -66,9 +66,6 @@ Claim now and scheduled runs include it from then on.
 
 ## 4. Before anyone else can use it
 
-- [ ] **The next release is the first one called Lootnap** (**owner** decides when). Its notes have to say so at the top: nobody has to
-  do anything, macOS asks once more about notifications, and on Ubuntu the list of apps shows the old name until the new `.deb` is
-  installed by hand ([plan.md](plan.md#renamed-to-lootnap-dec-27-2026)). Its page's title and files have the new name too.
 - [ ] **New pictures with the new name:** `docs/images/free-games.png`, and the website's window and link preview.
 - [ ] **Two checks for `scripts/release-files.sh`,** if the **owner** agrees: that it builds what is on GitHub's `main`, and that the
   version was not released before.

@@ -387,6 +387,22 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 - **Not tried:** a claim at a real store with 0.1.1, and its installers opened by hand. That the old version comes back if a new one
   does not start holds from the next update on, since the version that is there does the updating.
 
+## 0.2.0 is out (Dec 27 2026)
+
+- [The release](https://github.com/leow427/Lootnap/releases/tag/v0.2.0) is commit 1d6f9a4, the first one called Lootnap. It has
+  [the new name](#renamed-to-lootnap-dec-27-2026), [the container](#a-container-for-servers-built-dec-26-2026) and
+  [less memory](#less-memory-while-games-are-claimed-dec-27-2026).
+- **0.1.1 became Lootnap by itself, on all three systems.** On fresh machines of GitHub's (Windows Server, Ubuntu 24.04, macOS) the
+  public 0.1.1 was installed and started as at login. It found 0.2.0 at the repository's old address, had it in place within 3 s and
+  ran as Lootnap at most 6 s later, with its settings and the recorded sign-in. On the Mac the app was then called `Lootnap.app`, still
+  signed and notarized. No real sign-in was part of it: that cookies come along was seen with a made-up store before the release.
+- **Checked before:** the very installers of the release were installed on such machines, where the tray and its window kept running; the
+  four update signatures, over the files and over the version; the app in the .dmg and the one in the update are signed, notarized and
+  for both processors. **After:** the public files are the same bytes, and the website's buttons lead to them.
+- **For the next such trial:** a settings file made by hand needs `lootnap:sessionsOf`, or Lootnap rightly forgets every sign-in in it.
+  And `lootnap window` ends at once without a tray at the other end: a second start of `lootnap` is what opens the window.
+- **Not tried:** a claim at a real store with 0.2.0, and its installers opened by hand.
+
 ## The website (Dec 24 2026, new design Dec 27 2026)
 
 `site/` is for people who only want to install Lootnap: one page, and a second one for Docker. Plain HTML, CSS and a small script for each, with no build step. Any
@@ -421,8 +437,8 @@ such a file, or an answer from GitHub, a link leads to the newest release's page
 `site/social.jpg` is the picture that a link to the page shows in a chat. It is a screenshot, so a new headline needs a new one.
 
 It is at [lootnap.leowalsh.dev](https://lootnap.leowalsh.dev), on the owner's Cloudflare account. `cf deploy ./site` puts the folder there, by
-hand after a change; `cloudflare.config.ts` names the address, and the
-old one, fgcd.leowalsh.dev, for links that are out there; `site/_headers` has the security headers. The page may connect
+hand after a change. In the first seconds after it a visitor can get the new page with an old script, so look at it a minute later.
+`cloudflare.config.ts` names the address, and the old one, fgcd.leowalsh.dev, for links that are out there; `site/_headers` has the security headers. The page may connect
 to GitHub's API only, so a new outside address has to go in there first.
 
 ## The reviews before the first release (Dec 23 2026)
