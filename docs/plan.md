@@ -401,7 +401,7 @@ the grey. That stores may not like claims made by a program is in the README, no
 stars on GitHub, because that gives a stranger a reason to trust the app.
 
 What it says about FGCD has to be true of a real claim. All three systems get the same five stores, so "Download the beta" says that
-the Mac is the most tested.
+the Mac is the most tested. The Docker version gets one line that leads to the README: it is new, and there is no image to pull.
 
 Its look is the icon's yellow and cream on a black with a little yellow in it. The only picture is the app's window.
 
