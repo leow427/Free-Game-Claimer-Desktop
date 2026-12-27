@@ -24,8 +24,8 @@ inside() { docker exec "$name-$1" "${@:2}"; }
 as_app() { docker exec -u 1000:1000 -e DISPLAY=:0 -e DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus.base "$name-$1" "${@:2}"; }
 status() { curl -sk -m 5 -o /dev/null -w '%{http_code}' "$@"; }
 windows() { as_app "$1" xprop -root _NET_CLIENT_LIST | grep -o "0x[0-9a-f]*" | wc -l; }
-# FGCD itself, from behind the login.
-has_page() { inside "$1" test -S /tmp/run/user/app/fgcd.sock; }
+# FGCD itself, from behind the login. After a restart the socket's file is there before anybody listens.
+has_page() { inside "$1" grep -q /tmp/run/user/app/fgcd.sock /proc/net/unix; }
 logs_say() { docker logs "$name-$1" 2>&1 | grep -qF "$2"; }
 
 refuses() {
