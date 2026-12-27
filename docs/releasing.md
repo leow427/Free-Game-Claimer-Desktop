@@ -84,7 +84,7 @@ Both are set up since Dec 23 2026. On a new Mac, do the first step again and cop
        --target "$(git rev-parse HEAD)" --title "FGCD <version>" --notes-file docs/release-notes/<version>.md
    ```
 
-6. Read what `site/index.html` says under "Download the beta" about each system, and change it if this release needs
+6. Read what `site/index.html` says under "Download the beta" about each system, and the steps in `site/docker.html`, and change it if this release needs
    something else or has been tested more. Then put it online: `cf deploy ./site`. The download links and the version come
    from GitHub by themselves.
 

@@ -388,7 +388,7 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 
 ## The website (Dec 24 2026, new design Dec 27 2026)
 
-`site/` is one page for people who only want to install FGCD: plain HTML, CSS and one small script, with no build step. Any
+`site/` is for people who only want to install FGCD: one page, and a second one for Docker. Plain HTML, CSS and a small script for each, with no build step. Any
 static host can serve the folder as it is. Its font is in the folder, so a visitor's browser asks nobody but the host and GitHub.
 
 The first page was for the owner's friends. The new one is for strangers, and has one job: say why somebody would install FGCD and not the
@@ -402,7 +402,9 @@ extension's stars on GitHub, because they give a stranger a reason to trust the 
 What it says about FGCD has to be true:
 
 - All systems get the same five stores, so "Download the beta" says that the Mac is the most tested.
-- The Docker card leads to the README and says that it is new, since there is no image to pull and it has claimed no real game yet.
+- The Docker card leads to `docker.html`, the steps to set it up, and says that it is new. That page says that no real game has been
+  claimed with it yet. It repeats the README's Docker section and `container/compose.yaml` in fewer words, so a change to one of them,
+  such as an image to pull, has to be made there too.
 - **"About 8 times lighter than Chrome"** is the memory between checks. Measured on a Mac with macOS 27 on Dec 27 2026 with `footprint`, which
   counts as Activity Monitor does: 23 MB for the tray of the installed app, and 180 MB for all processes of Chrome 159 with a new
   profile and one empty tab, 44 s after its start. Chrome ran without a window. The page has to keep "between checks", because
