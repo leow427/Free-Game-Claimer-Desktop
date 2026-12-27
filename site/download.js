@@ -4,7 +4,7 @@ const api = "https://api.github.com/repos/leow427/Free-Game-Claimer-Desktop/rele
 const endings = { mac: ".dmg", windows: "-setup.exe", linux: "_amd64.deb" };
 const names = { mac: "Mac", windows: "Windows", linux: "Ubuntu" };
 
-const button = document.getElementById("download");
+const button = document.getElementById("get");
 const note = document.getElementById("note");
 
 function visitorSystem() {
@@ -20,7 +20,7 @@ const system = visitorSystem();
 if (names[system]) button.textContent = `Download for ${names[system]}`;
 
 if (system === "phone") {
-    note.textContent = "It only runs on a computer, so open this page on yours!";
+    note.textContent = "It runs on a computer, so open this page on yours";
     button.textContent = "See it on GitHub";
     button.href = "https://github.com/leow427/Free-Game-Claimer-Desktop";
     if (navigator.share) {
@@ -37,7 +37,13 @@ async function linkDownloads() {
     const response = await fetch(api);
     if (!response.ok) return;
     // Not /releases/latest, which leaves out a beta marked as a pre-release. The newest comes first.
-    const files = (await response.json()).flatMap((release) => release.assets);
+    const releases = await response.json();
+    const files = releases.flatMap((release) => release.assets);
+    if (releases[0]) {
+        const changes = document.getElementById("changes");
+        changes.textContent = `What’s new in ${releases[0].tag_name.replace(/^v/, "")}`;
+        changes.href = releases[0].html_url;
+    }
     for (const [key, ending] of Object.entries(endings)) {
         const url = files.find((file) => file.name.endsWith(ending))?.browser_download_url;
         if (!url) continue;

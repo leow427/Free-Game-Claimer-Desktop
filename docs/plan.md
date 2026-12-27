@@ -386,16 +386,38 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 - **Not tried:** a claim at a real store with 0.1.1, and its installers opened by hand. That the old version comes back if a new one
   does not start holds from the next update on, since the version that is there does the updating.
 
-## The website (Dec 24 2026)
+## The website (Dec 24 2026, new design Dec 27 2026)
 
-`site/` is one page for people who only want to install FGCD: plain HTML, CSS and a small script, with no build step. Any
-static host can serve the folder as it is. Its look is the app icon's. Its fonts are in the folder, so a visitor's browser asks
-nobody but the host and GitHub.
+`site/` is for people who only want to install FGCD: one page, and a second one for Docker. Plain HTML, CSS and a small script for each, with no build step. Any
+static host can serve the folder as it is. Its font is in the folder, so a visitor's browser asks nobody but the host and GitHub.
+
+The first page was for the owner's friends. The new one is for strangers, and has one job: say why somebody would install FGCD and not the
+extension. So the headline is claiming with the browser closed, and "Why not just the extension?" has the reasons, the biggest first. What
+it says about the extension is from upstream's README and `background.ts`.
+
+The owner's wishes for it (Dec 27 2026): very little text, nothing that scares people off, no artwork, a look that fits games, and the
+app's colours without the grey. That stores may not like claims made by a program is in the README, not here. The page names the
+extension's stars on GitHub, because they give a stranger a reason to trust the app.
+
+What it says about FGCD has to be true:
+
+- All systems get the same five stores, so "Download the beta" says that the Mac is the most tested.
+- The Docker card leads to `docker.html`, the steps to set it up, and says that it is new. That page says that no real game has been
+  claimed with it yet. It repeats the README's Docker section and `container/compose.yaml` in fewer words, so a change to one of them,
+  such as an image to pull, has to be made there too.
+- **"About 8 times lighter than Chrome"** is the memory between checks. Measured on a Mac with macOS 27 on Dec 27 2026 with `footprint`, which
+  counts as Activity Monitor does: 23 MB for the tray of the installed app, and 180 MB for all processes of Chrome 159 with a new
+  profile and one empty tab, 44 s after its start. Chrome ran without a window. The page has to keep "between checks", because
+  [a check needs far more](#less-memory-while-games-are-claimed-dec-27-2026) for a few minutes. Not measured: Windows and Linux.
+
+Its look is the icon's yellow and cream on a black with a little yellow in it, with the icon's D-pad as the pattern. The font of the
+headlines is Gabarito. The only picture is the app's window, and the note on it has the words of the app's own menu.
 
 The download links come from GitHub's list of releases, pre-releases too, by the endings `.dmg`, `-setup.exe` and `_amd64.deb`.
 They need no change for a release as long as `scripts/release-files.sh` keeps them. Without
-such a file, or an answer from GitHub, a link leads to the releases page. "What's new" names the version and is written by hand, so
-it goes online once the release is out.
+such a file, or an answer from GitHub, a link leads to the newest release's page. "What's new" takes its version from there too.
+
+`site/social.jpg` is the picture that a link to the page shows in a chat. It is a screenshot, so a new headline needs a new one.
 
 It is at [fgcd.leowalsh.dev](https://fgcd.leowalsh.dev), on the owner's Cloudflare account. `cf deploy ./site` puts the folder there, by
 hand after a change; `cloudflare.config.ts` names the address and `site/_headers` has the security headers. The page may connect
