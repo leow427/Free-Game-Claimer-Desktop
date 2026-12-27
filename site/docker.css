@@ -1,0 +1,88 @@
+/* The Docker page. The colors, the type and the footer are in style.css. */
+.guide-page {
+  display: grid;
+  grid-template-columns: minmax(0, 40vw) minmax(0, 1fr);
+  align-items: start;
+  padding: 16px 16px 0;
+}
+
+.intro {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  min-height: calc(100svh - 32px);
+  padding: 22px clamp(24px, 3vw, 44px) 36px;
+  border-radius: 32px;
+  background: var(--yellow);
+  color: var(--brown);
+}
+.intro :focus-visible { outline-color: var(--brown); }
+.intro h1 { font-size: clamp(44px, 5.2vw, 76px); }
+.intro .lead { margin-top: 18px; }
+.needs { margin-top: auto; padding: 24px 26px; border-radius: 20px; background: var(--black); color: var(--sand); font-size: 17px; }
+.needs h2 { margin-bottom: 12px; color: var(--yellow); font-size: 24px; font-weight: 700; }
+.needs li { padding: 7px 0; color: var(--cream); }
+.needs p { margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 16px; }
+
+.guide-body { max-width: 820px; padding: clamp(40px, 6vw, 84px) clamp(4px, 3vw, 44px) 40px clamp(28px, 5vw, 84px); }
+.guide-body h2 { font-size: clamp(27px, 2.6vw, 36px); font-weight: 700; line-height: 1.1; }
+.guide-body p { margin-top: 8px; color: var(--sand); }
+.guide-body b { color: var(--cream); }
+
+.steps { padding: 0; list-style: none; counter-reset: step; }
+.steps li { position: relative; padding: 0 0 46px 74px; counter-increment: step; }
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: -7px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--yellow);
+  color: var(--brown);
+  font: 800 27px/1 Gabarito, system-ui, sans-serif;
+}
+
+code { font: 15px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+p code { color: var(--cream); }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 16px; padding: 16px 20px; border-radius: 14px; background: var(--panel); color: var(--cream); }
+mark { background: none; color: var(--yellow); }
+.command { margin-top: 16px; overflow: hidden; border-radius: 14px; background: var(--panel); }
+.command pre { margin: 0; border-radius: 0; }
+.command button {
+  display: block;
+  width: 100%;
+  padding: 10px 20px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--yellow);
+  font: 600 17px/1.3 Gabarito, system-ui, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.command button:hover { background: #2f2715; }
+.command button:focus-visible { outline-offset: -3px; }
+
+.after { margin-top: 20px; padding-top: 52px; border-top: 1px solid var(--line); }
+.after div:not(.command) { margin-top: 32px; }
+.after h3 { color: var(--yellow); font-size: 24px; }
+
+/* Too low for the whole panel, so it scrolls away with the page. */
+@media (max-height: 840px) {
+  .intro { position: static; }
+}
+@media (max-width: 900px) {
+  .guide-page { grid-template-columns: 1fr; padding: 12px 12px 0; }
+  .intro { position: static; min-height: 0; padding: 16px 20px 20px; border-radius: 26px; }
+  .guide-body { padding: 52px 8px 30px; }
+}
+@media (max-width: 500px) {
+  .steps li { padding-left: 0; }
+  .steps li::before { position: static; margin-bottom: 14px; }
+}

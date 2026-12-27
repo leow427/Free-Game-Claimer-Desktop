@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set it up with Docker: Lootnap</title>
+<meta name="description" content="How to run Lootnap on a home server or NAS with Docker, and use it from your browser.">
+<meta property="og:title" content="Lootnap with Docker">
+<meta property="og:description" content="Run it on a home server or NAS, and use it from your browser.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://lootnap.leowalsh.dev/docker">
+<meta property="og:image" content="https://lootnap.leowalsh.dev/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#14110a">
+<link rel="canonical" href="https://lootnap.leowalsh.dev/docker">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="docker.css">
+<script src="copy.js" defer></script>
+</head>
+<body>
+
+<main class="guide-page">
+
+<header class="intro">
+  <a class="name" href="./"><img src="icon.svg" alt="" width="40" height="40">Lootnap</a>
+  <div>
+    <h1>Set it up with Docker</h1>
+    <p class="lead">Runs on your home server or NAS. You use it from your browser.</p>
+  </div>
+  <div class="needs">
+    <h2>You need</h2>
+    <ul>
+      <li>Docker with Compose</li>
+      <li>An Intel, AMD or 64-bit ARM processor</li>
+      <li>2 GB of free memory to set it up, 1 GB after</li>
+      <li>10 GB of disk space</li>
+    </ul>
+    <p>This version is brand new. Signing in to Epic works, but it hasn’t claimed a real game yet.</p>
+  </div>
+</header>
+
+<div class="guide-body">
+<ol class="steps">
+  <li>
+    <h2>Get the file</h2>
+    <p>Run this on your server. You can also copy <a href="https://github.com/leow427/Lootnap/blob/main/container/compose.yaml">compose.yaml</a> into an empty folder yourself.</p>
+    <pre><code>mkdir lootnap &amp;&amp; cd lootnap
+curl -O https://raw.githubusercontent.com/leow427/Lootnap/main/container/compose.yaml</code></pre>
+  </li>
+  <li>
+    <h2>Set a password and time zone</h2>
+    <p>Open compose.yaml and change these two lines. The password needs at least 8 characters, and a $ in it is written $$. Here’s the <a href="https://en.wikipedia.org/wiki/List_of_tz_database_time_zones">list of time zones</a>.</p>
+    <pre data-example><code>WEB_AUTHENTICATION_PASSWORD: "<mark>your password</mark>"
+TZ: <mark>America/New_York</mark></code></pre>
+  </li>
+  <li>
+    <h2>Start it</h2>
+    <p>The first start builds the app on your server, so it takes a while.</p>
+    <pre><code>docker compose up -d</code></pre>
+  </li>
+  <li>
+    <h2>Open the page</h2>
+    <p>Your browser will warn you, because the container makes its own certificate. Continue, then sign in with the name <b>lootnap</b> and your password.</p>
+    <pre data-example><code>https://<mark>your-server</mark>:5800</code></pre>
+  </li>
+  <li>
+    <h2>Sign in to your stores</h2>
+    <p>Choose Sign in next to each store you use, and check “Remember me”. Then you can close the page.</p>
+  </li>
+</ol>
+
+<section class="after">
+  <h2>Good to know</h2>
+  <div>
+    <h3>Keep it on your home network</h3>
+    <p>Anyone who gets into the page or the data folder is signed in to your stores. Don’t open port 5800 to the internet.</p>
+  </div>
+  <div>
+    <h3>Get a message when it needs you</h3>
+    <p>Add an address to <code>LOOTNAP_NOTIFY_URLS</code> in compose.yaml, and it tells you when a captcha is waiting. It works with ntfy, Discord, Telegram, email and <a href="https://github.com/caronc/apprise/wiki">many more</a>.</p>
+  </div>
+  <div>
+    <h3>See fewer captchas</h3>
+    <p>Don’t use a VPN. If the app also runs on your computer, turn off the same stores there.</p>
+  </div>
+  <div>
+    <h3>Update it</h3>
+    <p>It doesn’t update itself in Docker. This keeps your sign-ins.</p>
+    <pre><code>docker compose build --pull --no-cache &amp;&amp; docker compose up -d</code></pre>
+  </div>
+  <div>
+    <h3>If the page doesn’t open</h3>
+    <p>The log says why.</p>
+    <pre><code>docker compose logs</code></pre>
+  </div>
+</section>
+</div>
+
+</main>
+
+<footer>
+  <a href="./">Home</a>
+  <a href="https://github.com/leow427/Lootnap#on-a-server-at-home-with-docker">More details</a>
+  <a href="https://github.com/leow427/Lootnap/issues">Report a bug</a>
+  <a href="https://github.com/leow427/Lootnap">Source code</a>
+  <span>Not connected to any of the stores</span>
+</footer>
+
+</body>
+</html>

@@ -51,7 +51,7 @@ it through a page in your browser. **This is new:** signing in to Epic has worke
 3. Open `https://<your server's address>:5800`. Your browser warns you, because the certificate is the container's own. Go on, and
    sign in with the name `lootnap` and your password. If there is no page, `docker compose logs` says why.
 4. Choose Sign in next to each store you use. The store's window slides into the page and goes away once you're signed in. Then you can close
-   the page. It works on a phone too.
+   the page. It fits a phone's screen too, but hasn't been tried on a real phone yet.
 
 A server's screen is never looked at, so let Lootnap write to you: `LOOTNAP_NOTIFY_URLS` in `compose.yaml` takes addresses for ntfy, Discord,
 Telegram, email and [many more](https://github.com/caronc/apprise/wiki). When a captcha waits, open the page: the store's window is there.
