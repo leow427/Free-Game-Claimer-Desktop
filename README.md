@@ -39,7 +39,7 @@ AppIndicator for it. Without the gift box, start FGCD again to get its window ba
 ### On a server at home, with Docker
 
 FGCD also runs in a container on a home server or NAS, with an Intel, AMD or 64-bit ARM processor and about 1 GB of free memory. You use
-it through a page in your browser. **This is new:** no real game has been claimed with it yet, and Epic may not let you sign in there.
+it through a page in your browser. **This is new:** signing in to Epic has worked, but no real game has been claimed with it yet.
 
 1. Save [compose.yaml](container/compose.yaml) in an empty folder on the server. Open it and set a password and your time zone.
 2. Run `docker compose up -d` in that folder. The first time it builds FGCD, which takes a while and needs 2 GB of free memory and

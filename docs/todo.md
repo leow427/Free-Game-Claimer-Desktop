@@ -87,8 +87,8 @@ Claim now and scheduled runs include it from then on.
 
 - [ ] **Linux beyond Steam's add-on** ([plan.md](plan.md#the-first-claims-on-windows-and-linux-dec-24-2026)): a claim on Epic (**owner**
   signs in), and one in a scheduled run. Windows has both. It needs a new test machine first: the owner had the old ones cleared.
-- [ ] **The container at the real stores** ([container.md](container.md)): the owner signs in to Epic by hand on its page, then a dry run,
-  then a claim (**owner**). It is a Linux test machine too, so it can answer the items around this one.
+- [ ] **The container at the real stores** ([container.md](container.md)): signed in to Epic, and a dry run found all games already owned (Dec 27
+  2026). Open: a claim, which a scheduled run can make with Epic's next free game, and the other stores. It is a Linux test machine too, so it can answer the items around this one.
 - [ ] **The container's page on a real phone** (**owner**): the keyboard, scrolling with two fingers and the edges of the screen in a store's window.
   The fake store plays a phone's size and its taps, not its keyboard.
 - [ ] **Publish the container's image** (**owner** decides), built anew every week for the browser engine's fixes. Until then the compose
@@ -98,8 +98,8 @@ Claim now and scheduled runs include it from then on.
 - [ ] **A sign-in window behind the main window on Linux desktops other than GNOME.** Openbox leaves it there, seen in the fake store's
   pictures; KDE and Xfce were not tried. The captcha's window is in front there too.
 - [ ] **Look at the macOS side of the audit's fixes:** notifications and the menu were not seen there.
-- [ ] **Sign in with Google, to the end** (**owner**, by hand), on macOS and Linux. Done for Epic on Windows on Dec 24 2026. Its page opens
-  on all three systems. Once it is sure to work, the sign-in windows' titles can stop asking for email and password.
+- [ ] **Sign in with Google, to the end** (**owner**, by hand), on macOS. Done for Epic on Windows on Dec 24 2026 and in the container on Dec 27 2026, there
+  only at the second try ([plan.md](plan.md#a-container-for-servers-built-dec-26-2026)). Its page opens on all three systems. Once it is sure to work, the sign-in windows' titles can stop asking for email and password.
 - [ ] **Report upstream's findings to its developer** (**owner** decides): 42 places in the extension reach a state nobody meant, listed
   in [state-machines.md](state-machines.md#upstreams-machines-as-they-run-in-fgcd). FGCD guards against 8 of them from outside.
 - [ ] **Look at three of the state machines' fixes by hand,** on macOS: Cmd+Q in a claim run's window, the first question for
