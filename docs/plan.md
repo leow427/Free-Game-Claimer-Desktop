@@ -1058,10 +1058,10 @@ no repository may ever get the old name again. It installs Lootnap as an update,
 
 | | What the user finds after it |
 |---|---|
-| Settings, log, sign-ins | As before. They are moved, not copied, once the old program and its last claim have ended. If that fails, everything goes back to its old place. Lootnap then uses it there and tries again at its next start, but not on a Mac: WebKit would make a new, empty store under the new name there, so Lootnap says what is in the way and ends. |
+| Settings, log, sign-ins | As before. They are moved, not copied, once the old program and its last claim have ended. If that fails, everything goes back to its old place. Lootnap then uses it there and tries again at its next start, but not on a Mac: WebKit would make a new, empty store under the new name there, so Lootnap says what is in the way and ends. 0.1.1 itself runs into that too, if somebody clicks on Claim now or a check comes due while its update is in place and its window still open. |
 | Start at login | On if it was on, and off if the user had switched it off in the list of Windows or of a Linux desktop. macOS tells no app what is switched off in its Login Items, so there it is on again, and may say once more that the app runs in the background. |
 | Notices | One that Free Game Claimer Desktop is now Lootnap, once the user is at the computer. macOS allows notifications by identifier, so there Lootnap asks for them again at that moment. Otherwise it would stay silent about captchas until the next sign-in. |
-| Mac | `Lootnap.app`, in the same place. |
+| Mac | `Lootnap.app`, in the same place, from the first start at login or after an update on. A start by hand leaves the old name, since macOS follows the place of an app that the user opened. |
 | Windows | Lootnap in the Start menu, on the desktop and in Settings > Apps. Its folder keeps the old name. |
 | Ubuntu | Lootnap runs, but the list of apps shows the old name until the new `.deb` is installed by hand. That one removes the old package. |
 | Container | The data moves by itself too. The name to sign in to the page with is now `lootnap`. `FGCD_NOTIFY_URLS` still works. |

@@ -39,7 +39,7 @@ pub fn replace(old: &str, id: &str) -> io::Result<()> {
 }
 
 /// Whether that entry starts the program at `exe`.
-#[cfg(target_os = "linux")]
+#[cfg(not(target_os = "windows"))]
 pub fn starts(exe: &Path, id: &str) -> bool {
     platform::is_on(exe, id)
 }

@@ -179,6 +179,12 @@ pub fn bring_over_start_at_login() {
         }
         if autostart::starts(old, NEW) { autostart::set(true, NEW) } else { Ok(()) }
     });
+    #[cfg(target_os = "macos")]
+    let brought = brought.and_then(|()| {
+        // A first start by hand leaves the app its old name, which is then in the new entry too. Quiet starts change the name.
+        let before = std::env::current_exe().ok().and_then(|exe| place_before(&exe));
+        if before.is_some_and(|exe| autostart::starts(&exe, NEW)) { autostart::set(true, NEW) } else { Ok(()) }
+    });
     if let Err(error) = brought {
         eprintln!("lootnap: cannot bring over Start at login: {error}");
     }
@@ -208,12 +214,20 @@ fn app_places(exe: &Path) -> Option<[PathBuf; 2]> {
     Some([old.into(), old.with_file_name("Lootnap.app")])
 }
 
-/// FGCD or a claim of its runs, and holds what Lootnap needs. Elsewhere Lootnap goes on under the old name meanwhile.
+/// Where the program was before `rename_app`.
+#[cfg(target_os = "macos")]
+fn place_before(exe: &Path) -> Option<PathBuf> {
+    let app = exe.ancestors().nth(3).filter(|app| app.ends_with("Lootnap.app"))?;
+    Some(app.with_file_name("Free Game Claimer Desktop.app").join(exe.strip_prefix(app).ok()?))
+}
+
+/// FGCD or a claim of its runs, and holds what Lootnap needs. Elsewhere Lootnap goes on under the old name meanwhile. Not for
+/// ever, since FGCD waits for the end of what it has started.
 #[cfg(target_os = "macos")]
 pub fn tell_to_quit() {
-    const ALERT: &str = "display alert \"Quit Free Game Claimer Desktop first\" message \"Lootnap is its new name. \
-        Choose Quit in the menu of its gift box, and give it some minutes if it is claiming games. Then open Lootnap again. \
-        Your settings and sign-ins come along.\"";
+    const ALERT: &str = "display alert \"Free Game Claimer Desktop is now called Lootnap\" message \"The old one is still \
+        running. Close its window and let it finish what it is claiming. Then choose Quit in the menu of its gift box, and open \
+        Lootnap. Your settings and sign-ins come along.\" giving up after 3600";
     let _ = std::process::Command::new("/usr/bin/osascript").args(["-e", ALERT]).status();
 }
 
@@ -358,6 +372,9 @@ mod tests {
         assert_eq!(places(&format!("{old}/Contents/MacOS/lootnap")), Some([old.into(), "/Applications/Lootnap.app".into()]));
         for exe in ["/Applications/Mine.app/Contents/MacOS/lootnap", "/work/target/debug/lootnap"] {
             assert_eq!(places(exe), None, "{exe}");
+            assert_eq!(place_before(Path::new(exe)), None, "{exe}");
         }
+        let before = place_before(Path::new("/Applications/Lootnap.app/Contents/MacOS/lootnap"));
+        assert_eq!(before, Some(format!("{old}/Contents/MacOS/lootnap").into()));
     }
 }

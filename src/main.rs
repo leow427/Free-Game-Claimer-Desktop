@@ -70,12 +70,11 @@ fn main() {
     }
     let is_brought_over = context.config().identifier == notify::IDENTIFIER;
     // WebKit goes by the app's own identifier, whatever is said here. It would make a new store under it, and the sign-ins under
-    // the old one could never take its place.
+    // the old one could never take its place. FGCD itself starts this too: its update is in place, but it restarts only once its
+    // window is closed. It has to hear that from `update`, which opens no page.
     #[cfg(target_os = "macos")]
-    if may_bring_over && !is_brought_over {
-        if args.first().is_none_or(|first| [autostart::LOGIN_FLAG, tray::UPDATED_FLAG].contains(&first.as_str())) {
-            old_name::tell_to_quit();
-        }
+    if may_bring_over && !is_brought_over && !matches!(args.first().map(String::as_str), Some("update" | "log")) {
+        old_name::tell_to_quit();
         busy("Free Game Claimer Desktop is still running")
     }
     let data_dir = test_dir.unwrap_or_else(|| {

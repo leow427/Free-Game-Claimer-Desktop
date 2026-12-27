@@ -297,14 +297,18 @@ function checkOut(tag) {
     return folder;
 }
 
-/// The user opens Lootnap's new app while a claim that FGCD left behind goes on. WebKit would then make a store under the new
-/// name, and the sign-ins could never move there.
+/// Lootnap is started while FGCD has the data, as by FGCD itself once its update is in place and its window still open. WebKit
+/// would then make a store under the new name, and the sign-ins could never move there.
 async function tryTooEarly(file) {
     system.install(file);
     const lock = 'open(my $lock, ">", $ARGV[0]) or die; flock($lock, LOCK_EX) or die; $| = 1; print "held"; sleep';
     const claim = spawn("perl", ["-MFcntl=:flock", "-e", lock, path.join(fgcd.data, "webview.lock")]);
     await new Promise((resolve) => claim.stdout.once("data", resolve));
+    // Nobody is there to press OK.
+    const user = setInterval(() => spawnSync("pkill", ["-x", "osascript"]), 1000);
     same(await ends(system.program, "window"), BUSY, "Lootnap leaves everything while FGCD claims");
+    clearInterval(user);
+    same(await ends(system.program, "update", "--from", "0.1.1"), UPDATED, "FGCD hears that its update is in place");
     claim.kill();
     same(existsSync(path.join(homedir(), "Library/WebKit", path.basename(system.data))), false, "a store under the new name");
     rmSync("/Applications/Lootnap.app", { recursive: true });
@@ -370,11 +374,19 @@ async function tryNewName() {
     }
     await stopTray();
 
+    if (process.platform === "darwin") {
+        // As a first start by hand writes it, which leaves the app its old name.
+        writeFileSync(system.startsAtLogin, readFileSync(system.startsAtLogin, "utf8").replace(start, start.replace("Lootnap.app", "Free Game Claimer Desktop.app")));
+    }
+
     // As every later update.
     offered = newest;
     same(await update(start), UPDATED, "Lootnap updates itself");
     startTray(start);
     await until("the newest version runs", () => events("app_started").at(-1)?.version === NEWEST);
+    if (process.platform === "darwin") {
+        same(readFileSync(system.startsAtLogin, "utf8").includes(start), true, "Start at login knows the app's new name");
+    }
     await stopTray();
     // What a shortcut of the user's own may still start.
     if (process.platform !== "linux") {
