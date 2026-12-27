@@ -1,0 +1,204 @@
+// FGCD in the container, where its window is a web page behind a login (docs/container.md): whether a person who has only their browser
+// can sign in, solve a captcha, claim and see how FGCD is doing. Their clicks go through the page to the store's window.
+
+import { deepEqual, equal, ok } from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { Visitor } from "../browser.mjs";
+import { HOUR, epicGame, rested } from "../made-up.mjs";
+import { ACCOUNT } from "../sign-in.mjs";
+import { until } from "../user.mjs";
+
+const RUN_MS = 3 * 60_000;
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+
+/** As a run leaves it in storage. */
+const listed = (title) => ({ title, platform: "Epic Games", link: `https://store.epicgames.com/en-US/p/${epicGame(title).slug}`, img: "" });
+
+/** One after another: the page shows the container's one screen, with every window on it. */
+const onPage = (name, kind, play) => ({
+    name: `the page: ${name}`,
+    isElsewhere: !process.env.FGCD_CONTAINER,
+    isAlone: true,
+    async play({ store, app }) {
+        const { storage, ...visitorKind } = kind;
+        app.start([], storage ?? rested());
+        const visitor = await Visitor.arrive(app, visitorKind);
+        try {
+            await play({ store, app, user: app.user, visitor });
+            deepEqual(visitor.complaints, []);
+        } catch (error) {
+            // Without one the error still counts.
+            await visitor.picture(`failed at ${name}`).catch(() => {});
+            throw error;
+        } finally {
+            await visitor.leave();
+        }
+    },
+});
+
+export const cases = [
+    onPage("sign in to a store, then claim", { storage: { ...rested(), "local:epicLoggedIn": false } }, async ({ store, app, user, visitor }) => {
+        store.games = [epicGame("Lantern Keeper")];
+        store.signedIn.delete("epic");
+        await visitor.picture("the login");
+        await visitor.signIn("not the password");
+        await visitor.reads("That name and password don't match.");
+        await visitor.signIn();
+        await visitor.reads("Sign in to Epic Games");
+        await visitor.picture("signed out");
+
+        await visitor.page.locator("li", { hasText: "Epic Games" }).getByRole("button", { name: "Sign in" }).click();
+        await visitor.panel();
+        await visitor.reads('Sign in to Epic Games with your email and password, and tick "Remember me"');
+        await visitor.reads("www.epicgames.com");
+        const window = await user.window("Sign in to Epic Games");
+        await user.reads(window, "Password");
+        await visitor.picture("a sign-in");
+        // A person too waits for the cursor and for their own words: a click can overtake keys that the window has yet to take.
+        await visitor.clickOn(user, window, "Email Address");
+        await user.holds(window, "Email Address", "");
+        await visitor.page.keyboard.type(ACCOUNT.email, { delay: 20 });
+        await user.holds(window, "Email Address", ACCOUNT.email);
+        await visitor.clickOn(user, window, "Password");
+        await user.holds(window, "Password", "");
+        // As a password manager's user does it.
+        await visitor.context.grantPermissions(["clipboard-read", "clipboard-write"]);
+        await visitor.page.evaluate((text) => navigator.clipboard.writeText(text), ACCOUNT.password);
+        await visitor.button("Paste").click();
+        await user.holds(window, "Password", ACCOUNT.password);
+        await visitor.clickOn(user, window, "Continue");
+        await visitor.panel(false, 60_000);
+        await visitor.page.locator("li", { hasText: "Epic Games" }).getByText("Signed in", { exact: true }).first().waitFor();
+        // The other store that is on from the start.
+        await visitor.reads("Sign in to IndieGala");
+        equal(app.stored()["local:epicLoggedIn"], true);
+
+        await visitor.button("Claim now").click();
+        await visitor.reads("Checking the stores…");
+        equal(await visitor.page.locator(".web-panel.is-open").count(), 0, "a claim that needs nobody shows its window");
+        await visitor.reads("Last run, less than an hour ago: claimed: Lantern Keeper", RUN_MS);
+        deepEqual(store.orders, ["lantern-keeper"]);
+        await visitor.button("Claimed").click();
+        await visitor.reads("Lantern Keeper");
+        const [list] = await Promise.all([visitor.page.waitForEvent("download"), visitor.page.locator(".claimed-footer button").click()]);
+        ok(readFileSync(await list.path(), "utf8").includes("Lantern Keeper"));
+        await visitor.picture("claimed");
+    }),
+    onPage("a captcha", {}, async ({ store, user, visitor }) => {
+        store.games = [epicGame("Amber Tide", { captchaMs: 24 * HOUR })];
+        await visitor.signIn();
+        await visitor.button("Claim now").click();
+        await visitor.panel(true, RUN_MS);
+        await visitor.reads("Amber Tide: the store shows a captcha");
+        await visitor.picture("a captcha on the page");
+        // Away and back, as somebody who has to look something up.
+        await visitor.button("Hide").click();
+        await visitor.panel(false);
+        await visitor.button("Show the store's window").click();
+        await visitor.panel();
+        const window = await user.window("Amber Tide");
+        await visitor.clickOn(user, window, "I am human");
+        await visitor.reads("Last run, less than an hour ago: claimed: Amber Tide", RUN_MS);
+        await visitor.panel(false);
+        deepEqual(store.orders, ["amber-tide"]);
+    }),
+    onPage("a claim from a game's card that comes to nothing", { storage: { ...rested(), "local:epicGames": [listed("Cinder Vale")] } }, async ({ store, app, user, visitor }) => {
+        store.games = [epicGame("Cinder Vale", { captchaMs: 24 * HOUR })];
+        await visitor.signIn();
+        await visitor.button("Free Games").click();
+        await visitor.button("Claim").click();
+        await visitor.panel(true, RUN_MS);
+        await visitor.reads("Started");
+        await visitor.button("Close window").click();
+        await visitor.reads("a captcha needs you: Cinder Vale", RUN_MS);
+        // The card has its button back.
+        await visitor.button("Claim").click();
+        await visitor.panel(true, RUN_MS);
+
+        await visitor.goAway();
+        // FGCD notices within a second that nobody is there.
+        await wait(2_000);
+        process.kill([...user.processes].find(({ name }) => name === "claim").pid, "SIGKILL");
+        await until("the end of the claim run", () => ![...user.processes].some(({ name }) => name === "claim"));
+        await user.notice("The claim run stopped unexpectedly.", 15_000);
+        await visitor.comeBack();
+        await visitor.reads("The claim run stopped unexpectedly.");
+        deepEqual(store.orders, []);
+    }),
+    onPage("a claim that ends while nobody is there", {}, async ({ store, user, visitor }) => {
+        store.games = [epicGame("Juniper Road")];
+        await visitor.signIn();
+        await visitor.button("Claim now").click();
+        await until("the claim run", () => [...user.processes].some(({ name }) => name === "claim"));
+        await visitor.goAway();
+        await user.notice("Check finished: claimed: Juniper Road.", RUN_MS);
+        deepEqual(store.orders, ["juniper-road"]);
+    }),
+    onPage("a game that waits, on a phone", PHONE, async ({ store, app, user, visitor }) => {
+        store.games = [epicGame("Hollow Tower", { captchaMs: 24 * HOUR, endsInDays: 1 })];
+        const waiting = { title: "Hollow Tower", quiet_attempts: 3, last_attempt_at: Date.now() - HOUR, ends_at: Date.now() + 24 * HOUR };
+        writeFileSync(join(app.dir, "pending.json"), JSON.stringify({ games: { "p/hollow-tower": waiting }, missed: {} }));
+        await visitor.signIn();
+        await visitor.reads("Hollow Tower waits for you", 60_000);
+        await visitor.picture("a game waits on a phone");
+        await visitor.button("Claim Hollow Tower").tap();
+        await visitor.panel(true, RUN_MS);
+        await visitor.reads("Hollow Tower: the store shows a captcha");
+        const window = await user.window("Hollow Tower");
+        await visitor.picture("a captcha on a phone");
+        await visitor.clickOn(user, window, "I am human");
+        await visitor.reads("claimed: Hollow Tower", RUN_MS);
+        deepEqual(store.orders, ["hollow-tower"]);
+    }),
+    onPage("sign in to a store on a phone", { ...PHONE, storage: { ...rested(), "local:epicLoggedIn": false } }, async ({ store, app, user, visitor }) => {
+        store.signedIn.delete("epic");
+        await visitor.signIn();
+        await visitor.page.locator("li", { hasText: "Epic Games" }).getByRole("button", { name: "Sign in" }).tap();
+        await visitor.panel();
+        const window = await user.window("Sign in to Epic Games");
+        await user.reads(window, "Password");
+        for (const [field, text] of [["Email Address", ACCOUNT.email], ["Password", ACCOUNT.password]]) {
+            await visitor.clickOn(user, window, field);
+            await user.holds(window, field, "");
+            await visitor.button("Keyboard").tap();
+            // As a phone's keyboard gives it to the page: letter by letter, and no keys.
+            for (const letter of text) await visitor.page.keyboard.insertText(letter);
+            await user.holds(window, field, text);
+        }
+        await visitor.picture("a sign-in on a phone");
+        await visitor.clickOn(user, window, "Continue");
+        await visitor.panel(false, 60_000);
+        equal(app.stored()["local:epicLoggedIn"], true);
+    }),
+    onPage("a window the user closes, and a bug report", {}, async ({ store, user, visitor }) => {
+        // As Safari does it: a tab opens only straight from the click.
+        await visitor.page.addInitScript(() => {
+            const open = window.open;
+            window.open = (...what) => (window.event ? open.apply(window, what) : null);
+        });
+        await visitor.context.route("https://github.com/**", (route) => route.fulfill({ body: "" }));
+        await visitor.signIn();
+        await visitor.button("Open Epic Games").click();
+        await visitor.panel();
+        await user.window("epicgames.com");
+        await visitor.button("Close window").click();
+        await visitor.panel(false);
+        await until("no store's window", async () => (await user.windows()).length === 0);
+
+        await visitor.button("Report a bug").first().click();
+        await visitor.page.getByLabel("What happened?").fill("The lantern went out.");
+        await visitor.picture("a bug report on the page");
+        await visitor.context.route("https://formspree.io/**", (route) => route.abort(), { times: 1 });
+        await visitor.button("Send report").click();
+        await visitor.reads("Couldn't send the report.");
+        const [tab] = await Promise.all([visitor.page.waitForEvent("popup"), visitor.button("Report on GitHub instead").click()]);
+        await tab.waitForURL(/^https:\/\/github\.com\/leow427\/Free-Game-Claimer-Desktop\/issues\/new\?.*lantern/);
+        await tab.close();
+        await visitor.button("Send report").click();
+        await visitor.reads("Sent. Thank you for the report.");
+        equal(store.reports.length, 1);
+        ok(store.reports[0].message.includes("The lantern went out."));
+    }),
+];

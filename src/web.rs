@@ -1,0 +1,245 @@
+//! The main window as a web page, for FGCD's container (docs/container.md): the page and the calls of src/window.rs over HTTP, on a
+//! socket that only the container's web server has a way to. That one asks for the login and speaks HTTPS.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::window::{Page, WindowEvent, file};
+
+const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Free Game Claimer Desktop</title>\
+    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"><meta name=\"theme-color\" content=\"#121315\">\
+    <link rel=\"icon\" href=\"/icon/48.png\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\"><link rel=\"manifest\" href=\"/site.webmanifest\">\
+    <link rel=\"stylesheet\" href=\"/web.css\"><div id=\"root\"></div><script src=\"/start.js\"></script><script src=\"/web.js\"></script></html>";
+const SCRIPT: &[u8] = include_bytes!("../dist/web.js");
+const STYLE: &[u8] = include_bytes!("../dist/web.css");
+/// As in src/window.rs. `data:` is the pointer the store window's view draws, and no other site may show this page inside its own.
+const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; \
+    connect-src 'self' https://formspree.io/f/mjyyanzn; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const MAX_HEAD: u64 = 16 * 1024;
+const MAX_BODY: u64 = 1024 * 1024;
+/// How soon FGCD notices that a page is gone. The web server in between closes a connection that is silent for a minute.
+/// shortcut: what a page is told in its last second is lost, until somebody misses it.
+const PULSE: Duration = Duration::from_secs(1);
+
+struct Request {
+    method: String,
+    path: String,
+    query: String,
+    is_json: bool,
+    body: Vec<u8>,
+}
+
+pub fn serve(listener: &UnixListener, events: &Sender<WindowEvent>) {
+    for stream in listener.incoming().flatten() {
+        let events = events.clone();
+        // A page that went away in the middle has nothing to hear.
+        std::thread::spawn(move || answer(&stream, &events));
+    }
+}
+
+/// Tells a page from before an update that it is outdated.
+pub fn build() -> String {
+    let mut hasher = DefaultHasher::new();
+    (SCRIPT, STYLE).hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+fn answer(stream: &UnixStream, events: &Sender<WindowEvent>) -> io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let Some(request) = read(stream) else {
+        return write(stream, "400 Bad Request", "text/plain", b"");
+    };
+    match (request.method.as_str(), request.path.as_str()) {
+        // Another site can have the user's browser send a form here, with the login's cookie, but not JSON.
+        ("POST", "/call") if request.is_json => match serde_json::from_slice(&request.body) {
+            Ok(call) => {
+                let (reply, replied) = mpsc::channel();
+                let _ = events.send(WindowEvent::Call(call, Box::new(move |result| drop(reply.send(result)))));
+                let body = match replied.recv() {
+                    Ok(Ok(value)) => json!({ "value": value }),
+                    Ok(Err(error)) => json!({ "error": error }),
+                    Err(_) => json!({ "error": "FGCD is ending" }),
+                };
+                write(stream, "200 OK", "application/json", body.to_string().as_bytes())
+            }
+            Err(_) => write(stream, "400 Bad Request", "text/plain", b""),
+        },
+        ("GET", "/") => write(stream, "200 OK", "text/html", PAGE.as_bytes()),
+        ("GET", "/web.js") => write(stream, "200 OK", "text/javascript", SCRIPT),
+        ("GET", "/web.css") => write(stream, "200 OK", "text/css", STYLE),
+        ("GET", "/start.js") => {
+            let (reply, replied) = mpsc::channel();
+            let _ = events.send(WindowEvent::Start(reply));
+            write(stream, "200 OK", "text/javascript", replied.recv().unwrap_or_default().as_bytes())
+        }
+        ("GET", "/events") => stream_events(stream, request.query, events),
+        ("GET", path) => match file(path) {
+            Some((content_type, body)) => write(stream, "200 OK", content_type, body),
+            None => write(stream, "404 Not Found", "text/plain", b""),
+        },
+        _ => write(stream, "403 Forbidden", "text/plain", b""),
+    }
+}
+
+/// What Rust does to the page in FGCD's own window, one line of JSON each: the name of a function in `__fgcd`, then what it gets.
+fn stream_events(mut stream: &UnixStream, page: String, events: &Sender<WindowEvent>) -> io::Result<()> {
+    stream.write_all(head("200 OK", "text/event-stream").as_bytes())?;
+    stream.write_all(b"X-Accel-Buffering: no\r\n\r\n")?;
+    let (lines, received) = mpsc::channel();
+    let tell = move |name: &str, args: &[Value]| {
+        let line: Vec<Value> = std::iter::once(json!(name)).chain(args.iter().cloned()).collect();
+        lines.send(json!(line).to_string()).is_ok()
+    };
+    tell("hello", &[json!(build())]);
+    let _ = events.send(WindowEvent::Loaded(Page::new(page, tell)));
+    loop {
+        match received.recv_timeout(PULSE) {
+            Ok(line) => stream.write_all(format!("data: {line}\n\n").as_bytes())?,
+            // Says nothing, and fails once the page is gone.
+            Err(RecvTimeoutError::Timeout) => stream.write_all(b":\n\n")?,
+            // The same page has asked anew.
+            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        }
+    }
+}
+
+fn head(status: &str, content_type: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Security-Policy: {POLICY}\r\nReferrer-Policy: no-referrer\r\n\
+         X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n"
+    )
+}
+
+fn write(mut stream: &UnixStream, status: &str, content_type: &str, body: &[u8]) -> io::Result<()> {
+    stream.write_all(format!("{}Content-Length: {}\r\n\r\n", head(status, content_type), body.len()).as_bytes())?;
+    stream.write_all(body)
+}
+
+/// None for what is no request, or too long for one of the page's.
+fn read(input: impl Read) -> Option<Request> {
+    let mut input = BufReader::new(input);
+    let mut head = input.by_ref().take(MAX_HEAD);
+    let mut line = String::new();
+    head.read_line(&mut line).ok()?;
+    let mut words = line.split(' ');
+    let (method, target) = (words.next()?.to_string(), words.next()?.to_string());
+    let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+    let (mut length, mut is_json) = (0, false);
+    loop {
+        line.clear();
+        head.read_line(&mut line).ok()?;
+        let Some((name, value)) = line.trim_end().split_once(':') else {
+            // Only an empty line ends it, not the end of what was sent.
+            if line.trim_end_matches(['\r', '\n']).is_empty() && line.ends_with('\n') {
+                break;
+            }
+            return None;
+        };
+        match name.to_ascii_lowercase().as_str() {
+            "content-length" => length = value.trim().parse().ok().filter(|length| *length <= MAX_BODY)?,
+            "content-type" => is_json = value.trim() == "application/json",
+            _ => {}
+        }
+    }
+    let mut body = Vec::new();
+    input.take(length).read_to_end(&mut body).ok()?;
+    (body.len() as u64 == length).then(|| Request { method, path: path.into(), query: query.into(), is_json, body })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::Receiver;
+
+    /// What the page's side of the socket reads, up to the end of the answer or to `until`.
+    fn ask(events: &Sender<WindowEvent>, request: &str, until: Option<&str>) -> String {
+        let (mut browser, server) = UnixStream::pair().unwrap();
+        let events = events.clone();
+        std::thread::spawn(move || answer(&server, &events));
+        browser.write_all(request.as_bytes()).unwrap();
+        browser.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let (mut read, mut byte) = (Vec::new(), [0]);
+        while browser.read(&mut byte).unwrap() == 1 {
+            read.push(byte[0]);
+            if until.is_some_and(|until| read.ends_with(until.as_bytes())) {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&read).into_owned()
+    }
+
+    fn post(content_type: &str, body: &str) -> String {
+        format!("POST /call HTTP/1.0\r\nHost: x\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+    }
+
+    /// Answers the first call with what was asked.
+    fn echo(received: Receiver<WindowEvent>) {
+        std::thread::spawn(move || {
+            while let Ok(event) = received.recv() {
+                if let WindowEvent::Call(call, reply) = event {
+                    reply(Ok(call));
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn the_page_calls_rust_with_json_and_no_other_site_can() {
+        let (events, received) = mpsc::channel();
+        echo(received);
+        assert!(ask(&events, &post("application/json", r#"{"op":"a"}"#), None).ends_with("\r\n\r\n{\"value\":{\"op\":\"a\"}}"));
+        // What a form on another site can send.
+        for other in ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=application/json"] {
+            assert!(ask(&events, &post(other, r#"{"op":"a"}"#), None).starts_with("HTTP/1.1 403 "), "{other}");
+        }
+        assert!(ask(&events, "GET /call HTTP/1.0\r\n\r\n", None).starts_with("HTTP/1.1 404 "));
+        assert!(ask(&events, &post("application/json", "x"), None).starts_with("HTTP/1.1 400 "));
+    }
+
+    #[test]
+    fn what_is_no_request_of_the_pages_is_refused() {
+        let is_read = |text: &str| read(text.as_bytes()).is_some();
+        assert!(is_read("GET / HTTP/1.0\r\n\r\n"));
+        for bad in ["", "GET", "GET / HTTP/1.0\r\n", "GET / HTTP/1.0\r\nHost: x\r\n", "GET / HTTP/1.0\r\nHost\r\n\r\n"] {
+            assert!(!is_read(bad), "{bad:?}");
+        }
+        assert!(!is_read("POST /call HTTP/1.0\r\nContent-Length: 3\r\n\r\nab"), "it ended too soon");
+        assert!(!is_read(&format!("POST /call HTTP/1.0\r\nContent-Length: {}\r\n\r\n", MAX_BODY + 1)));
+        assert!(!is_read(&format!("GET / HTTP/1.0\r\nX: {}\r\n\r\n", "x".repeat(MAX_HEAD as usize))));
+        let request = read("GET /events?7f HTTP/1.0\r\n\r\n".as_bytes()).unwrap();
+        assert_eq!((request.path.as_str(), request.query.as_str()), ("/events", "7f"));
+    }
+
+    #[test]
+    fn a_page_hears_what_rust_tells_it_until_it_is_gone() {
+        let (events, received) = mpsc::channel();
+        let told = std::thread::spawn(move || {
+            let Ok(WindowEvent::Loaded(page)) = received.recv() else { panic!("no page came") };
+            assert!(page.tell("notice", &[json!("a\nb")]));
+            page
+        });
+        let heard = ask(&events, "GET /events?7f HTTP/1.0\r\n\r\n", Some("b\"]\n\n"));
+        assert!(heard.contains(&format!("data: [\"hello\",\"{}\"]\n\n", build())), "{heard}");
+        assert!(heard.ends_with("data: [\"notice\",\"a\\nb\"]\n\n"), "{heard}");
+        let page = told.join().unwrap();
+        // The browser's end is closed. What comes now must not count as told, not even the first word.
+        std::thread::sleep(PULSE + Duration::from_millis(500));
+        assert!(!page.tell("notice", &[json!("c")]));
+    }
+
+    #[test]
+    fn the_page_is_shown_in_no_other_and_connects_nowhere_else() {
+        let (events, _received) = mpsc::channel();
+        let page = ask(&events, "GET / HTTP/1.0\r\n\r\n", None);
+        assert!(page.starts_with("HTTP/1.1 200 ") && page.contains("frame-ancestors 'none'") && page.ends_with("</html>"));
+        let connections = POLICY.split("; ").find_map(|rule| rule.trim().strip_prefix("connect-src ")).unwrap();
+        assert_eq!(connections, "'self' https://formspree.io/f/mjyyanzn");
+        assert!(ask(&events, "GET /window.js HTTP/1.0\r\n\r\n", None).starts_with("HTTP/1.1 404 "), "the page of FGCD's own window");
+        assert!(ask(&events, "GET /icon/48.png HTTP/1.0\r\n\r\n", None).contains("image/svg+xml"));
+    }
+}

@@ -15,7 +15,7 @@ use super::{Host, HostEvent, listed};
 use crate::attempts::{Event, now_ms};
 use crate::extension::respond;
 use crate::flow::QuietTry;
-use crate::store_window;
+use crate::{container, store_window};
 use crate::upstream::{UPSTREAM, epic_product_key, store_host};
 
 /// When upstream last tried each Epic game, by its link.
@@ -137,7 +137,7 @@ impl Host {
             .filter(|script| !script.is_runtime || self.registered.iter().any(|registered| registered["id"] == script.id.as_str()))
             .map(|script| script.registration())
             .collect();
-        Ok((format!("Free Game Claimer Desktop: {host}"), scripts))
+        Ok((container::working_title(&host), scripts))
     }
 
     /// Whether a scheduled run may open this Epic game's page now, or why not.

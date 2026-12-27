@@ -161,9 +161,11 @@ mkdirSync(work, { recursive: true });
 await wayIn.prepare(work);
 await checkWayIn(program);
 
-const queue = Array.from({ length: rounds }, () => chosen).flat().map((one, number) => [one, number]);
+const all = Array.from({ length: rounds }, () => chosen).flat().map((one, number) => [one, number]);
+const queue = all.filter(([{ isAlone }]) => !isAlone);
 const results = [];
 const since = Date.now();
+for (const next of all.filter(([{ isAlone }]) => isAlone)) results.push(await play(program, ...next));
 await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) results.push(await play(program, ...next));
 }));

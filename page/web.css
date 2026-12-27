@@ -1,0 +1,669 @@
+/* The container's page, after window.css: room for a wide screen, and the panel with a store's window.
+   One thing is loud here, and only when it has to be: the state, which takes the icon's yellow when FGCD needs the user. */
+:root {
+  --bg: #17181b;
+  --header: #17181b;
+  --surface: #202226;
+  --surface-hover: #2b2d33;
+  --field: #131416;
+  --line: #32343b;
+  --muted: #a9abb3;
+  --cream: #fff8e8;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --gap: 16px;
+  --header-height: 60px;
+  /* The column is .App itself here. */
+  --side: 0px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+button,
+a {
+  touch-action: manipulation;
+}
+
+button {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.App {
+  max-width: 1320px;
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.app-header {
+  height: calc(var(--header-height) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) var(--gap) 0;
+  border-bottom: none;
+}
+
+.app-title h1 {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.tabs {
+  top: calc(var(--header-height) + env(safe-area-inset-top));
+}
+
+.tabs button {
+  padding-block: 12px 10px;
+}
+
+.tab-content {
+  gap: var(--gap);
+  padding: var(--gap);
+}
+
+.group,
+.pending-redemption,
+.prompt-card {
+  padding: var(--gap);
+}
+
+.prompt-card {
+  margin: 0 var(--gap) var(--gap);
+}
+
+.prompt-card h2 {
+  margin-bottom: 6px;
+  font-size: 17px;
+}
+
+.prompt-card p {
+  max-width: 68ch;
+  margin-bottom: 14px;
+}
+
+.prompt-actions .btn {
+  flex: none;
+}
+
+.app-footer {
+  padding: 8px var(--gap) var(--gap);
+}
+
+/* A finger's size. */
+.btn {
+  height: 36px;
+  padding-inline: 14px;
+  transition: background-color 0.12s, transform 0.12s var(--ease);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.group {
+  gap: 12px;
+}
+
+.hint,
+.last-check,
+.login-status,
+.health-status,
+.app-title p,
+.game-meta,
+.game-reason,
+.game-claimed,
+.game-description,
+.section-heading {
+  font-size: 13px;
+}
+
+.chip {
+  height: 30px;
+  padding-inline: 12px;
+  font-size: 13px;
+}
+
+/* ---------- State and stores ---------- */
+
+.web-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
+}
+
+.web-state {
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.web-state h2 {
+  margin-bottom: 10px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.web-state p {
+  color: var(--muted);
+}
+
+.web-state p + p {
+  margin-top: 4px;
+}
+
+.web-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.web-actions .btn {
+  height: auto;
+  min-height: 40px;
+  padding-block: 8px;
+  white-space: normal;
+}
+
+/* The icon's own ground. */
+.web-state.needs-user {
+  background: linear-gradient(#ffc94d, #f7ac28);
+  color: var(--on-brand);
+}
+
+.web-state.needs-user p {
+  color: #5a400b;
+}
+
+.web-state.needs-user .btn-primary {
+  background: #1f2023;
+  color: var(--cream);
+}
+
+.web-state.needs-user .btn-secondary {
+  border-color: rgba(46, 32, 5, 0.35);
+  background: none;
+  color: var(--on-brand);
+}
+
+.web-state.needs-user :focus-visible {
+  outline-color: var(--on-brand);
+}
+
+.web-stores {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+}
+
+.web-stores h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.web-stores ul {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.web-stores li {
+  display: grid;
+  grid-template: "name in open" auto "state in open" auto / 1fr auto auto;
+  align-items: center;
+  column-gap: 8px;
+  padding-block: 10px;
+}
+
+.web-stores li + li {
+  border-top: 1px solid var(--line);
+}
+
+.web-store-name {
+  font-weight: 600;
+}
+
+.web-store-state {
+  grid-area: state;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.web-stores .needs-user .web-store-state {
+  color: var(--brand);
+}
+
+.web-stores .is-off .web-store-name {
+  color: var(--muted);
+}
+
+.web-stores .btn {
+  grid-row: 1 / -1;
+  padding-inline: 10px;
+  border-color: transparent;
+  background: none;
+  color: var(--faint);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Its text ends where the page's column does. */
+.web-stores .btn:last-of-type {
+  margin-inline-end: -10px;
+}
+
+.web-stores .btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.web-stores .needs-user .btn:first-of-type {
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+}
+
+/* A phone has the games in sight at once. */
+.web-stores:not(.is-whole) li:not(.needs-user) {
+  display: none;
+}
+
+/* The state has it, on every tab. */
+.tab-content .claim-now,
+.tab-content .pending-redemptions,
+.group .last-check {
+  display: none;
+}
+
+/* ---------- Games ---------- */
+
+.game-card {
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.game-card img {
+  width: 116px;
+  height: 65px;
+  border-radius: var(--radius-sm);
+}
+
+.game-card:hover {
+  background: none;
+}
+
+.claimed-card img {
+  width: 84px;
+  height: 47px;
+}
+
+.game-side {
+  width: 84px;
+}
+
+@media (max-width: 959px) {
+  .App > * {
+    order: 3;
+  }
+
+  .app-header {
+    order: 0;
+  }
+
+  .web-menu {
+    order: 1;
+  }
+
+  .prompt-card {
+    order: 2;
+  }
+}
+
+@media (min-width: 640px) {
+  .game-list:has(> .game-card:not(.claimed-card)) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+    gap: 28px 20px;
+  }
+
+  .game-card:not(.claimed-card) {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0;
+    border: none;
+  }
+
+  .game-card:not(.claimed-card) .game-link {
+    flex-direction: column;
+  }
+
+  .game-card:not(.claimed-card) img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--radius);
+  }
+
+  .game-card:not(.claimed-card) .game-title {
+    font-size: 16px;
+  }
+
+  .game-card:not(.claimed-card) .game-side {
+    flex-direction: row;
+    align-items: center;
+    width: auto;
+    text-align: start;
+  }
+
+  .game-card:not(.claimed-card) .game-action {
+    padding: 6px 14px;
+  }
+}
+
+/* ---------- Wide screens ---------- */
+
+@media (min-width: 960px) {
+  :root {
+    --gap: 24px;
+    --header-height: 72px;
+  }
+
+  .App {
+    display: grid;
+    grid-template: "header header" auto "menu card" auto "menu tabs" auto "menu content" 1fr "menu footer" auto / 344px minmax(0, 1fr);
+  }
+
+  .app-header {
+    grid-area: header;
+    margin-inline: 0;
+  }
+
+  .app-logo {
+    width: 40px;
+    height: 40px;
+  }
+
+  .app-title h1 {
+    font-size: 18px;
+  }
+
+  .prompt-card {
+    grid-area: card;
+    margin-inline-start: 0;
+  }
+
+  .web-menu {
+    grid-area: menu;
+    position: sticky;
+    top: var(--header-height);
+    align-self: start;
+    max-height: calc(100dvh - var(--header-height));
+    overflow-y: auto;
+  }
+
+  .tabs {
+    grid-area: tabs;
+    gap: 28px;
+    margin-inline: 0 var(--gap);
+  }
+
+  .tabs button {
+    flex: none;
+    font-size: 16px;
+  }
+
+  .tab-content {
+    grid-area: content;
+    align-self: start;
+    padding-inline-start: 0;
+  }
+
+  .app-footer {
+    grid-area: footer;
+    justify-content: flex-start;
+    padding-inline-start: 0;
+  }
+
+  .web-stores > .link-button {
+    display: none;
+  }
+
+  .web-stores li:not(.needs-user) {
+    display: grid !important;
+  }
+
+  .claimed-month .game-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    column-gap: 32px;
+  }
+
+  .claimed-month .game-card + .game-card {
+    border-top: none;
+  }
+
+  .claimed-search {
+    max-width: 420px;
+  }
+}
+
+@media (min-width: 1180px) {
+  .tab-content:has(> .group) {
+    display: grid;
+    grid-template: auto 1fr / 1fr 1fr;
+    align-items: start;
+  }
+
+  /* The stores, beside the two others. */
+  .tab-content > .group:nth-child(2) {
+    grid-area: 1 / 2 / 3;
+  }
+}
+
+/* ---------- A store's window ---------- */
+
+.web-shade {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  background: rgba(8, 8, 10, 0.6);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s, visibility 0.25s;
+}
+
+.web-panel {
+  position: fixed;
+  z-index: 41;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--surface);
+  transform: translateY(100%);
+  visibility: hidden;
+  transition: transform 0.35s var(--ease), visibility 0.35s;
+}
+
+.web-shade.is-open,
+.web-panel.is-open {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+}
+
+html:has(.web-panel.is-open) {
+  overflow: hidden;
+}
+
+.web-panel header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.web-panel header p {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.web-panel header strong {
+  display: block;
+  font-size: 16px;
+}
+
+.web-panel header span {
+  color: var(--muted);
+}
+
+.web-hint {
+  padding: 0 14px 10px;
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.web-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--field);
+}
+
+/* Until the store's window is there. */
+.web-screen > div {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.web-screen.is-live > div {
+  opacity: 1;
+}
+
+.web-screen:not(.is-live)::after {
+  position: absolute;
+  inset: 0;
+  width: 28px;
+  height: 28px;
+  margin: auto;
+  border: 3px solid var(--line);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  content: "";
+  animation: web-turn 0.9s linear infinite;
+}
+
+@keyframes web-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Has the focus for a phone's keyboard, and must not be seen or make the page move. */
+.web-keys {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: none;
+  opacity: 0;
+  resize: none;
+}
+
+@media (min-width: 960px) {
+  .web-panel {
+    inset: 16px 16px 16px auto;
+    width: min(1240px, 100vw - 96px);
+    overflow: hidden;
+    border-radius: 16px;
+    transform: translateX(calc(100% + 16px));
+  }
+
+  .web-panel header {
+    padding: 14px 16px 14px 20px;
+  }
+}
+
+/* Icons alone, large enough for a finger, and the name on two lines before it runs into them. */
+@media (max-width: 559px) {
+  .app-title h1 {
+    font-size: 15px;
+    line-height: 1.2;
+    white-space: normal;
+  }
+
+  .report-button,
+  .sponsor-button {
+    justify-content: center;
+    gap: 0;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+
+  .sponsor-button {
+    font-size: 0;
+  }
+
+  .web-panel header p {
+    flex-basis: 100%;
+  }
+
+  .web-panel header .btn {
+    flex: 1 1 auto;
+    padding-inline: 8px;
+  }
+}
+
+.fgcd-notice {
+  z-index: 50;
+  inset: auto auto calc(20px + env(safe-area-inset-bottom)) 50%;
+  width: max-content;
+  max-width: min(560px, 100vw - 24px);
+  padding: 12px 18px;
+  border-radius: 12px;
+  transform: translateX(-50%);
+}
+
+/* A phone zooms in on a field with smaller text and stays there. */
+@media (pointer: coarse) {
+  select,
+  textarea,
+  input[type="email"],
+  input[type="search"] {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  textarea {
+    height: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .web-panel {
+    transform: none;
+    transition: none;
+  }
+
+  .web-screen:not(.is-live)::after {
+    animation-duration: 4s;
+  }
+}

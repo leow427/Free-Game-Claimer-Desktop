@@ -1,0 +1,9 @@
+{
+    "name": "Free Game Claimer Desktop",
+    "short_name": "FGCD",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#17181b",
+    "theme_color": "#17181b",
+    "icons": [{ "src": "/apple-touch-icon.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }]
+}

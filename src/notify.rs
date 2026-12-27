@@ -1,5 +1,6 @@
 //! Desktop notifications, and whether anyone is there to see one.
 
+use crate::container;
 #[cfg(target_os = "macos")]
 pub use macos::is_bundled;
 
@@ -16,9 +17,10 @@ pub const GIFT_BOX: &str = if cfg!(target_os = "macos") {
 /// What opens the icon's menu. On Windows a left click opens the window, as with other programs there.
 const MENU_CLICK: &str = if cfg!(target_os = "windows") { "right-click" } else { "click" };
 
-/// `what` the user is to do in the menu, first: Windows and Ubuntu cut a notification after some words.
+/// `what` the user is to do in the menu, first: Windows and Ubuntu cut a notification after some words. The container's page has
+/// the same choices (page/web-menu.tsx).
 pub fn in_menu(what: &str) -> String {
-    format!("{what} in FGCD's menu: {MENU_CLICK} {GIFT_BOX}.")
+    if container::is_inside() { format!("{what} on FGCD's page.") } else { format!("{what} in FGCD's menu: {MENU_CLICK} {GIFT_BOX}.") }
 }
 
 /// Where a click on a notification goes. On macOS it opens FGCD by itself.

@@ -9,7 +9,9 @@ export const hasCallsWaiting = (): boolean => callsWaiting > 0;
 export async function call<T = any>(op: string, args: Record<string, unknown> = {}): Promise<T> {
     callsWaiting++;
     try {
-        const response = await nativeFetch("/call", { method: "POST", body: toJson({ op, ...args }) });
+        const response = await nativeFetch("/call", { method: "POST", headers: { "Content-Type": "application/json" }, body: toJson({ op, ...args }) });
+        // To the login: the one for the container's page is over. The page asks for it when it loads.
+        if (response.redirected) location.reload();
         const { value, error } = await response.json();
         if (error !== undefined) throw new Error(error);
         return value;

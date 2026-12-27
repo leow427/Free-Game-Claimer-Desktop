@@ -46,10 +46,11 @@ it through a page in your browser. **This is new:** no real game has been claime
    about 10 GB of disk.
 3. Open `https://<your server's address>:5800`. Your browser warns you, because the certificate is the container's own. Go on, and
    sign in with the name `fgcd` and your password. If there is no page, `docker compose logs` says why.
-4. Sign in to your stores in FGCD's window, as described [below](#use). Then you can close the page.
+4. Choose Sign in next to each store you use. The store's window slides into the page and goes away once you're signed in. Then you can close
+   the page. It works on a phone too.
 
 A server's screen is never looked at, so let FGCD write to you: `FGCD_NOTIFY_URLS` in `compose.yaml` takes addresses for ntfy, Discord,
-Telegram, email and [many more](https://github.com/caronc/apprise/wiki). When a captcha waits, open the page and solve it there.
+Telegram, email and [many more](https://github.com/caronc/apprise/wiki). When a captcha waits, open the page: the store's window is there.
 
 **To meet few captchas:**
 

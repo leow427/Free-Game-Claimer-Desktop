@@ -329,6 +329,9 @@ void listen_to_user(void) {
 __attribute__((constructor(102))) static void meet_user(int count, char **arguments) {
     const char *port = getenv("FAKE_STORE_USER_PORT");
     if (!port || !strstr(program_invocation_short_name, "fgcd")) return;
+    const char *command = count > 1 && strncmp(arguments[1], "--", 2) ? arguments[1] : "tray";
+    // A web page there, which has no window to ask for (cases/page.mjs).
+    if (!strcmp(command, "window") && getenv("FGCD_CONTAINER")) return;
     int connection = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(atoi(port)), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     if (connect(connection, (struct sockaddr *)&address, sizeof address)) {
@@ -336,7 +339,6 @@ __attribute__((constructor(102))) static void meet_user(int count, char **argume
         _exit(1);
     }
     channel = g_io_channel_unix_new(connection);
-    const char *command = count > 1 && strncmp(arguments[1], "--", 2) ? arguments[1] : "tray";
     char *hello = g_strdup_printf("{\"process\":\"%s\",\"pid\":%d}", command, getpid());
     say(hello);
     g_free(hello);

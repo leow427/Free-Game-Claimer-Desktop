@@ -43,6 +43,27 @@ export function page([hand, ...args]) {
             captcha?.contentWindow.postMessage("click", "*");
             return Boolean(captcha);
         },
+        /** Its middle, for a click that takes the whole way of a person's. In the container the page then fills the screen. */
+        place(name) {
+            const captchas = name === "I am human" ? all('iframe[src*="hcaptcha.com"]') : [];
+            const others = all("input, textarea, button").filter((element) => labelOf(element) === name || fieldNames(element).includes(name));
+            const found = [...captchas, ...others].find((element) => element.getBoundingClientRect().width > 0 && isInReach(element));
+            if (!found) return null;
+            let { left, top, width, height } = found.getBoundingClientRect();
+            // The checkout is a frame in the game's page, and counts from its own corner.
+            for (let frame = found; (frame = frame.ownerDocument.defaultView.frameElement); ) {
+                const around = frame.getBoundingClientRect();
+                left += around.left + frame.clientLeft;
+                top += around.top + frame.clientTop;
+            }
+            // The captcha's button is in the upper part of its frame.
+            return { x: left + width / 2, y: top + (captchas.includes(found) ? 95 : height / 2) };
+        },
+        /** What is in that field, once the cursor is in it too. */
+        typed(name) {
+            const field = all("input, textarea").find((field) => fieldNames(field).includes(name));
+            return field && field === field.ownerDocument.activeElement ? field.value : null;
+        },
         type(name, text) {
             const field = all("input, textarea").find((field) => fieldNames(field).includes(name) && isInReach(field));
             if (!field) return false;

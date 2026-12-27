@@ -24,9 +24,9 @@ use crate::notify::{GIFT_BOX, Notice, in_menu};
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, LAST_RUN_KEY, Storage, is_damaged, write_private};
 use crate::window::{IS_CLAIMING_KEY, State, Word, finished_text};
-use crate::{EXIT_BUSY, autostart, notify, sessions, update};
-pub use menu::signed_out;
-use menu::{Own, View};
+use crate::{EXIT_BUSY, autostart, container, notify, sessions, update};
+pub use menu::{View, signed_out};
+use menu::Own;
 use queue::{Answer, Asked, Queue};
 
 /// Short, so a run missed asleep starts soon after waking; the wall clock is compared each time.
@@ -371,6 +371,10 @@ impl Tray {
 
     fn tick(&mut self) {
         let now = now_ms();
+        // The container's page has to be there whenever the user looks.
+        if container::is_inside() && self.window.is_none() {
+            self.open_window(Word::Show);
+        }
         self.look_at_the_clocks(now);
         if self.notices_looked_at.is_none_or(|at| at.elapsed() >= NOTICE_REST) {
             self.are_notices_allowed = notify::is_allowed();
@@ -464,7 +468,11 @@ impl Tray {
                     self.show_unasked(&Notice::new(TITLE, NOT_INSTALLED));
                 }
             } else if let Some(body) = failure_notice(child.asked.what, code).filter(|_| is_clicked) {
-                notify::show_answer(TITLE, &body);
+                if container::is_inside() {
+                    self.answer(&body);
+                } else {
+                    notify::show_answer(TITLE, &body);
+                }
             }
             if let Some(ended) = self.child.take() {
                 open_again(ended.asked, &mut self.queue, &self.data_dir);
@@ -574,6 +582,11 @@ impl Tray {
                     let _ = self.tray.set_menu(Some(menu));
                 }
                 Err(error) => eprintln!("fgcd: cannot build the menu: {error}"),
+            }
+            if container::is_inside()
+                && let Some(window) = &mut self.window
+            {
+                window.tell(&Word::Menu(view.clone()));
             }
             self.shown = Some(view);
         }
@@ -725,9 +738,9 @@ impl Tray {
             window.wanted = Some(word);
             return;
         }
-        // The window would end at once.
+        // The window would end at once. The container's page tells the user itself.
         let settings = self.data_dir.join("storage.json");
-        if Storage::open(settings.clone()).is_err() {
+        if !container::is_inside() && Storage::open(settings.clone()).is_err() {
             let notice = unreadable_notice(is_damaged(&settings));
             self.is_unreadable_told |= notify::try_show(&notice.title, &notice.body);
             return;
@@ -750,7 +763,11 @@ impl Tray {
                     window.tell(&word);
                 }
                 self.window = Some(window);
+                // It has yet to hear what the menu shows.
+                self.shown = None;
             }
+            // The next tick tries again: nobody clicked.
+            Err(error) if container::is_inside() => eprintln!("fgcd: the page did not start: {error}"),
             Err(_) if self.is_moved => self.tell_moved(true),
             Err(error) => notify::show(TITLE, &format!("The window did not open: {error}.")),
         }
@@ -764,6 +781,10 @@ impl Tray {
         if let Ok(Some(status)) = window.process.try_wait() {
             let wanted = window.wanted.take();
             self.window = None;
+            // The next tick starts it anew.
+            if container::is_inside() {
+                return eprintln!("fgcd: the page has ended: {status}");
+            }
             if let Some(word) = wanted {
                 return self.open_window(word);
             }

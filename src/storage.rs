@@ -45,10 +45,21 @@ impl Storage {
     /// A missing file is empty storage; an unreadable one, or one from a newer FGCD, is an error, so it is never
     /// overwritten.
     pub fn open(path: PathBuf) -> io::Result<Storage> {
-        let mut storage = Storage { path: Some(path), values: Map::new(), modified: None, unseen: Vec::new() };
+        let mut storage = Storage::unread(path);
         storage.read()?;
         storage.unseen.clear();
         Ok(storage)
+    }
+
+    /// The same for the container's page, which is there without the file too: empty until it can be read. Each use tries
+    /// again, and until then a write fails.
+    #[cfg(unix)]
+    pub fn open_or_wait(path: PathBuf) -> Storage {
+        Storage::open(path.clone()).unwrap_or_else(|_| Storage::unread(path))
+    }
+
+    fn unread(path: PathBuf) -> Storage {
+        Storage { path: Some(path), values: Map::new(), modified: None, unseen: Vec::new() }
     }
 
     fn read(&mut self) -> io::Result<()> {
