@@ -14,7 +14,7 @@ async function isShown(app, title) {
     const notice = await user.notice(`${title}: the store shows a captcha. ${PLACE}`, 60_000);
     equal(notice.title, "Lootnap needs you");
     const window = await until("the captcha's window in front", async () => (await user.windows()).find(({ isOnTop }) => isOnTop));
-    await user.reads(window, "solve the captcha and the claim will finish by itself");
+    await user.reads(window, "Lootnap: solve the captcha and the claim will finish by itself");
     // The words are there a moment before the screen shows them.
     await wait(1000);
     await app.show("a captcha");

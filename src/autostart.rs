@@ -28,12 +28,13 @@ pub fn is_users_own() -> bool {
     is_release && std::env::var_os("LOOTNAP_DATA_DIR").is_none()
 }
 
-/// This program's entry takes the place of the one under the identifier `old`, if there is one.
+/// This program's entry takes the place of the one under the identifier `old`, if there is one. If the user has switched that
+/// off in the system's own list, which knows it by its old name only, there is none from now on.
+// shortcut: macOS tells no app what is off in its Login Items, so there Lootnap is on again; its SMAppService could tell.
 pub fn replace(old: &str, id: &str) -> io::Result<()> {
-    if !platform::is_there(old) {
-        return Ok(());
+    if platform::is_there(old) && !platform::is_switched_off(old) {
+        set(true, id)?;
     }
-    set(true, id)?;
     platform::remove(old)
 }
 
@@ -71,6 +72,15 @@ mod platform {
 
     pub fn is_there(id: &str) -> bool {
         path(id).is_some_and(|path| path.exists())
+    }
+
+    /// GNOME's and the other desktops' lists of what starts at login write it into the entry.
+    pub fn is_switched_off(id: &str) -> bool {
+        path(id).and_then(|path| fs::read_to_string(path).ok()).is_some_and(|text| says_off(&text))
+    }
+
+    pub fn says_off(entry: &str) -> bool {
+        entry.lines().any(|line| ["Hidden=true", "X-GNOME-Autostart-enabled=false"].contains(&line.replace(' ', "").as_str()))
     }
 
     pub fn add(exe: &Path, id: &str) -> io::Result<()> {
@@ -143,8 +153,10 @@ mod platform {
     use std::process::Command;
 
     const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    /// What the user has switched off in Windows' own list, by the names in `RUN_KEY`.
+    pub const APPROVED_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
-    fn reg(args: &[&str]) -> io::Result<String> {
+    pub fn reg(args: &[&str]) -> io::Result<String> {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let output = Command::new("reg").args(args).creation_flags(CREATE_NO_WINDOW).output()?;
@@ -165,6 +177,13 @@ mod platform {
         reg(&["query", RUN_KEY, "/v", id]).is_ok()
     }
 
+    /// An odd first byte is off, as in `x.test    REG_BINARY    0300000058C1...`. Without a value it is on.
+    pub fn is_switched_off(id: &str) -> bool {
+        let printed = reg(&["query", APPROVED_KEY, "/v", id]).unwrap_or_default();
+        let first = printed.split_whitespace().last().and_then(|bytes| u8::from_str_radix(bytes.get(..2)?, 16).ok());
+        first.is_some_and(|first| first % 2 == 1)
+    }
+
     pub fn add(exe: &Path, id: &str) -> io::Result<()> {
         reg(&["add", RUN_KEY, "/v", id, "/d", &entry(exe), "/f"]).map(|_| ())
     }
@@ -174,6 +193,47 @@ mod platform {
             return Ok(());
         }
         reg(&["delete", RUN_KEY, "/v", id, "/f"]).map(|_| ())
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_tests {
+    use super::*;
+
+    /// In the registry of whoever runs the tests, under names of its own.
+    #[test]
+    fn what_was_switched_off_in_windows_list_stays_off() {
+        let (old, new) = ("lootnap.test.old", "lootnap.test.new");
+        let is_brought_over = |approved: Option<&str>| {
+            set(true, old).unwrap();
+            if let Some(bytes) = approved {
+                platform::reg(&["add", platform::APPROVED_KEY, "/v", old, "/t", "REG_BINARY", "/d", bytes, "/f"]).unwrap();
+            }
+            replace(old, new).unwrap();
+            assert!(!platform::is_there(old));
+            let is_there = platform::is_there(new);
+            set(false, new).unwrap();
+            is_there
+        };
+        assert!(is_brought_over(None));
+        assert!(is_brought_over(Some("020000000000000000000000")));
+        assert!(!is_brought_over(Some("0300000058C1A2B3C4D5DA01")));
+        platform::reg(&["delete", platform::APPROVED_KEY, "/v", old, "/f"]).unwrap();
+    }
+}
+
+#[cfg(all(test, not(target_os = "windows")))]
+mod desktop_tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_that_a_desktops_list_switched_off_is_known() {
+        let entry = platform::entry(Path::new("/usr/bin/lootnap"), "x.test");
+        assert!(!platform::says_off(&entry));
+        assert!(!platform::says_off(&format!("{entry}X-GNOME-Autostart-enabled=true\nHidden=false\n")));
+        for line in ["Hidden=true", "X-GNOME-Autostart-enabled=false", "Hidden = true"] {
+            assert!(platform::says_off(&format!("{entry}{line}\n")), "{line}");
+        }
     }
 }
 

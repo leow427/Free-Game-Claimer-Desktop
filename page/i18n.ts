@@ -11,7 +11,9 @@ export const createI18n = (messages: Record<string, CatalogEntry | undefined>) =
         const entry = messages[key];
         const values = [substitutions].flat();
         const numbered = (text: string) => text.replace(/\$(\d)/g, (_, digit) => values[Number(digit) - 1] ?? "");
-        return (entry?.message ?? "").replace(/\$(\w+)\$|\$(\d)/g, (part, name) =>
+        // Upstream's own name, as in its notice about a captcha on a store's page. No text is about the extension itself.
+        const message = (entry?.message ?? "").replaceAll("Free Game Claimer", "Lootnap");
+        return message.replace(/\$(\w+)\$|\$(\d)/g, (part, name) =>
             name ? numbered(entry?.placeholders?.[name.toLowerCase()]?.content ?? part) : numbered(part));
     },
 });

@@ -1050,15 +1050,16 @@ container, the environment variables (`LOOTNAP_...`) and the keys in `storage.js
 
 - what lets 0.1.1 become Lootnap (below), the release notes of 0.1.0 and 0.1.1, and the files of those releases;
 - the update key's file and the notary profile on the owner's Mac, and the website's worker on Cloudflare, which nobody else sees;
-- every mention of the extension itself, which is called Free Game Claimer.
+- every mention of the extension itself, which is called Free Game Claimer. Its notices on Epic's page begin with that name, and
+  `page/i18n.ts` puts Lootnap's there.
 
 **Nobody has to do anything.** An installed 0.1.1 finds the next release at the repository's old address, which GitHub forwards. So
 no repository may ever get the old name again. It installs Lootnap as an update, and the first start then does the rest:
 
 | | What the user finds after it |
 |---|---|
-| Settings, log, sign-ins | As before. They are moved, not copied, once the old program has ended. If that fails, Lootnap uses them where they are and tries again at its next start. |
-| Start at login | On if it was on. macOS may say once more that the app runs in the background. |
+| Settings, log, sign-ins | As before. They are moved, not copied, once the old program and its last claim have ended. If that fails, everything goes back to its old place. Lootnap then uses it there and tries again at its next start, but not on a Mac: WebKit would make a new, empty store under the new name there, so Lootnap says what is in the way and ends. |
+| Start at login | On if it was on, and off if the user had switched it off in the list of Windows or of a Linux desktop. macOS tells no app what is switched off in its Login Items, so there it is on again, and may say once more that the app runs in the background. |
 | Notices | One that Free Game Claimer Desktop is now Lootnap, once the user is at the computer. macOS allows notifications by identifier, so there Lootnap asks for them again at that moment. Otherwise it would stay silent about captchas until the next sign-in. |
 | Mac | `Lootnap.app`, in the same place. |
 | Windows | Lootnap in the Start menu, on the desktop and in Settings > Apps. Its folder keeps the old name. |
@@ -1066,4 +1067,5 @@ no repository may ever get the old name again. It installs Lootnap as an update,
 | Container | The data moves by itself too. The name to sign in to the page with is now `lootnap`. `FGCD_NOTIFY_URLS` still works. |
 
 **The one trap:** someone who installs Lootnap by hand beside the old app has both. While the old one runs, Lootnap leaves its data
-alone: on a Mac it asks the user to quit the old one first, elsewhere the old one opens its window.
+alone: on a Mac it asks the user to quit the old one first, also while a claim of the old one still goes on; elsewhere the old one
+opens its window.

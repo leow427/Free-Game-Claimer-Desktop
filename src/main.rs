@@ -69,6 +69,15 @@ fn main() {
         context.config_mut().identifier = old_name::identifier(may_bring_over, patience(args.first().map(String::as_str))).into();
     }
     let is_brought_over = context.config().identifier == notify::IDENTIFIER;
+    // WebKit goes by the app's own identifier, whatever is said here. It would make a new store under it, and the sign-ins under
+    // the old one could never take its place.
+    #[cfg(target_os = "macos")]
+    if may_bring_over && !is_brought_over {
+        if args.first().is_none_or(|first| [autostart::LOGIN_FLAG, tray::UPDATED_FLAG].contains(&first.as_str())) {
+            old_name::tell_to_quit();
+        }
+        busy("Free Game Claimer Desktop is still running")
+    }
     let data_dir = test_dir.unwrap_or_else(|| {
         dirs::data_dir().expect("the user's data directory is known").join(&context.config().identifier)
     });
@@ -94,13 +103,7 @@ fn main() {
                 first.is_none().then(|| tray::ask_to_open(&data_dir))?;
                 lock_of_an_ending_tray(&data_dir)
             });
-            let Some(_lock) = lock else {
-                #[cfg(target_os = "macos")]
-                if is_lootnap && !is_brought_over && first.is_none() {
-                    old_name::tell_to_quit();
-                }
-                busy("Lootnap is already running")
-            };
+            let Some(_lock) = lock else { busy("Lootnap is already running") };
             if may_bring_over && is_brought_over {
                 #[cfg(target_os = "macos")]
                 if first.is_some() {

@@ -3,6 +3,7 @@
 //! is what FGCD starts then, and scripts/windows-installer.nsh renames what only the installer knows of.
 // shortcut: remove the three once nobody updates from 0.1.1 or older any more.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -88,6 +89,7 @@ impl Places {
                 && let Err(error) = self.move_all()
             {
                 eprintln!("lootnap: cannot move FGCD's data yet: {error}");
+                self.move_back();
             }
             drop(locks);
             if self.is_left() && started.elapsed() >= patience {
@@ -116,8 +118,7 @@ impl Places {
             let name = entry?.file_name();
             // The package's own program, which is FGCD's until the user installs a newer package, finds this Lootnap in
             // `versions` there (src/update/linux.rs).
-            let stays = name == "versions" || name == "storage.json" || Path::new(&name).extension().is_some_and(|kind| kind == "lock");
-            if !stays {
+            if name != "versions" && name != "storage.json" && !is_lock(&name) {
                 rename(&old.join(&name), &new.join(&name))?;
             }
         }
@@ -133,6 +134,28 @@ impl Places {
         fs::write(new.join(NEWS), "")?;
         rename(&old.join("storage.json"), &new.join("storage.json"))
     }
+
+    /// This start may go on under the old name then, and a web engine that finds no sign-ins there makes a new store, which would
+    /// be in the way of theirs for good.
+    fn move_back(&self) {
+        let [old, new] = &self.data;
+        let names = fs::read_dir(new).into_iter().flatten().flatten().map(|entry| entry.file_name());
+        let files = names.filter(|name| name != NEWS && !is_lock(name)).map(|name| [old.join(&name), new.join(&name)]);
+        for [old, new] in self.sessions.iter().chain(&self.caches).cloned().chain(files) {
+            if let Err(error) = rename(&new, &old) {
+                eprintln!("lootnap: cannot move {} back: {error}", new.display());
+            }
+        }
+        if let Ok(mut storage) = Storage::open(old.join("storage.json"))
+            && *storage.get(SESSIONS_OF_KEY) == NEW
+        {
+            let _ = storage.set(SESSIONS_OF_KEY, Value::from(OLD));
+        }
+    }
+}
+
+fn is_lock(name: &OsStr) -> bool {
+    Path::new(name).extension().is_some_and(|kind| kind == "lock")
 }
 
 /// Never over something that is there.
@@ -185,11 +208,12 @@ fn app_places(exe: &Path) -> Option<[PathBuf; 2]> {
     Some([old.into(), old.with_file_name("Lootnap.app")])
 }
 
-/// Both apps are installed, and the user opened Lootnap while FGCD runs. Elsewhere FGCD then opens its window.
+/// FGCD or a claim of its runs, and holds what Lootnap needs. Elsewhere Lootnap goes on under the old name meanwhile.
 #[cfg(target_os = "macos")]
 pub fn tell_to_quit() {
     const ALERT: &str = "display alert \"Quit Free Game Claimer Desktop first\" message \"Lootnap is its new name. \
-        Choose Quit in the menu of its gift box, then open Lootnap again. Your settings and sign-ins come along.\"";
+        Choose Quit in the menu of its gift box, and give it some minutes if it is claiming games. Then open Lootnap again. \
+        Your settings and sign-ins come along.\"";
     let _ = std::process::Command::new("/usr/bin/osascript").args(["-e", ALERT]).status();
 }
 
@@ -264,6 +288,24 @@ mod tests {
         fs::rename(places.data[0].join("attempts.jsonl"), places.data[1].join("attempts.jsonl")).unwrap();
         assert!(places.move_within(Duration::ZERO));
         assert_eq!(fs::read_to_string(new.join("cookies")).unwrap(), "signed in");
+        assert_eq!(stored(&places).get(SESSIONS_OF_KEY), NEW);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_move_that_fails_leaves_all_of_it_under_the_old_name() {
+        let (folder, places) = scratch("fails");
+        let [old, new] = &places.data;
+        // By then everything but storage.json has moved.
+        fs::create_dir_all(new.join(NEWS)).unwrap();
+        assert!(!places.move_within(Duration::ZERO), "the note cannot be written over a folder");
+        assert!(places.is_left());
+        assert_eq!(fs::read_to_string(places.sessions[0][0].join("cookies")).unwrap(), "signed in");
+        assert_eq!(fs::read_to_string(old.join("attempts.jsonl")).unwrap(), "{}");
+        assert_eq!(Storage::open(old.join("storage.json")).unwrap().get(SESSIONS_OF_KEY), OLD);
+        fs::remove_dir(new.join(NEWS)).unwrap();
+        assert!(places.move_within(Duration::ZERO), "the next start moves it");
+        assert_eq!(fs::read_to_string(places.sessions[0][1].join("cookies")).unwrap(), "signed in");
         assert_eq!(stored(&places).get(SESSIONS_OF_KEY), NEW);
         fs::remove_dir_all(folder).unwrap();
     }

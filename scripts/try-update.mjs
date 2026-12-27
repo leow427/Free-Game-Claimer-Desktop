@@ -20,6 +20,7 @@ const NEWEST = "99.1.0";
 const PORT = 8427;
 const UPDATED = 4; // src/update.rs
 const NOT_INSTALLED = 5;
+const BUSY = 3; // src/main.rs
 const made = path.join(tmpdir(), "lootnap-update");
 const serverUrl = `http://127.0.0.1:${PORT}`;
 
@@ -163,10 +164,11 @@ const server = createServer((request, response) => {
     }
 });
 
-/// `lootnap update` by hand: its exit code. Not spawnSync, which would keep the server from answering.
-function update(program = system.program) {
-    return new Promise((resolve) => spawn(program, ["update"], { stdio: "inherit" }).on("exit", resolve));
-}
+/// The exit code. Not spawnSync, which would keep the server from answering.
+const ends = (program, ...args) => new Promise((resolve) => spawn(program, args, { stdio: "inherit" }).on("exit", resolve));
+
+/// `lootnap update` by hand.
+const update = (program = system.program) => ends(program, "update");
 
 function startTray(program = system.program) {
     const output = openSync(path.join(made, "tray.log"), "a");
@@ -267,8 +269,7 @@ async function visit(of) {
             <key>LSUIElement</key><true/><key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict></dict></plist>`);
         const program = path.join(contents, "MacOS/visit");
         run("clang", ["-fobjc-arc", "-framework", "AppKit", "-framework", "WebKit", "-o", program, "scripts/visit.m"]);
-        const code = await new Promise((resolve) => spawn(program, [url], { stdio: "inherit" }).on("exit", resolve));
-        check(code === 0, `the visit ended with ${code}`);
+        same(await ends(program, url), 0, "the visit's exit code");
     } else if (process.platform === "win32") {
         // WebView2 is Edge.
         const { chromium } = await import("playwright-core");
@@ -296,6 +297,19 @@ function checkOut(tag) {
     return folder;
 }
 
+/// The user opens Lootnap's new app while a claim that FGCD left behind goes on. WebKit would then make a store under the new
+/// name, and the sign-ins could never move there.
+async function tryTooEarly(file) {
+    system.install(file);
+    const lock = 'open(my $lock, ">", $ARGV[0]) or die; flock($lock, LOCK_EX) or die; $| = 1; print "held"; sleep';
+    const claim = spawn("perl", ["-MFcntl=:flock", "-e", lock, path.join(fgcd.data, "webview.lock")]);
+    await new Promise((resolve) => claim.stdout.once("data", resolve));
+    same(await ends(system.program, "window"), BUSY, "Lootnap leaves everything while FGCD claims");
+    claim.kill();
+    same(existsSync(path.join(homedir(), "Library/WebKit", path.basename(system.data))), false, "a store under the new name");
+    rmSync("/Applications/Lootnap.app", { recursive: true });
+}
+
 /// Free Game Claimer Desktop becomes Lootnap.
 async function tryNewName() {
     const old = "0.1.1";
@@ -313,6 +327,9 @@ async function tryNewName() {
     same(await visit(fgcd), "", "cookies before the first visit");
     same(await visit(fgcd), "signed=in", "the cookie before the update");
 
+    if (process.platform === "darwin") {
+        await tryTooEarly(newer.path);
+    }
     offered = newer;
     startTray(fgcd.program);
     await until("FGCD has updated itself, and Lootnap runs", () => events("app_started").at(-1)?.version === NEW, 180);
