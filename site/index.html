@@ -15,6 +15,7 @@
 <link rel="canonical" href="https://fgcd.leowalsh.dev/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="download.js" defer></script>
 </head>
@@ -36,21 +37,42 @@
       <li>Epic Games</li><li>Steam</li><li>GOG</li><li>IndieGala</li><li>Prime Gaming</li>
     </ul>
   </div>
-  <div class="stage"><img src="window.webp" width="720" height="1200" alt="The app’s window, with a list of this week’s free games"></div>
+  <div class="stage">
+    <img class="window" src="window.webp" width="720" height="1200" alt="The app’s window, with a list of this week’s free games">
+    <p class="menu"><img src="icon.svg" alt="" width="44" height="44"><span><b>Claimed: Dungeon Clawler</b> Next check in about 4 hours</span></p>
+  </div>
 </section>
 
-<section class="compare">
-  <h2>App or extension?</h2>
-  <p class="lead">The app is built on <a href="https://github.com/spin311/epic-free-games-claim">Free Game Claimer</a>, the extension with over 2,500 stars on GitHub.</p>
-  <table>
-    <thead><tr><td></td><th scope="col">This app</th><th scope="col">Extension</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">Browser closed</th><td>Keeps claiming</td><td>Stops</td></tr>
-      <tr><th scope="row">Safari</th><td>Works</td><td>Not supported</td></tr>
-      <tr><th scope="row">Store pages</th><td>Out of sight</td><td>Open as tabs</td></tr>
-    </tbody>
-  </table>
-  <p>Browser always open? The extension is enough.</p>
+<section class="why">
+  <h2>Why not just the extension?</h2>
+  <div class="reasons">
+    <article class="main">
+      <h3>Close your browser. It keeps claiming.</h3>
+      <p>The extension only works while your browser is open.</p>
+      <dl>
+        <div class="on"><dt>This app</dt><dd>Claiming</dd></div>
+        <div><dt>Extension</dt><dd>Stopped</dd></div>
+      </dl>
+    </article>
+    <article class="memory">
+      <h3>About 8 times lighter than Chrome</h3>
+      <dl>
+        <div class="on"><dt>This app</dt><dd>23 MB</dd></div>
+        <div><dt>Chrome, one empty tab</dt><dd>180 MB</dd></div>
+      </dl>
+      <p>The extension needs a browser running the whole time.</p>
+      <small>Memory between checks, measured on a Mac</small>
+    </article>
+    <article>
+      <h3>No tabs popping up</h3>
+      <p>The extension opens stores in your browser.</p>
+    </article>
+    <article>
+      <h3>Fine with Safari</h3>
+      <p>The extension has no Safari version.</p>
+    </article>
+  </div>
+  <p class="built">Built on <a href="https://github.com/spin311/epic-free-games-claim">Free Game Claimer</a>, the extension with over 2,500 stars on GitHub. If your browser is always open, the extension is enough.</p>
 </section>
 
 <section class="download" id="download">
@@ -60,13 +82,13 @@
     <a data-file="mac" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest"><b>Mac</b> macOS 14 or newer</a>
     <a data-file="windows" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest"><b>Windows 11</b> Click More info, then Run anyway</a>
     <a data-file="linux" href="https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest"><b>Ubuntu 24.04</b> Opens in App Center</a>
+    <a class="guide" href="https://github.com/leow427/Free-Game-Claimer-Desktop#on-a-server-at-home-with-docker"><b>Docker</b> New, for home servers</a>
   </div>
   <ul class="facts">
-    <li>Never pays for anything.</li>
-    <li>Never sees your passwords.</li>
-    <li>Captchas are still up to you.</li>
+    <li>Never pays for anything</li>
+    <li>Never sees your passwords</li>
+    <li>Captchas are still up to you</li>
   </ul>
-  <p class="server">Have a home server? <a href="https://github.com/leow427/Free-Game-Claimer-Desktop#on-a-server-at-home-with-docker">Try the new Docker version</a></p>
 </section>
 
 </main>

@@ -389,21 +389,27 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 ## The website (Dec 24 2026, new design Dec 27 2026)
 
 `site/` is one page for people who only want to install FGCD: plain HTML, CSS and one small script, with no build step. Any
-static host can serve the folder as it is. It uses the visitor's system font, as the app does, so their browser asks nobody but the
-host and GitHub.
+static host can serve the folder as it is. Its font is in the folder, so a visitor's browser asks nobody but the host and GitHub.
 
 The first page was for the owner's friends. The new one is for strangers, and has one job: say why somebody would install FGCD and not the
-extension. So the headline is claiming with the browser closed, and "App or extension?" has the differences in three lines. What it
-says about the extension is from upstream's README and `background.ts`.
+extension. So the headline is claiming with the browser closed, and "Why not just the extension?" has the reasons, the biggest first. What
+it says about the extension is from upstream's README and `background.ts`.
 
-The owner's wishes for it (Dec 27 2026): very little text, nothing that scares people off, no artwork, and the app's colours without
-the grey. That stores may not like claims made by a program is in the README, not here. The page names the extension once, with its
-stars on GitHub, because that gives a stranger a reason to trust the app.
+The owner's wishes for it (Dec 27 2026): very little text, nothing that scares people off, no artwork, a look that fits games, and the
+app's colours without the grey. That stores may not like claims made by a program is in the README, not here. The page names the
+extension's stars on GitHub, because they give a stranger a reason to trust the app.
 
-What it says about FGCD has to be true of a real claim. All three systems get the same five stores, so "Download the beta" says that
-the Mac is the most tested. The Docker version gets one line that leads to the README: it is new, and there is no image to pull.
+What it says about FGCD has to be true:
 
-Its look is the icon's yellow and cream on a black with a little yellow in it. The only picture is the app's window.
+- All systems get the same five stores, so "Download the beta" says that the Mac is the most tested.
+- The Docker card leads to the README and says that it is new, since there is no image to pull and it has claimed no real game yet.
+- **"About 8 times lighter than Chrome"** is the memory between checks. Measured on a Mac with macOS 27 on Dec 27 2026 with `footprint`, which
+  counts as Activity Monitor does: 23 MB for the tray of the installed app, and 180 MB for all processes of Chrome 159 with a new
+  profile and one empty tab, 44 s after its start. Chrome ran without a window. The page has to keep "between checks", because
+  [a check needs far more](#less-memory-while-games-are-claimed-dec-27-2026) for a few minutes. Not measured: Windows and Linux.
+
+Its look is the icon's yellow and cream on a black with a little yellow in it, with the icon's D-pad as the pattern. The font of the
+headlines is Gabarito. The only picture is the app's window, and the note on it has the words of the app's own menu.
 
 The download links come from GitHub's list of releases, pre-releases too, by the endings `.dmg`, `-setup.exe` and `_amd64.deb`.
 They need no change for a release as long as `scripts/release-files.sh` keeps them. Without
