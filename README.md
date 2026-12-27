@@ -160,6 +160,8 @@ Chrome and Firefox. The store logic is theirs and runs unchanged: Lootnap plays 
 its author, so please report problems with it [here](https://github.com/leow427/Lootnap/issues) and not to them. If it is useful to you,
 [sponsor the original author](https://github.com/sponsors/spin311)!
 
+Lootnap follows the extension: what is new there, a store, a setting or a better window, comes to Lootnap too.
+
 The extension's source is in `upstream/` as a git submodule, pinned to the version Lootnap was last checked against.
 [docs/claiming.md](docs/claiming.md#taking-a-new-upstream-version) says how to take a new one.
 

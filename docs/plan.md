@@ -4,6 +4,16 @@ Written Dec 20 2026 from a read of upstream at `75e32ba` (v4.3.3). The design se
 test; "First test" and "Where it stands" say what has been tried live since. What is left to do, the open questions and
 the traps already found are in [todo.md](todo.md).
 
+## The main rule: Lootnap follows the extension (Dec 28 2026)
+
+The owner's decision, above all others here: **every new feature of the extension is adopted, and every change and improvement of its
+interface is mimicked**, in the window, the menu, the notifications and the container's page. Nothing of it is held back or waits for a
+decision of its own. What stays: the rules in [AGENTS.md](../AGENTS.md) that are never broken, and what the owner has decided to have
+otherwise, such as the name, the look and no donation card ("Main window" below).
+
+It came up with the extension's 4.4.0, which added a store, Fab. The first plan was to leave Fab out until the owner had decided on it.
+That was wrong: the extension's author decides what the extension can do, and Lootnap can do the same.
+
 ## What upstream is
 
 [spin311/epic-free-games-claim](https://github.com/spin311/epic-free-games-claim): a WebExtension

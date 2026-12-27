@@ -100,11 +100,18 @@ and clippy. Then, by hand:
 
 1. Read the diff of the groups it names. The checks find a renamed message, setting, field or browser call that the
    background or a store page shares with Lootnap, and a new one it would refuse. They do not check the main window's,
-   so open it once if the popup changed. Nor do they find a change of meaning: when the background notes an
+   so open it if the popup changed. Nor do they find a change of meaning: when the background notes an
    attempt and opens or closes a tab, how long it waits for a captcha, or when it tries a game again.
-2. If a store's code or the background changed, run `cargo build`, since the checks leave the program as it was, and do a
+2. Bring everything new into Lootnap, with this update: every feature and every change of the interface
+   ([the main rule](../AGENTS.md#the-main-rule-lootnap-follows-the-extension)). Go through these:
+   - the "What's new" card (`utils/whatsNew.ts`), new texts in `_locales/en/messages.json`, new settings and new stores;
+   - what `scripts/bundle.mjs` and `page/window*` replace or hide in the popup: does it still have a reason?
+   - what the popup now shows, warns of or keeps quiet about in another way: the icon's menu, the notifications (`src/tray/`, `src/flow.rs`)
+     and the container's page (`page/web-menu.tsx`) say the same things and have to follow by hand;
+   - Lootnap's own wording in `page/window-texts.ts`, wherever a new text speaks of a browser, a tab or the extension.
+3. If a store's code or the background changed, run `cargo build`, since the checks leave the program as it was, and do a
    dry run with a test copy (below). The copy starts signed out, and a checkout needs a sign-in by hand in it.
-3. Commit the pin, with what Lootnap's side needed for it: `git add upstream && git commit`.
+4. Commit the pin, with what Lootnap's side needed for it: `git add upstream && git commit`.
 
 When a step fails the new version stays checked out, so that Lootnap's side can be fixed against it. This goes back to
 the old one, from Lootnap's folder: `git submodule update upstream && npm run bundle && cargo build`. Never edit `upstream/` or run `npm install` in it.
