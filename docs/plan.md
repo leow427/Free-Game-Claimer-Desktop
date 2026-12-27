@@ -56,7 +56,7 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
 
 ## Decided (Dec 20 2026)
 
-- **Name:** Lootnap. The binary is `lootnap`. Up to 0.1.1 it was Free Game Claimer Desktop, FGCD for short
+- **Name:** Lootnap. The binary is `lootnap`. Up to 0.1.1 it had another name, FGCD for short
   ([why it changed](#renamed-to-lootnap-dec-27-2026)).
 - **Why it exists:** for people who use Safari, and for people who want claims to happen without a
   browser open. Upstream already covers Chrome, Firefox and the Chromium browsers.
@@ -401,6 +401,10 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
   for both processors. **After:** the public files are the same bytes, and the website's buttons lead to them.
 - **For the next such trial:** a settings file made by hand needs `lootnap:sessionsOf`, or Lootnap rightly forgets every sign-in in it.
   And `lootnap window` ends at once without a tray at the other end: a second start of `lootnap` is what opens the window.
+- **The owner's Mac did the same.** Its 0.1.1 started the update within 2 s after its window was closed, and Lootnap 0.2.0 ran a few seconds
+  later as `/Applications/Lootnap.app`, with the settings, the log, Start at login and all five recorded sign-ins. The app, the data
+  folder and the entry under the old name were gone. Whether the stores still know the account shows at the next claim.
+- **On a Mac a second start from a terminal opens no window:** macOS tells the running app only of a start from Finder, the Dock or `open`.
 - **Not tried:** a claim at a real store with 0.2.0, and its installers opened by hand.
 
 ## The website (Dec 24 2026, new design Dec 27 2026)
@@ -435,6 +439,9 @@ They need no change for a release as long as `scripts/release-files.sh` keeps th
 such a file, or an answer from GitHub, a link leads to the newest release's page. "What's new" takes its version from there too.
 
 `site/social.jpg` is the picture that a link to the page shows in a chat. It is a screenshot, so a new headline needs a new one.
+
+The app's window in it, in `site/window.webp` and in `docs/images/free-games.png` (Dec 27 2026) is `dist/window.js` in a WebKit window that no
+screen showed, with the free games of that day and made-up settings. So it has no account in it, and needed no window on the owner's screen.
 
 It is at [lootnap.leowalsh.dev](https://lootnap.leowalsh.dev), on the owner's Cloudflare account. `cf deploy ./site` puts the folder there, by
 hand after a change. In the first seconds after it a visitor can get the new page with an old script, so look at it a minute later.
@@ -1082,12 +1089,13 @@ store, and on Windows a damaged `lootnap.exe` that the old program puts right, a
 
 **Why:** on Dec 26 2026 the extension's author added to its README that the name "Free Game Claimer" and the icon are not part of
 the GPL. Whoever publishes a changed version needs a name and an icon of their own, and has to say that it is not the original.
-Free Game Claimer Desktop had an icon of its own, but not a name. The owner chose Lootnap: it loots while you nap.
+The app had an icon of its own, but not a name. The owner chose Lootnap: it loots while you nap.
 
 **What changed:** everything that carried the name. The program, the app identifier, the repository, the website's address, the
 container, the environment variables (`LOOTNAP_...`) and the keys in `storage.json`. These keep the old one on purpose:
 
-- what lets 0.1.1 become Lootnap (below), the release notes of 0.1.0 and 0.1.1, and the files of those releases;
+- what lets 0.1.1 become Lootnap (below), the files of 0.1.0 and 0.1.1, and the first line of 0.2.0's release notes, which tells
+  the users of those what happened to their app;
 - the update key's file and the notary profile on the owner's Mac, and the website's worker on Cloudflare, which nobody else sees;
 - every mention of the extension itself, which is called Free Game Claimer. Its notices on Epic's page begin with that name, and
   `page/i18n.ts` puts Lootnap's there.
@@ -1099,7 +1107,7 @@ no repository may ever get the old name again. It installs Lootnap as an update,
 |---|---|
 | Settings, log, sign-ins | As before. They are moved, not copied, once the old program and its last claim have ended. If that fails, everything goes back to its old place. Lootnap then uses it there and tries again at its next start, but not on a Mac: WebKit would make a new, empty store under the new name there, so Lootnap says what is in the way and ends. 0.1.1 itself runs into that too, if somebody clicks on Claim now or a check comes due while its update is in place and its window still open. |
 | Start at login | On if it was on, and off if the user had switched it off in the list of Windows or of a Linux desktop. macOS tells no app what is switched off in its Login Items, so there it is on again, and may say once more that the app runs in the background. |
-| Notices | One that Free Game Claimer Desktop is now Lootnap, once the user is at the computer. macOS allows notifications by identifier, so there Lootnap asks for them again at that moment. Otherwise it would stay silent about captchas until the next sign-in. |
+| Notices | One that the app is now called Lootnap, once the user is at the computer. macOS allows notifications by identifier, so there Lootnap asks for them again at that moment. Otherwise it would stay silent about captchas until the next sign-in. |
 | Mac | `Lootnap.app`, in the same place, from the first start at login or after an update on. A start by hand leaves the old name, since macOS follows the place of an app that the user opened. |
 | Windows | Lootnap in the Start menu, on the desktop and in Settings > Apps. Its folder keeps the old name. |
 | Ubuntu | Lootnap runs, but the list of apps shows the old name until the new `.deb` is installed by hand. That one removes the old package. |

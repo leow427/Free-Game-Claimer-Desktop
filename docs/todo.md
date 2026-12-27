@@ -66,7 +66,6 @@ Claim now and scheduled runs include it from then on.
 
 ## 4. Before anyone else can use it
 
-- [ ] **New pictures with the new name:** `docs/images/free-games.png`, and the website's window and link preview.
 - [ ] **Two checks for `scripts/release-files.sh`,** if the **owner** agrees: that it builds what is on GitHub's `main`, and that the
   version was not released before.
 - [ ] **Open the app from 0.1.0's .dmg,** on an Intel Mac too, if there is one. So far only `lootnap version` ran from it.
@@ -160,7 +159,7 @@ Solved, but each cost time and could again.
 - Steam's and IndieGala's sign-in pages do not say that a visitor is signed out, so upstream's scripts record nothing there and
   an old "signed in" stays. Lootnap forgets it when a sign-in window opens. Until then the label can be wrong: upstream's look-ups for
   Steam, GOG and IndieGala only ever record "signed in", and a claim is what finds out.
-- Free Game Claimer Desktop 0.1.1 and older look for a program named `fgcd` in what they have updated themselves to. Whoever removes
+- 0.1.1 and older, from before the new name, look for a program named `fgcd` in what they have updated themselves to. Whoever removes
   `src/bin/fgcd.rs` strands everyone who still has one of them.
 - Sessions belong to a name: the process name for `cargo` builds on macOS, the bundle identifier for an installed app and on
   Windows and Linux. Another name means signed out. A test copy without `LOOTNAP_DATA_DIR` on Windows or Linux opens the real ones.
