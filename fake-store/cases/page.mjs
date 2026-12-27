@@ -57,18 +57,18 @@ export const cases = [
         await user.reads(window, "Password");
         await visitor.picture("a sign-in");
         // A person too waits for the cursor and for their own words: a click can overtake keys that the window has yet to take.
-        await visitor.clickAt(await user.place(window, "Email Address"));
+        await visitor.clickOn(user, window, "Email Address");
         await user.holds(window, "Email Address", "");
         await visitor.page.keyboard.type(ACCOUNT.email, { delay: 20 });
         await user.holds(window, "Email Address", ACCOUNT.email);
-        await visitor.clickAt(await user.place(window, "Password"));
+        await visitor.clickOn(user, window, "Password");
         await user.holds(window, "Password", "");
         // As a password manager's user does it.
         await visitor.context.grantPermissions(["clipboard-read", "clipboard-write"]);
         await visitor.page.evaluate((text) => navigator.clipboard.writeText(text), ACCOUNT.password);
         await visitor.button("Paste").click();
         await user.holds(window, "Password", ACCOUNT.password);
-        await visitor.clickAt(await user.place(window, "Continue"));
+        await visitor.clickOn(user, window, "Continue");
         await visitor.panel(false, 60_000);
         await visitor.page.locator("li", { hasText: "Epic Games" }).getByText("Signed in", { exact: true }).first().waitFor();
         // The other store that is on from the start.
@@ -99,7 +99,7 @@ export const cases = [
         await visitor.button("Show the store's window").click();
         await visitor.panel();
         const window = await user.window("Amber Tide");
-        await visitor.clickAt(await user.place(window, "I am human"));
+        await visitor.clickOn(user, window, "I am human");
         await visitor.reads("Last run, less than an hour ago: claimed: Amber Tide", RUN_MS);
         await visitor.panel(false);
         deepEqual(store.orders, ["amber-tide"]);
@@ -147,9 +147,8 @@ export const cases = [
         await visitor.panel(true, RUN_MS);
         await visitor.reads("Hollow Tower: the store shows a captcha");
         const window = await user.window("Hollow Tower");
-        const place = await user.place(window, "I am human");
         await visitor.picture("a captcha on a phone");
-        await visitor.clickAt(place);
+        await visitor.clickOn(user, window, "I am human");
         await visitor.reads("claimed: Hollow Tower", RUN_MS);
         deepEqual(store.orders, ["hollow-tower"]);
     }),
@@ -161,7 +160,7 @@ export const cases = [
         const window = await user.window("Sign in to Epic Games");
         await user.reads(window, "Password");
         for (const [field, text] of [["Email Address", ACCOUNT.email], ["Password", ACCOUNT.password]]) {
-            await visitor.clickAt(await user.place(window, field));
+            await visitor.clickOn(user, window, field);
             await user.holds(window, field, "");
             await visitor.button("Keyboard").tap();
             // As a phone's keyboard gives it to the page: letter by letter, and no keys.
@@ -169,7 +168,7 @@ export const cases = [
             await user.holds(window, field, text);
         }
         await visitor.picture("a sign-in on a phone");
-        await visitor.clickAt(await user.place(window, "Continue"));
+        await visitor.clickOn(user, window, "Continue");
         await visitor.panel(false, 60_000);
         equal(app.stored()["local:epicLoggedIn"], true);
     }),

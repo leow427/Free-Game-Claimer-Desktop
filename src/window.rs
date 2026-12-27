@@ -352,6 +352,8 @@ struct MainWindow {
     unsaid: Option<String>,
     /// The form was asked for before the page could show it.
     is_report_asked: bool,
+    /// A card's Claim was clicked, and the tray has yet to say what came of it.
+    is_claim_asked: bool,
     /// By a page's id: its number for its last write that is done, also one from before it could be told anything.
     last_writes: HashMap<String, u64>,
     /// The container's page only, as all below.
@@ -374,6 +376,7 @@ impl MainWindow {
             next_check: String::new(),
             unsaid: None,
             is_report_asked: false,
+            is_claim_asked: false,
             last_writes: HashMap::new(),
             menu: View::default(),
             desktop: Vec::new(),
@@ -431,6 +434,7 @@ impl MainWindow {
                 }
                 Ok(WindowEvent::Tray(state)) => {
                     self.state = state;
+                    self.is_claim_asked = false;
                     self.show_state();
                 }
                 #[cfg(unix)]
@@ -504,7 +508,7 @@ impl MainWindow {
             let logins = login_values(&self.storage, self.state.signing_in.as_deref());
             let values = logins.chain([is_claiming, starts_at_login]).collect();
             self.tell_page(&values);
-            if !self.state.is_claiming {
+            if !self.state.is_claiming && !self.is_claim_asked {
                 self.tell("runEnded", &[]);
             }
         }
@@ -638,7 +642,9 @@ impl MainWindow {
                 if !UPSTREAM.stores.iter().any(|store| store.platform == platform) || !is_one_word(link) || store_host(link).is_none() {
                     return Err("not a store's game".into());
                 }
-                self.ask_tray(&format!("listed {platform} {link}"))
+                self.ask_tray(&format!("listed {platform} {link}"))?;
+                self.is_claim_asked = true;
+                Ok(Value::Null)
             }
             "startAtLogin" => tell_tray(if call["on"] == true { "login-on" } else { "login-off" }),
             // The tray sees the new alarms by itself.
@@ -988,6 +994,18 @@ mod tests {
         assert_eq!(heard(&events, &hears, "runEnded").len(), 1);
         // It may have ended while the page was away.
         assert_eq!(heard(&events, &visited(&events, "a"), "runEnded").len(), 1);
+    }
+
+    #[test]
+    fn a_click_before_the_page_can_be_told_anything_does_not_count_as_a_run_that_ended() {
+        let events = served(storage());
+        let store = &UPSTREAM.stores[0].platform;
+        asked(&events, json!({ "op": "claimListedGame", "platform": store, "link": "https://store.epicgames.com/en-US/p/a" })).unwrap();
+        let hears = visited(&events, "a");
+        assert!(heard(&events, &hears, "runEnded").is_empty(), "the tray has yet to start it");
+        // The tray's word on each click: here it started none.
+        events.send(WindowEvent::Tray(State::default())).unwrap();
+        assert_eq!(heard(&events, &hears, "runEnded").len(), 1);
     }
 
     #[test]

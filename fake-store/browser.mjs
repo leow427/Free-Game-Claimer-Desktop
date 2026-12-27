@@ -4,6 +4,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { chromium } from "playwright-core";
+import { until } from "./user.mjs";
 
 const ADDRESS = "https://127.0.0.1:5800/";
 const pictures = join(import.meta.dirname, "..", "target", "fake-store-pictures");
@@ -45,12 +46,22 @@ export class Visitor {
     /** Once the store's window is there to use, or gone. */
     panel = (isOpen = true, timeout) => this.page.locator(isOpen ? ".web-panel.is-open canvas" : ".web-panel:not(.is-open)").waitFor({ state: isOpen ? "visible" : "attached", timeout });
 
-    /** Clicks on that place of the container's screen, where it is in the page. */
-    async clickAt({ x, y }) {
-        const canvas = this.page.locator(".web-panel canvas");
-        const { x: left, y: top, width } = await canvas.boundingBox();
-        const scale = width / await canvas.evaluate((element) => element.width);
-        await this.page.mouse.click(left + x * scale, top + y * scale);
+    /** Clicks on `name` in the store's window as a person would: once its picture is there, and neither slides nor changes its size. */
+    async clickOn(user, window, name) {
+        let before;
+        const [x, y] = await until(`"${name}" to hold still`, async () => {
+            const place = await user.place(window, name);
+            const now = await this.page.locator(".web-screen.is-live canvas").evaluate((canvas, { x, y }) => {
+                const { left, top } = canvas.getBoundingClientRect();
+                const { clientWidth, clientHeight } = canvas.parentElement;
+                return canvas.width === clientWidth && canvas.height === clientHeight && [left + x, top + y];
+            }, place);
+            await this.page.waitForTimeout(300);
+            const isStill = now && String(now) === String(before);
+            before = now;
+            return isStill && now;
+        });
+        await this.page.mouse.click(x, y);
     }
 
     async picture(name) {
