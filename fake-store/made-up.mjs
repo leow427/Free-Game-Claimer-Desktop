@@ -8,6 +8,9 @@ export const hash = (text) => createHash("sha256").update(text).digest("hex").sl
 const slugOf = (title) => title.toLowerCase().replaceAll(" ", "-");
 
 export const epicGame = (title, more = {}) => ({ title, slug: slugOf(title), id: hash(title), namespace: hash(`of ${title}`), ...more });
+export const fabAsset = (title, more = {}) => ({
+    title, slug: slugOf(title), id: hash(title), uid: hash(`Fab's ${title}`).replace(/(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-"), ...more,
+});
 export const freebie = (title, more = {}) => ({
     title, slug: slugOf(title), uuid: hash(title).replace(/(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-"), ...more,
 });

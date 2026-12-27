@@ -1,7 +1,7 @@
 // Prime Gaming: offers for other shops, with and without a code, and the sign-in at Amazon.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
-import { hash } from "../made-up.mjs";
+import { due, hash } from "../made-up.mjs";
 import { ACCOUNT } from "../sign-in.mjs";
 
 const PRIME_ON = { "local:primeGamingCheck": true };
@@ -45,6 +45,22 @@ export const cases = [
             store.isEpicLinked = true;
             // Claim now does not wait out upstream's day between two tries.
             equal((await app.run()).summary, "claimed: Cobalt Garden");
+            equal(app.stored()["lootnap:epicLinkPage"] ?? null, null);
+            deepEqual(store.orders, ["cobalt-garden-epic"]);
+        },
+    },
+    {
+        name: "a Prime game while Epic is not linked, scheduled",
+        async play({ store, app, server }) {
+            store.offers = [offer("Cobalt Garden", "epic")];
+            const [{ slug, id }] = store.offers;
+            const { summary } = await app.run({ args: ["--scheduled"], storage: { ...due(), ...FOR_EPIC } });
+            equal(summary, "found 1 free game, claimed none");
+            // Upstream reads it from Amazon's list and opens no page.
+            deepEqual(server.pages.filter(({ path }) => path.startsWith(`/claims/${slug}`)), []);
+            equal(app.stored()["lootnap:epicLinkPage"], `https://luna.amazon.com/claims/${slug}/dp/${id}`);
+            store.isEpicLinked = true;
+            deepEqual((await app.run({ args: ["--scheduled"], storage: due() })).claimed, ["Cobalt Garden"]);
             equal(app.stored()["lootnap:epicLinkPage"] ?? null, null);
             deepEqual(store.orders, ["cobalt-garden-epic"]);
         },

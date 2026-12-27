@@ -1,6 +1,10 @@
 // Stands in for WXT's `storage` from `#imports` in the main window. Rust puts every value in the page before it loads,
 // so the first paint waits for no read, and reports what other processes change.
+import { Platforms } from "@/entrypoints/enums/platforms.ts";
+import { CLAIMED_VISIBLE_PLATFORMS_KEY, VISIBLE_PLATFORMS_KEY, withStoreShown } from "@/entrypoints/utils/platformFilter.ts";
+import { PLATFORM_BY_FLAG_KEY } from "@/entrypoints/utils/platformToggles.ts";
 import { call } from "./host";
+import { setWarningsAside } from "./window-browser";
 
 export { browser } from "./window-browser";
 
@@ -39,10 +43,24 @@ async function setItem(key: string, value: unknown): Promise<void> {
     show(key, value ?? null);
     writes.set(key, ++writeCount);
     await call("storageSet", { key, value: value ?? null, page: __lootnapPage, n: writeCount });
-    // Upstream's background watches this switch. In a claim run it is there and does it.
+    // Upstream's background watches these switches. In a claim run it is there and does it.
     if (key === "local:notifyNewGames" && !(await call("isChecking"))) {
         const schedule = "/schedule.js";
         await (await import(schedule)).handleNotifySwitch(value === true);
+    }
+    const store = PLATFORM_BY_FLAG_KEY[key.replace("local:", "") as keyof typeof PLATFORM_BY_FLAG_KEY];
+    if (store && value === false && !(await call("isChecking"))) {
+        await setWarningsAside(store, "storeOff");
+        // It goes off with Epic.
+        if (store === Platforms.Epic) await setWarningsAside(Platforms.Fab, "storeOff");
+    }
+    // A choice of stores from before Fab would hide its games.
+    if (store === Platforms.Fab && value === true) {
+        for (const list of [VISIBLE_PLATFORMS_KEY, CLAIMED_VISIBLE_PLATFORMS_KEY]) {
+            const stored = values.get(`local:${list}`);
+            const shown = withStoreShown(stored, Platforms.Fab);
+            if (shown && shown !== stored) await setItem(`local:${list}`, shown);
+        }
     }
 }
 

@@ -23,6 +23,12 @@ impl Trigger {
         }
     }
 
+    /// Whether it may open that page of upstream's. Fab's claims need no script that could stop before the order: the background
+    /// itself has its page add an asset or accept Fab's licence agreement.
+    pub fn may_open(self, address: &str) -> bool {
+        self != Trigger::DryRun || epic_product_key(address).is_some()
+    }
+
     /// What upstream's popup would ask the background for at the start; a scheduled run's alarms ask by themselves.
     pub fn first_message(self, has_product: bool) -> Option<Value> {
         // A dry run is Epic's alone: no other store's script has a mode that stops before the claim.
@@ -104,6 +110,15 @@ mod tests {
             &["https://store.epicgames.com/p/a", "https://store.epicgames.com/p/b"],
         ] {
             assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_dry_run_opens_only_the_pages_whose_script_stops_before_the_order() {
+        assert!(Trigger::DryRun.may_open("https://store.epicgames.com/en-US/p/a?lang=en-US"));
+        for address in ["https://www.fab.com/limited-time-free", "https://store.steampowered.com/app/1/A/", "https://www.gog.com/"] {
+            assert!(!Trigger::DryRun.may_open(address), "{address}");
+            assert!(Trigger::Scheduled.may_open(address) && Trigger::ClaimNow.may_open(address), "{address}");
         }
     }
 

@@ -549,7 +549,7 @@ The owner asked for a window that looks like the extension, as light and fast as
   icon addresses answer with Lootnap's icon (`dist/logo.svg`, cut from `icons/icon.svg`). Tried in WebKit at 360 and 1100 px.
   Not seen on Windows and Linux, where the title may need two lines beside Donate; the owner would then drop "Desktop".
 - **No donation card** (Dec 23 2026, the owner's decision: donating should never feel forced). Upstream shows one from 20
-  claimed games on; `page/window-no-asking.ts` has it count as answered. The header's Donate button stays.
+  claimed games on; `noAsking` in `scripts/bundle.mjs` has it count as answered. The header's Donate button stays.
 - **It is a process of its own** (`lootnap window`, `src/window.rs`), so the tray still has no webview and the window
   uses memory only while open. The two talk over stdin and stdout: clicks go to the tray, busy and claiming come back.
 - **It opens when the user starts Lootnap and from the tray's "Open Lootnap".** Start at login passes `--login` and opens
@@ -558,7 +558,7 @@ The owner asked for a window that looks like the extension, as light and fast as
   window starts a scheduled run, in which upstream decides whether one is due. While something else runs, that check waits. Switched
   on in the menu, the next check comes when it is due.
 - **A schedule change runs upstream's own `initializeAlarms`** in the window (`schedule.js`, loaded only then), and
-  "Notify about new games" its `handleNotifySwitch`. A chosen hour counts only under "Once a day"; it stays stored
+  "Notify about new games" its `handleNotifySwitch`. A chosen hour counts only under "Every day"; it stays stored
   under the others, where it once made Lootnap's checks early and upstream skip them.
 - **`storage.json` has several writers now:** each write takes `storage.lock`, re-reads the file and changes one key,
   starting from what is in the file (`Storage::update`). A claim run passes the window's changes on to upstream's
@@ -568,6 +568,13 @@ The owner asked for a window that looks like the extension, as light and fast as
   overwritten, so going back to an older Lootnap claims nothing instead of spoiling the file. A release that changes the format
   raises `FORMAT` in `src/storage.rs` and converts older files there.
 - **Before the first run** the page is given the welcome card and "Every 6 hours" without storing them.
+- **The time of the next check is upstream's own** since the extension's 4.4.0 ("Checked at 22:40, next at 04:40"), worked out by its code
+  from the alarms Lootnap keeps. Lootnap adds a line only for what the extension cannot know: that a check waits for the internet. The
+  icon's menu, which the extension does not have, keeps saying "in about 4 hours", beside how long ago the last run was.
+- **A store's warning goes when it is dismissed or its switch goes off** (4.4.0). Upstream's background does that, and none runs beside the
+  window, so `page/window-storage.ts` and `page/window-browser.ts` do it with upstream's rule.
+- **While games are only listed, being signed out is no problem** (4.4.0, upstream's `isSignOutShown`), except for a day after a claim
+  from a game's card. The menu, the notification and the container's page follow the same rule.
 - **"Signed out" and the "!" in the tray come from the login keys of the stores that are on,** not from the badge, which
   upstream's popup clears when it opens. The badge still stands for other problems. Prime Gaming's state is unknown after its
   sign-in window closes, unless its page said "signed in".

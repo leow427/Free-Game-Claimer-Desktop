@@ -75,7 +75,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
         forget_sign_in(store, &mut storage);
     }
     let link_page = if !is_sign_in && store.id == "prime" { link::page(&storage) } else { None };
-    let url = link_page.clone().unwrap_or_else(|| sign_in_url(store, &storage));
+    let url = link_page.clone().unwrap_or_else(|| if is_sign_in { sign_in_url(store, &storage) } else { page_url(store, &storage) });
     let data_dir = data_dir.to_path_buf();
     let (events, received) = mpsc::channel();
     let closed = events.clone();
@@ -106,7 +106,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
                 url,
                 is_visible: true,
                 is_dry_run: false,
-                asks_sign_in: store.id == "prime",
+                asks_sign_in: ["prime", "fab"].contains(&store.id.as_str()),
                 handle: &handle,
                 scripts: &scripts,
             };
@@ -185,6 +185,7 @@ fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
             "gog" => "Choose Sign in on GOG's page, then use your email and password".into(),
             "indiegala" => "Sign in to IndieGala with your email and password".into(),
             "prime" => "Choose Sign in on Amazon's page, use your email and password, and tick \"Keep me signed in\"".into(),
+            "fab" => "Sign in to Fab with your Epic Games account, and tick \"Remember me\"".into(),
             _ => format!("Sign in to {name} with your email and password, and tick \"Remember me\""),
         },
         Showing::SignedIn => return format!("Signed in to {name}. This window closes by itself."),
@@ -286,6 +287,12 @@ pub fn sign_in_url(store: &Store, storage: &Storage) -> Url {
     let regional = storage.get("local:primeGamingRegionalHost").as_str().map(|host| format!("https://{host}/claims/home"));
     let address = regional.filter(|address| store.id == "prime" && store_host(address).is_some());
     address.as_ref().unwrap_or(&store.login_url).parse().expect("upstream's sign-in addresses are valid")
+}
+
+/// Where a window to look around in begins.
+fn page_url(store: &Store, storage: &Storage) -> Url {
+    let page = store.page_url.as_ref().map(|page| page.parse().expect("upstream's addresses are valid"));
+    page.unwrap_or_else(|| sign_in_url(store, storage))
 }
 
 struct Signin {
@@ -475,6 +482,10 @@ mod tests {
         turn_on(store("prime"), &mut storage);
         assert_eq!(storage.get("local:primeGamingClaimGog"), true);
         assert_eq!(storage.get("local:indieGalaCheck"), &Value::Null);
+        turn_on(store("epic"), &mut storage);
+        assert_eq!(storage.get("local:fabCheck"), &Value::Null, "Fab's own switch only");
+        turn_on(store("fab"), &mut storage);
+        assert_eq!(storage.get("local:fabCheck"), true);
     }
 
     #[test]
@@ -546,6 +557,7 @@ mod tests {
         let of = |id: &str, showing| title(store(id), showing, None);
         let sign_in = |id: &str| of(id, Showing::SignIn);
         assert_eq!(sign_in("epic"), "Sign in to Epic Games with your email and password, and tick \"Remember me\"");
+        assert_eq!(sign_in("fab"), "Sign in to Fab with your Epic Games account, and tick \"Remember me\"");
         assert_eq!(sign_in("steam"), "Sign in to Steam with your account name and password, and tick \"Remember me\"");
         assert_eq!(sign_in("gog"), "Choose Sign in on GOG's page, then use your email and password");
         assert_eq!(sign_in("indiegala"), "Sign in to IndieGala with your email and password");
@@ -664,6 +676,9 @@ mod tests {
         storage.set("local:primeGamingRegionalHost", json!("luna.amazon.de")).unwrap();
         assert_eq!(sign_in_url(store("prime"), &storage).as_str(), "https://luna.amazon.de/claims/home");
         assert_eq!(sign_in_url(store("gog"), &storage).as_str(), store("gog").login_url);
+        assert_eq!(page_url(store("gog"), &storage), sign_in_url(store("gog"), &storage));
+        assert_eq!(sign_in_url(store("fab"), &storage).as_str(), "https://www.fab.com/login");
+        assert_eq!(page_url(store("fab"), &storage).as_str(), "https://www.fab.com/limited-time-free");
         storage.set("local:primeGamingRegionalHost", json!("evil.example")).unwrap();
         assert_eq!(sign_in_url(store("prime"), &storage).as_str(), store("prime").login_url);
     }

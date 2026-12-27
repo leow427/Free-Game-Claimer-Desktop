@@ -11,12 +11,12 @@ use super::mailbox::Mailbox;
 use super::options::Trigger;
 use super::page::Page;
 use super::summary::HELD;
-use super::{Host, HostEvent, listed};
+use super::{Host, HostEvent, fab, listed};
 use crate::attempts::{Event, now_ms};
 use crate::extension::respond;
 use crate::flow::QuietTry;
 use crate::{container, store_window};
-use crate::upstream::{UPSTREAM, epic_product_key, store_host};
+use crate::upstream::{UPSTREAM, epic_product_key, https_host, store_host};
 
 /// When upstream last tried each Epic game, by its link.
 pub const EPIC_ATTEMPTS_KEY: &str = "local:epicClaimAttempts";
@@ -39,6 +39,8 @@ pub struct Tab {
     /// The address it was opened with, which names the claim: the page's own follows the store's redirects.
     pub opened_url: Url,
     pub is_shown: bool,
+    /// In front of everything, since the user is to do something in it.
+    pub is_raised: bool,
     /// The host it makes the background's requests to; such a tab is no tab to upstream.
     pub fetches_for: Option<String>,
     /// Stays when a renewal gives the tab a new window.
@@ -51,11 +53,17 @@ pub struct Tab {
     pub reload: Option<Reload>,
     pub mailbox: Mailbox,
     pub claim: Option<Claim>,
+    /// Its page and the message after whose answer the tab closes: the page is gone, and upstream may still look where it went.
+    pub last_word: Option<(String, u64)>,
 }
 
 impl Tab {
     pub fn is_upstreams(&self) -> bool {
         self.fetches_for.is_none() && !self.is_renewal
+    }
+
+    pub fn is_fabs(&self) -> bool {
+        self.is_upstreams() && https_host(&self.opened_url) == Some(fab::HOST)
     }
 
     /// The run waits for it. The background no longer does.
@@ -108,6 +116,9 @@ impl Host {
     }
 
     fn create_tab(&mut self, address: &str) -> Result<Value, String> {
+        if !self.trigger.may_open(address) {
+            return Err("a dry run claims nothing there".into());
+        }
         // Upstream also opens its own website, after an install.
         let (title, scripts) = self.store_page(address)?;
         let key = epic_product_key(address);
@@ -126,6 +137,29 @@ impl Host {
             tab.claim = Some(Claim::new(&self.storage, &tab.opened_url));
         }
         self.describe_tab(&json!({ "tabId": id }))
+    }
+
+    /// `tabs.update` with an address: Fab's tab goes on to an asset's own page, for its checkout.
+    pub fn send_tab(&mut self, id: u64, address: &str) -> Result<(), String> {
+        let tab = self.tabs.get_mut(&id).filter(|tab| tab.is_upstreams()).ok_or("No tab with that id")?;
+        let url = next_address(&tab.opened_url, address).ok_or("Lootnap sends a tab only on within its store")?;
+        if fab::is_listing(&url) {
+            self.fab.checkouts.extend(tab.claim.take());
+            if self.trigger == Trigger::Scheduled {
+                let held = self.fab.hold(&self.storage, now_ms());
+                if !held.is_empty() {
+                    held.into_iter().for_each(|product| self.log.record(&Event::HeldForNextRun { product }));
+                    // To upstream the rest then got no answer, which is no problem to tell the user of.
+                    self.close_tab(id);
+                    return Err("held for the next run".into());
+                }
+            }
+            let tab = self.tabs.get_mut(&id).expect("the tab is open");
+            let mut claim = Claim::new(&self.storage, &url);
+            claim.is_told = true;
+            tab.claim = Some(claim);
+        }
+        self.tabs[&id].window.navigate(url).map_err(|error| error.to_string())
     }
 
     /// The title of a window for a store's page, and the scripts that may run in it.
@@ -180,6 +214,7 @@ impl Host {
             opened_url: url.clone(),
             page: Page::awaited(url),
             is_shown,
+            is_raised: false,
             fetches_for,
             opened_at: Instant::now(),
             kept_until: Instant::now() + REQUEST_TAB_SPARE_TIME,
@@ -187,6 +222,7 @@ impl Host {
             reload: None,
             mailbox: Mailbox::default(),
             claim: None,
+            last_word: None,
         };
         self.tabs.insert(id, tab);
         Ok(id)
@@ -224,13 +260,12 @@ impl Host {
     }
 
     pub fn query_tabs(&self, query: &Value) -> Value {
-        let url_start = query["url"].as_str().map(|pattern| pattern.trim_end_matches('*'));
         let found: Vec<Value> = self
             .tabs
             .iter()
             .filter(|(id, tab)| {
                 tab.is_upstreams()
-                    && url_start.is_none_or(|start| tab.page.url.as_str().starts_with(start))
+                    && matches_query(&query["url"], &tab.page.url)
                     && query["windowId"].as_u64().is_none_or(|window| window == **id)
                     && query["active"].as_bool().is_none_or(|active| active == tab.is_shown)
             })
@@ -249,7 +284,12 @@ impl Host {
             let _ = tab.window.unminimize();
             let _ = tab.window.show();
             let store = tab.claim.as_ref().map_or(String::new(), |claim| claim.store.clone());
+            let is_due = !tab.is_raised && tab.claim.as_ref().is_some_and(|claim| claim.needs_user);
             self.log.record(&Event::WindowShown { store });
+            // Its turn, now that the one before it needs the user no more.
+            if is_due {
+                self.raise_tab(id);
+            }
         }
     }
 
@@ -266,7 +306,13 @@ impl Host {
         for n in calls {
             self.settle_call(n, Err("the tab was closed".into()));
         }
+        if tab.is_upstreams() {
+            self.eval_in_background(&format!("__lootnap.tabRemoved({id})"));
+        }
         if let Some(claim) = tab.claim {
+            if claim.store == fab::FAB {
+                return self.fab.checkouts.push(claim);
+            }
             self.end_claim(claim, &tab.opened_url);
         }
     }
@@ -281,6 +327,12 @@ impl Host {
         let spent: Vec<u64> = self.tabs.iter().filter(|(id, tab)| tab.is_stuck() || is_unused(**id, tab)).map(|(id, _)| *id).collect();
         spent.into_iter().for_each(|id| self.close_tab(id));
     }
+}
+
+/// Where a tab that was opened at `opened_url` may be sent: within its store, or to an empty page, which ends a script in it.
+fn next_address(opened_url: &Url, address: &str) -> Option<Url> {
+    let is_allowed = address == "about:blank" || store_host(address).is_some_and(|host| https_host(opened_url) == Some(&host));
+    Url::parse(address).ok().filter(|_| is_allowed)
 }
 
 fn is_waited_for(is_upstreams: bool, claim: Option<&Claim>) -> bool {
@@ -310,6 +362,16 @@ fn is_spare(has_call: bool, kept_until: Instant, now: Instant) -> bool {
 /// its tab or for a renewal.
 pub fn tab_without_window<'a>(tabs: impl IntoIterator<Item = (u64, &'a str, &'a Page)>, label: &str) -> Option<u64> {
     tabs.into_iter().find(|(_, window, page)| *window == label && !page.is_left()).map(|(id, ..)| id)
+}
+
+/// `patterns`: one address with a `*` at its end, a list of them, or null for any.
+fn matches_query(patterns: &Value, url: &Url) -> bool {
+    let is_match = |pattern: &Value| pattern.as_str().is_some_and(|pattern| url.as_str().starts_with(pattern.trim_end_matches('*')));
+    match patterns {
+        Value::Null => true,
+        Value::Array(patterns) => patterns.iter().any(is_match),
+        pattern => is_match(pattern),
+    }
 }
 
 pub fn tab_id(call: &Value) -> u64 {
@@ -379,6 +441,25 @@ mod tests {
         claim.follow(&Report::read(&json!({ "action": "pendingRedemption", "data": { "add": { "code": "", "platform": "Windows" } } })));
         assert!(claim.is_over());
         assert!(!holds_up_next(true, Some(&claim), false, young), "left open for the user");
+    }
+
+    #[test]
+    fn tabs_are_found_by_one_address_or_any_of_several() {
+        let is_found = |patterns: Value| matches_query(&patterns, &"https://luna.amazon.de/claims/home".parse().unwrap());
+        assert!(is_found(Value::Null));
+        assert!(is_found(json!("https://luna.amazon.de/*")) && !is_found(json!("https://store.epicgames.com/*")));
+        assert!(is_found(json!(["https://luna.amazon.fr/*", "https://luna.amazon.de/*"])));
+        assert!(!is_found(json!(["https://luna.amazon.fr/*", "https://luna.amazon.it/*"])));
+        assert!(!is_found(json!([])));
+    }
+
+    #[test]
+    fn a_tab_is_sent_on_only_within_its_store() {
+        let sent = |address: &str| next_address(&"https://www.fab.com/limited-time-free".parse().unwrap(), address).is_some();
+        assert!(sent("https://www.fab.com/listings/0f0f0f0f-1111-4222-8333-444444444444") && sent("about:blank"));
+        for address in ["https://store.epicgames.com/p/a", "https://evil.example/", "http://www.fab.com/", "javascript:alert(1)", ""] {
+            assert!(!sent(address), "{address}");
+        }
     }
 
     #[test]

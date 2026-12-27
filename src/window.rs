@@ -272,7 +272,7 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
     });
 }
 
-/// No run has been yet. The page then counts upstream's "What's new" as seen, as that run will (page/window-no-asking.ts).
+/// No run has been yet. The page then counts upstream's "What's new" as seen, as that run will (page/window-new-user.ts).
 fn is_new_user(storage: &Storage) -> bool {
     storage.get(INSTALLED_KEY).is_null()
 }
@@ -330,10 +330,11 @@ fn is_checking(state: &State, storage: &Storage) -> bool {
     state.is_claiming && *storage.get(IS_CLAIMING_KEY) == true
 }
 
-/// Under "Claim automatically", and empty while that is off or a check is running.
+/// Under upstream's line of the last and the next check, which does not know that a check waits for the internet. Empty otherwise.
 fn next_check(storage: &Storage, is_claiming: bool, is_online: bool, now: u64) -> String {
     let is_waiting = !is_claiming && *storage.get("local:active") != false;
-    if is_waiting { schedule::next_check_line(storage, is_online, now) } else { String::new() }
+    let line = is_waiting.then(|| schedule::next_check_line(storage, is_online, now));
+    line.filter(|line| line == schedule::OFFLINE).unwrap_or_default()
 }
 
 struct MainWindow {
@@ -388,8 +389,6 @@ impl MainWindow {
     /// What the page needs before its own script runs. `page`: its id.
     fn start_script(&self, page: &str) -> String {
         let is_web = self.app.is_none();
-        // Where a link leads to a store window. In a browser the page has to know before it asks.
-        let sign_ins: Vec<String> = UPSTREAM.stores.iter().map(|store| sign_in_url(store, &self.storage).into()).collect();
         let values = [
             ("Storage", json!(first_values(&self.storage, &self.state))),
             ("Page", json!(page)),
@@ -397,7 +396,7 @@ impl MainWindow {
             ("StartsAtLogin", json!(self.state.starts_at_login)),
             ("Clock", json!(clock())),
             ("IsNew", json!(is_new_user(&self.storage))),
-            ("SignIns", json!(is_web.then_some(sign_ins))),
+            ("StoreLinks", json!(is_web.then(|| store_links(&self.storage)))),
         ];
         values.map(|(name, value)| format!("const __lootnap{name} = {value};\n")).concat()
     }
@@ -654,6 +653,7 @@ impl MainWindow {
             "updateActive" => Ok(Value::Null),
             "open" => match destination(text("url")?, &self.storage).ok_or("not a web address")? {
                 Destination::SignIn(store) => tell_tray(&format!("signin-{store}")),
+                Destination::Visit(store) => tell_tray(&format!("visit-{store}")),
                 Destination::Browser(url) => match &self.app {
                     // It is the user's browser that asks, and opens it itself.
                     None => Ok(json!(url)),
@@ -767,7 +767,15 @@ fn is_one_word(text: &str) -> bool {
 enum Destination {
     /// A store's id.
     SignIn(&'static str),
+    /// The same, for its window to look around in.
+    Visit(&'static str),
     Browser(String),
+}
+
+/// The links that lead to a store window. In a browser the page has to know before it asks.
+fn store_links(storage: &Storage) -> Vec<String> {
+    let sign_ins = UPSTREAM.stores.iter().map(|store| sign_in_url(store, storage).into());
+    sign_ins.chain(UPSTREAM.stores.iter().filter_map(|store| store.page_url.clone())).collect()
 }
 
 /// Where a link of the popup's leads. A store's sign-in page opens in Lootnap's own window, whose session the claims use.
@@ -778,12 +786,15 @@ fn destination(address: &str, storage: &Storage) -> Option<Destination> {
     if let Some(store) = UPSTREAM.stores.iter().find(|store| sign_in_url(store, storage) == url) {
         return Some(Destination::SignIn(&store.id));
     }
+    if let Some(store) = UPSTREAM.stores.iter().find(|store| store.page_url.as_deref() == Some(url.as_str())) {
+        return Some(Destination::Visit(&store.id));
+    }
     let browser = |address: &str| Some(Destination::Browser(address.into()));
     match (host, url.path()) {
         ("svitspindler.com", "/donate") => browser(DONATE_URL),
         ("svitspindler.com", "/contact") | ("github.com", "/spin311/epic-free-games-claim/issues/new") => browser(&format!("{REPOSITORY}/issues/new")),
-        // The welcome card's "How it works".
-        ("svitspindler.com", "/free-game-claimer") if url.fragment() == Some("setup") => browser(&format!("{REPOSITORY}#use")),
+        // The welcome card's "How it works", and "Why?" where Epic keeps signing the user out: upstream's answer is about browsers.
+        ("svitspindler.com", "/free-game-claimer") if matches!(url.fragment(), Some("setup" | "epic-sign-in")) => browser(&format!("{REPOSITORY}#use")),
         ("github.com", "/spin311/epic-free-games-claim") => browser(REPOSITORY),
         _ => browser(url.as_str()),
     }
@@ -825,15 +836,36 @@ mod tests {
         assert_eq!(destination("https://luna.amazon.de/claims/home", &storage), Some(Destination::SignIn("prime")));
     }
 
+    /// Fab's terms and its browser check count for the session they are passed in, which is Lootnap's.
+    #[test]
+    fn open_fab_com_opens_lootnaps_own_window() {
+        let source = include_str!("../upstream/wxt-dev-wxt/entrypoints/utils/fabGiveaway.ts");
+        let page = "https://www.fab.com/limited-time-free";
+        assert!(source.contains(&format!("FAB_FREE_PAGE_URL = \"{page}\"")));
+        assert_eq!(destination(page, &storage()), Some(Destination::Visit("fab")));
+        let asset = "https://www.fab.com/listings/0f0f0f0f-1111-4222-8333-444444444444";
+        assert_eq!(opened(asset), asset, "a card's link");
+        assert!(store_links(&storage()).iter().any(|link| link == page), "the container's page has to know it too");
+    }
+
     #[test]
     fn support_and_donations_go_to_lootnaps_developer() {
-        assert_eq!(opened("https://svitspindler.com/donate?src=epic-free-games-claim-popup"), DONATE_URL);
+        assert_eq!(opened("https://svitspindler.com/donate?src=epic-free-games-claim-popup#how-to-donate"), DONATE_URL);
         assert_eq!(opened("https://github.com/spin311/epic-free-games-claim"), REPOSITORY);
         assert!(opened("https://svitspindler.com/contact").starts_with(REPOSITORY));
         assert!(opened("https://github.com/spin311/epic-free-games-claim/issues/new").starts_with(REPOSITORY));
         // The form's way out when a report cannot be sent (src/report.rs).
         let issue = format!("{REPOSITORY}/issues/new?title=&body=What+happened%0AA%26B");
         assert_eq!(opened(&issue), issue);
+    }
+
+    #[test]
+    fn what_an_app_does_differently_is_explained_by_lootnap() {
+        for part in ["?welcome=1#setup", "#setup", "#epic-sign-in"] {
+            assert_eq!(opened(&format!("https://svitspindler.com/free-game-claimer{part}")), format!("{REPOSITORY}#use"), "{part}");
+        }
+        let news = "https://svitspindler.com/free-game-claimer#whats-new";
+        assert_eq!(opened(news), news, "it is the extension's");
     }
 
     #[test]
@@ -889,13 +921,13 @@ mod tests {
     }
 
     #[test]
-    fn the_window_says_when_the_next_check_is() {
+    fn the_window_says_that_the_next_check_waits_for_the_internet() {
         let mut storage = storage();
-        assert_eq!(next_check(&storage, false, true, 0), "Next check within the hour");
+        assert_eq!(next_check(&storage, false, true, 0), "", "upstream's line says when");
         assert_eq!(next_check(&storage, false, false, 0), "The next check waits for the internet");
-        assert_eq!(next_check(&storage, true, true, 0), "");
+        assert_eq!(next_check(&storage, true, false, 0), "");
         storage.set("local:active", json!(false)).unwrap();
-        assert_eq!(next_check(&storage, false, true, 0), "", "it would not come");
+        assert_eq!(next_check(&storage, false, false, 0), "", "it would not come");
     }
 
     #[test]

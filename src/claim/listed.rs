@@ -8,8 +8,9 @@ use crate::storage::Storage;
 use crate::upstream::{UPSTREAM, epic_product_key};
 
 /// Each store's list, by `Store::id`.
-const LISTS: [(&str, &str); 5] = [
+const LISTS: [(&str, &str); 6] = [
     ("epic", "local:epicGames"),
+    ("fab", "local:fabGames"),
     ("steam", "local:steamGames"),
     ("gog", "local:gogGames"),
     ("indiegala", "local:indieGalaGames"),

@@ -1,18 +1,39 @@
 //! Prime Gaming's Epic offers need the user's Epic account linked at Amazon. A claim run that finds it is not keeps the
 //! offer's page, for the tray and the store window to lead the user there.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::Url;
 
 use super::listed;
+use crate::attempts::parse_utc;
 use crate::storage::Storage;
-use crate::upstream::{https_host, store_host};
+use crate::upstream::{UPSTREAM, https_host, store_host};
 
 /// The page of an offer that was not claimed for it, without its query.
 pub const LINK_PAGE_KEY: &str = "lootnap:epicLinkPage";
 
 /// When upstream last tried each of Prime Gaming's offers, by its link.
 pub const ATTEMPTS_KEY: &str = "local:primeGamingClaimAttempts";
+
+/// Upstream's words for the missing link.
+pub const LINK_DETAIL_KEY: &str = "healthPrimeLinkAccount";
+
+/// What `LINK_PAGE_KEY` is to hold after a run that began at `since` and in which upstream itself found the link missing: a
+/// scheduled one reads it from Amazon's list and opens no such offer, so no page says so.
+pub fn warned_of(storage: &Storage, since: u64) -> Option<Value> {
+    let store = UPSTREAM.stores.iter().find(|store| store.id == "prime")?;
+    let error = &storage.get(&format!("local:{}", store.claim_health_key))["lastError"];
+    let is_new = error["detailKey"] == LINK_DETAIL_KEY && error["at"].as_str().and_then(parse_utc).is_some_and(|at| at >= since);
+    if !is_new || !storage.get(LINK_PAGE_KEY).is_null() {
+        return None;
+    }
+    let path = format!("/claims/{}", error["game"].as_str()?);
+    let offers = storage.get("local:primeGamingGames").as_array()?.iter().filter_map(|game| game["link"].as_str());
+    let mut offers = offers.filter(|link| is_for_epic(link) && store_host(link).is_some()).filter_map(|link| Url::parse(link).ok());
+    let mut page = offers.find(|page| page.path().trim_end_matches('/') == path)?;
+    page.set_query(None);
+    Some(json!(page.as_str()))
+}
 
 /// "Get game" opens a popup on Epic's site when the account is not linked, and none when it is.
 pub fn is_epics(popup: &Url) -> bool {
@@ -54,7 +75,6 @@ pub fn is_claimed_at(page: &Url, url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     const PAGE: &str = "https://luna.amazon.com/claims/a-epic/dp/1";
 
@@ -103,6 +123,34 @@ mod tests {
             let listed = json!([{ "title": "A", "link": other }]);
             assert_eq!(needed(&[(LINK_PAGE_KEY, json!(other)), ("local:primeGamingGames", listed)]), None, "{other}");
         }
+    }
+
+    #[test]
+    fn a_scheduled_run_that_opens_no_unlinked_offer_still_asks_for_the_link() {
+        let since = parse_utc("2026-12-27T10:00:00.000Z").unwrap();
+        let warned = |changes: &[(&str, Value)]| {
+            let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+            storage.keep_nothing();
+            let error = json!({ "problem": "action", "detailKey": LINK_DETAIL_KEY, "at": "2026-12-27T10:00:05.000Z", "game": "a-epic/dp/1" });
+            let stored = [
+                ("local:primeGamingClaimHealth", json!({ "lastOkAt": null, "lastError": error })),
+                ("local:primeGamingGames", json!([{ "title": "A", "link": format!("{PAGE}?ref=x") }])),
+            ];
+            for (key, value) in stored.iter().chain(changes) {
+                storage.set(key, value.clone()).unwrap();
+            }
+            warned_of(&storage, since)
+        };
+        assert_eq!(warned(&[]), Some(json!(PAGE)));
+        assert_eq!(warned(&[(LINK_PAGE_KEY, json!(PAGE))]), None, "asked for already");
+        assert_eq!(warned(&[("local:primeGamingGames", json!([]))]), None);
+        let earlier = json!({ "lastError": { "detailKey": LINK_DETAIL_KEY, "at": "2026-12-26T10:00:00.000Z", "game": "a-epic/dp/1" } });
+        assert_eq!(warned(&[("local:primeGamingClaimHealth", earlier)]), None, "an earlier run's, and the account may be linked by now");
+        let other = json!({ "lastError": { "detailKey": "healthEpicGate", "at": "2026-12-27T10:00:05.000Z", "game": "a-epic/dp/1" } });
+        assert_eq!(warned(&[("local:primeGamingClaimHealth", other)]), None);
+        assert!(UPSTREAM.health_detail_keys.iter().any(|key| key == LINK_DETAIL_KEY));
+        let keys = UPSTREAM.stores.iter().filter(|store| store.id == "prime").map(|store| store.claim_health_key.as_str());
+        assert_eq!(keys.collect::<Vec<_>>(), ["primeGamingClaimHealth"]);
     }
 
     #[test]

@@ -13,8 +13,17 @@ const welcome = (giftBox: string | null, startsAtLogin: boolean | null): string[
     return [...steps("below", "window", start), `To open it again, click ${giftBox}.`];
 };
 
+const fabCheck = (giftBox: string | null, button: string): string => {
+    const open = giftBox === null ? "Press Open next to Fab on this page" : `Click ${giftBox} and choose Open store, then Fab`;
+    return `Fab checks some browsers before it answers. ${open}. Let the check finish in the window that opens, then press "${button}".`;
+};
+
+const fabTerms = (button: string): string =>
+    `Fab wants you to accept its license agreement first. Press "Open fab.com", add one free asset to your library in the window that opens, accept the agreement Fab shows, then press ${button}.`;
+
 const texts = (giftBox: string | null, startsAtLogin: boolean | null): Record<string, string> => ({
     accessRequestFailed: "Lootnap could not use $SITE$.",
+    autoCheckSwitch: "Check automatically",
     autoClaimSwitch: "Claim automatically",
     claimNowButtonBusy: "Checking…",
     claimedEmpty: "Games claimed for you show up here.",
@@ -33,8 +42,16 @@ const texts = (giftBox: string | null, startsAtLogin: boolean | null): Record<st
         "$STORE$ answered in a way Lootnap doesn't recognise, so the store has probably changed. Lootnap needs an update: please report it.",
     healthEpicCaptcha: "Epic wants a captcha solved to finish a claim",
     healthEpicOrderUnchecked: "Lootnap couldn't check the price in Epic's checkout, so no order was placed; it's retried tomorrow",
+    healthFabActionHelp: fabCheck(giftBox, "Claim now"),
+    healthFabActionHelpListOnly: fabCheck(giftBox, "Check now"),
+    // The button opens Lootnap's own window, whose session the claims use.
+    healthFabTermsHelp: fabTerms("\"Claim now\""),
+    healthFabTermsHelpListOnly: fabTerms("Claim on the asset's card"),
     healthNetworkHelp:
         "Lootnap couldn't connect to $STORE$, even after retrying. This often clears up by itself. If it keeps happening, check that $STORE$ opens in your browser, and whether a VPN, DNS filter or ad blocker is blocking it.",
+    // The page opens in the user's own browser.
+    healthPrimeLinkHelp:
+        "Amazon wants the game's store account linked first. Open the game's page, sign in with the Amazon account you use in Lootnap, and link the store account there. Then press \"Claim now\".",
     // Its detail says when, which is not always the next run.
     healthUnfinishedHelp: "A claim on $STORE$ stopped before the game was added. Lootnap tries again by itself. Press \"Try again\" to do it now.",
     healthNotFreeHelp:
@@ -47,6 +64,7 @@ const texts = (giftBox: string | null, startsAtLogin: boolean | null): Record<st
     loginUncheckedTooltip: "Not checked yet. Click to sign in. Already done? Lootnap sees it at its next check.",
     // Shown above the list, which may well have free games in it.
     newGamesNone: "no new games",
+    nextCheckBrowserStart: "next when Lootnap starts",
     // The one way it fails (page/window-browser.ts).
     notificationsRequestFailed: "Your system doesn't let Lootnap show notifications. Allow them in its settings, then turn this on.",
     // As in the gift box's menu.
@@ -57,7 +75,6 @@ const texts = (giftBox: string | null, startsAtLogin: boolean | null): Record<st
     reportProblemFooter: "Report a bug",
     scheduleHourTooltip: "The day's check waits for this hour; if Lootnap isn't running then, it runs when Lootnap next starts that day.",
     signedOutNotice: "$STORE$: you're not signed in, so Lootnap can't claim its free games.",
-    sponsorCardButton: "Donate",
     sponsorPillTooltip: "Support Lootnap's development",
     // The card has no Claim now of its own here (window.css).
     welcomeAutoClaimOff: "Claim automatically is off. Turn it on in Settings, or press Claim now there.",

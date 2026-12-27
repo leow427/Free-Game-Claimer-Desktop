@@ -82,7 +82,7 @@ pub struct Options<'a> {
     pub url: Url,
     pub is_visible: bool,
     pub is_dry_run: bool,
-    /// Its Prime Gaming pages record whether the user is signed in, without a background to ask them.
+    /// Its pages of Prime Gaming or Fab record whether the user is signed in, without a background to ask them.
     pub asks_sign_in: bool,
     pub handle: &'a Handle,
     /// Registrations of the content scripts that may run in it.

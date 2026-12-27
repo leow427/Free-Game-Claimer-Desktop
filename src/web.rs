@@ -223,7 +223,8 @@ mod tests {
             assert!(page.tell("notice", &[json!("a\nb")]));
             page
         });
-        let heard = ask(&events, "GET /events?7f HTTP/1.0\r\n\r\n", Some("b\"]\n\n"));
+        // With more than its last letter, which the number of the build may end with too.
+        let heard = ask(&events, "GET /events?7f HTTP/1.0\r\n\r\n", Some("\\nb\"]\n\n"));
         assert!(heard.contains(&format!("data: [\"hello\",\"{}\"]\n\n", build())), "{heard}");
         assert!(heard.ends_with("data: [\"notice\",\"a\\nb\"]\n\n"), "{heard}");
         let page = told.join().unwrap();

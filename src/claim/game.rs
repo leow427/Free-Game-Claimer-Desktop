@@ -4,7 +4,9 @@
 use serde_json::{Value, json};
 use tauri::Url;
 
-use super::{link, listed};
+use super::fab::FAB;
+use super::link::{self, LINK_DETAIL_KEY};
+use super::listed;
 use crate::attempts::{self, Event, Mode, Outcome};
 use crate::storage::Storage;
 use crate::upstream::{DRY_RUN_STOP, UPSTREAM, epic_product_key, https_host, scripts_on};
@@ -18,8 +20,11 @@ const GOG_ATTEMPT_KEY: &str = "local:gogClaimAttempt";
 pub const CLAIMED: &str = "claimed";
 pub const SIGNED_OUT: &str = "signed out";
 pub const NOT_REACHED: &str = "not tried, its page did not load or answer";
+pub const OWNED: &str = "already owned";
 const CRASHED: &str = "its page crashed";
 const NOT_LINKED: &str = "needs your Epic account linked at Amazon";
+const NOT_FREE: &str = "the checkout showed a price, so nothing was ordered";
+const UNFINISHED: &str = "the checkout did not finish in time";
 const CODE_WAITS: &str = "claimed at Amazon, its code waits for you";
 
 /// A claim tab's attempt, for the log and the run's summary.
@@ -44,7 +49,11 @@ pub struct Claim {
     is_owned: bool,
     /// Its store sent the user to Epic to link the account there.
     needs_link: bool,
+    /// What its window asks the user for, once it does.
+    pub asks_for: &'static str,
     has_crashed: bool,
+    /// Its page went elsewhere in the middle of its checkout. Upstream says so, but closes the tab only on Epic's sign-in page.
+    pub has_left: bool,
     /// The code with which its page left for the store that redeems it.
     pub sent_code: Option<String>,
     report: Option<&'static str>,
@@ -58,7 +67,7 @@ pub struct Report {
     problem: Option<String>,
     detail_key: Option<String>,
     steps: Vec<String>,
-    /// IndieGala's. Only compared, since it may be the page's.
+    /// IndieGala's, or how Fab's checkout ended. Only compared, since it may be the page's.
     outcome: Option<String>,
     /// A code of Prime Gaming's that went on the user's list, or "" if its page showed none. Not Legacy Games', whose script puts
     /// it there before it sends its form. Only compared.
@@ -74,8 +83,6 @@ pub enum Next {
     Settle,
     /// The store shows `what`, which needs the user unless it may pass by itself.
     AskUser { what: &'static str, may_pass_by_itself: bool },
-    /// The page went elsewhere in the middle of its checkout: upstream says so, but does not close the tab.
-    PageLeft,
 }
 
 impl Report {
@@ -87,11 +94,16 @@ impl Report {
             problem: known(&UPSTREAM.health_problems, &data["problem"]),
             detail_key: known(&UPSTREAM.health_detail_keys, &data["detailKey"]),
             steps: checkout_steps(data["note"].as_str().unwrap_or_default()),
-            outcome: data["outcome"].as_str().map(String::from),
+            outcome: data["outcome"].as_str().or(data["kind"].as_str()).map(String::from),
             kept_code: (message["action"] == "pendingRedemption" && data["add"]["platform"] != "Legacy")
                 .then(|| data["add"]["code"].as_str().map(String::from))
                 .flatten(),
         }
+    }
+
+    /// Said every few seconds while a page waits. The log has what began the wait and what ended it.
+    pub fn is_repeated(&self) -> bool {
+        ["epicGateWaiting", "epicCheckoutTurn"].contains(&self.action.as_str())
     }
 
     /// The log's line for it. `claim`: the one of its tab, if that is a claim tab.
@@ -129,9 +141,14 @@ impl Claim {
         self.store == attempts::EPIC
     }
 
-    /// Its script has nothing left to do, but leaves the page open for a user who sees it.
+    /// Fab's checkout is Epic's.
+    pub fn is_in_epics_checkout(&self) -> bool {
+        self.is_epics() || self.store == FAB
+    }
+
+    /// Its script has nothing left to do, but leaves the page open for a user who sees it. Lootnap leads to the link elsewhere.
     pub fn is_over(&self) -> bool {
-        self.report == Some(CODE_WAITS)
+        [CODE_WAITS, NOT_LINKED].iter().any(|end| self.report == Some(end))
     }
 
     /// Whether `url`, which its tab goes to, is its product page once more, and the page that was told to claim had neither
@@ -139,6 +156,14 @@ impl Claim {
     pub fn is_order_lost(&self, url: &Url) -> bool {
         let is_silent = self.started_at.is_none() && self.report.is_none() && !self.has_game();
         self.is_told && is_silent && self.key.is_some() && self.key == epic_product_key(url.as_str())
+    }
+
+    /// Whether `url`, which its tab is at now, is Epic's sign-in page, and "Get" led there: Epic no longer takes the session.
+    /// Upstream's `isEpicSignInPage`.
+    pub fn has_gone_to_sign_in(&self, url: &Url) -> bool {
+        let is_sign_in = https_host(url) == Some("www.epicgames.com") && (url.path() == "/id/login" || url.path().starts_with("/id/login/"));
+        let is_silent = self.report.is_none() && !self.has_game();
+        self.is_epics() && self.started_at.is_some() && is_silent && is_sign_in
     }
 
     /// Claimed, now or earlier.
@@ -161,9 +186,31 @@ impl Claim {
             self.needs_user = false;
         }
         match report.action.as_str() {
-            "epicCheckoutStarted" => {
+            "epicCheckoutStarted" | "fabCheckoutStarted" => {
                 self.needs_user = false;
                 return Some(Next::StartAttempt);
+            }
+            // Past the gate, and only its turn to come.
+            "epicCheckoutTurn" => self.needs_user = false,
+            // Upstream clicks nothing under a captcha.
+            "epicOrderPlaced" => {
+                self.needs_user = false;
+                self.captcha_passed = self.captcha;
+            }
+            "fabCheckoutCaptcha" => {
+                self.captcha = true;
+                self.captcha_passed = false;
+                return self.ask("captcha", None);
+            }
+            "fabCheckoutEnd" => {
+                self.needs_user = false;
+                self.report = Some(match report.outcome.as_deref() {
+                    Some("ordered") => "ordered, but not in the library yet",
+                    Some("notFree") => NOT_FREE,
+                    Some("captcha") => report_text("captcha", None, false),
+                    Some("changed") => report_text("changed", None, false),
+                    _ => UNFINISHED,
+                });
             }
             "claimConfirmed" => {
                 self.is_confirmed = true;
@@ -175,10 +222,15 @@ impl Claim {
                 return Some(Next::Settle);
             }
             "epicClaimSignedOut" | "wheelSignedOut" => self.report = Some(SIGNED_OUT),
+            "epicClaimPageLeft" => {
+                self.has_left = true;
+                self.needs_user = self.captcha;
+                self.report = Some(UNFINISHED);
+            }
             "epicClaimNoProductPage" => self.report = Some("Epic showed no product page"),
             "epicClaimPageError" => self.report = Some("Epic showed its content-unavailable page"),
             "epicClaimNotFree" => {
-                self.report = Some("the checkout showed a price, so nothing was ordered");
+                self.report = Some(NOT_FREE);
                 return Some(Next::Settle);
             }
             "epicClaimPriced" => {
@@ -212,15 +264,24 @@ impl Claim {
         let is_free_order = report.steps.iter().any(|step| step.starts_with(DRY_RUN_STOP));
         self.captcha_passed = self.captcha && is_free_order;
         self.report = Some(report_text(problem, detail_key, is_free_order));
-        let shows_check = problem == "captcha" || problem == "action";
+        let shows_check = problem == "captcha" || problem == "action" && detail_key != Some(LINK_DETAIL_KEY);
         // A captcha takes from upstream's two minutes for the checkout, and may leave too little of them.
         let ran_out = self.captcha && !is_free_order && ["unfinished", "changed"].contains(&problem);
-        self.needs_user = shows_check || ran_out;
-        if problem == "unfinished" && report.steps.iter().any(|step| step.starts_with(PAGE_LEFT)) {
-            return Some(Next::PageLeft);
-        }
-        let what = if problem == "captcha" { "a captcha" } else { "a check" };
-        shows_check.then(|| Next::AskUser { what, may_pass_by_itself: may_pass_by_itself(problem, detail_key) })
+        self.needs_user = ran_out;
+        shows_check.then(|| self.ask(problem, detail_key))?
+    }
+
+    fn ask(&mut self, problem: &str, detail_key: Option<&str>) -> Option<Next> {
+        self.needs_user = true;
+        self.asks_for = if problem == "captcha" { "a captcha" } else { "a check" };
+        Some(Next::AskUser { what: self.asks_for, may_pass_by_itself: may_pass_by_itself(problem, detail_key) })
+    }
+
+    /// What upstream's records say of it once the run is over.
+    pub fn settle(&mut self, result: &'static str) {
+        self.is_confirmed = result == CLAIMED;
+        self.is_owned = result == OWNED;
+        self.captcha_passed |= self.is_confirmed && self.captcha;
     }
 
     /// The process of its page crashed. Gives the log's line.
@@ -243,11 +304,13 @@ impl Claim {
         if self.is_confirmed {
             CLAIMED
         } else if self.is_owned {
-            "already owned"
+            OWNED
         } else if self.has_crashed {
             CRASHED
         } else if self.needs_link {
             NOT_LINKED
+        } else if self.has_left && is_signed_out {
+            SIGNED_OUT
         } else if let Some(report) = self.report {
             report
         } else if self.sent_code.is_some() {
@@ -331,8 +394,9 @@ const PAGE_LEFT: &str = "page left";
 
 /// The steps in a checkout's note ("Get 0s > captcha 4s; 6s in all; ..."), only those on this list.
 fn checkout_steps(note: &str) -> Vec<String> {
-    const KNOWN: [&str; 10] = [
+    const KNOWN: [&str; 11] = [
         "Get",
+        "Buy",
         "captcha",
         "captcha passed",
         "Device not supported",
@@ -343,8 +407,13 @@ fn checkout_steps(note: &str) -> Vec<String> {
         PAGE_LEFT,
         DRY_RUN_STOP,
     ];
-    let steps = note.split("; ").next().unwrap_or_default().split(" > ");
+    // Fab's begins with the licence.
+    let steps = note.split("; ").find(|part| ["Get ", "Buy "].iter().any(|first| part.starts_with(first))).unwrap_or(note);
     steps
+        .split("; ")
+        .next()
+        .unwrap_or_default()
+        .split(" > ")
         .filter_map(|part| {
             let (step, time) = part.split(" ×").next()?.rsplit_once(' ')?;
             let seconds: u32 = time.strip_suffix('s')?.parse().ok()?;
@@ -358,12 +427,14 @@ fn may_pass_by_itself(problem: &str, detail_key: Option<&str>) -> bool {
     matches!((problem, detail_key), ("captcha", _) | ("action", Some("healthEpicSecurityCheck")))
 }
 
-fn report_text(problem: &str, detail_key: Option<&str>, is_free_order: bool) -> &'static str {
+pub fn report_text(problem: &str, detail_key: Option<&str>, is_free_order: bool) -> &'static str {
     match (problem, detail_key) {
         ("captcha", _) => "a captcha needs you",
+        ("action", Some(LINK_DETAIL_KEY)) => NOT_LINKED,
+        ("action", Some("healthFabTerms")) => "Fab's licence agreement waits for you on fab.com",
         ("action", _) => "the store's age gate or security check needs you",
-        ("unfinished", _) => "the checkout did not finish in time",
-        ("notFree", _) => "the checkout showed a price, so nothing was ordered",
+        ("unfinished", _) => UNFINISHED,
+        ("notFree", _) => NOT_FREE,
         ("network", _) => "the store did not answer",
         ("changed", Some("healthEpicOrderUnchecked")) if is_free_order => "reached the free order, not ordered",
         ("changed", Some("healthEpicOrderUnchecked")) => "stopped in the checkout: no free order to click",
@@ -705,9 +776,63 @@ mod tests {
     /// U14.2
     #[test]
     fn a_page_that_left_its_checkout_is_told_apart_from_one_that_ended_it() {
-        let ended = |note: &str| epic().follow(&health("unfinished", "healthEpicCheckoutUnfinished", note));
-        assert_eq!(ended("Get 0s > page left 12s; 12s in all"), Some(Next::PageLeft));
-        assert_eq!(ended("Get 0s; 120s in all"), None);
+        let mut ended = epic();
+        ended.follow(&health("unfinished", "healthEpicCheckoutUnfinished", "Get 0s; 120s in all"));
+        assert!(!ended.has_left);
+        let mut left = epic();
+        left.start(false, 0);
+        assert_eq!(left.follow(&report("epicClaimPageLeft", json!({ "note": "Get 0s > page left 12s" }))), None);
+        assert!(left.has_left && !left.needs_user);
+        assert_eq!(left.result(false), "the checkout did not finish in time");
+        assert_eq!(left.result(true), SIGNED_OUT, "the background saw it land on Epic's sign-in page");
+        let mut after_captcha = epic();
+        after_captcha.follow(&health("captcha", "", ""));
+        after_captcha.follow(&report("epicClaimPageLeft", json!({ "note": "Get 0s > captcha 4s > page left 12s" })));
+        assert!(after_captcha.needs_user, "as when a captcha used the checkout up");
+    }
+
+    /// What a page says as it goes to another host is lost (page/handle.ts).
+    #[test]
+    fn a_checkout_that_ends_at_epics_sign_in_page_is_seen_from_outside() {
+        let at = |address: &str| Url::parse(address).unwrap();
+        let sign_in = at("https://www.epicgames.com/id/login?redirectUrl=x");
+        let started = || {
+            let mut claim = epic();
+            claim.start(false, 0);
+            claim
+        };
+        assert!(started().has_gone_to_sign_in(&sign_in));
+        assert!(started().has_gone_to_sign_in(&at("https://www.epicgames.com/id/login/epic")));
+        for other in ["https://www.epicgames.com/id/loginhelp", "https://www.epicgames.com/", "https://store.epicgames.com/p/a", "https://evil.example/id/login"] {
+            assert!(!started().has_gone_to_sign_in(&at(other)), "{other}");
+        }
+        assert!(!epic().has_gone_to_sign_in(&sign_in), "before \"Get\", the page says itself that it is signed out");
+        for said in [report("claimConfirmed", Value::Null), health("captcha", "", ""), report("epicClaimPageLeft", json!({ "note": "" }))] {
+            let mut claim = started();
+            claim.follow(&said);
+            assert!(!claim.has_gone_to_sign_in(&sign_in), "{said:?}");
+        }
+        let source = include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/loginUrls.ts");
+        assert!(source.contains(r#"if (host === "www.epicgames.com") return pathname === "/id/login" || pathname.startsWith("/id/login/");"#));
+    }
+
+    /// Amazon's page has nothing on it that the user could pass: its popup is refused, and the menu leads to the link.
+    #[test]
+    fn an_offer_whose_account_is_not_linked_is_over_and_raises_no_window() {
+        let mut offer = claim(EPIC_OFFER);
+        assert_eq!(offer.follow(&health("action", "healthPrimeLinkAccount", "Epic Games")), None);
+        assert!(offer.is_over() && !offer.needs_user);
+        assert_eq!(offer.result(false), NOT_LINKED);
+    }
+
+    #[test]
+    fn what_a_page_says_again_and_again_is_no_news() {
+        for action in ["epicGateWaiting", "epicCheckoutTurn"] {
+            assert!(report(action, Value::Null).is_repeated(), "{action}");
+        }
+        assert!(!report("epicGateLeft", Value::Null).is_repeated());
+        let source = include_str!("../../upstream/wxt-dev-wxt/entrypoints/epic.content.ts");
+        assert!(source.contains("action: 'epicGateWaiting'") && source.contains("action: 'epicCheckoutTurn'"));
     }
 
     /// U14.1
@@ -754,5 +879,49 @@ mod tests {
         let background = include_str!("../../upstream/wxt-dev-wxt/entrypoints/background.ts");
         assert!(background.contains(r#""gogClaimAttempt""#) && background.contains(r#""primeGamingClaimAttempts""#));
         assert!(include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/indieGalaGiveaway.ts").contains(r#""indieGalaClaimAttempts""#));
+    }
+
+    #[test]
+    fn a_fab_assets_checkout_is_followed_from_buy_to_its_end() {
+        let start = || {
+            let mut fab = claim("https://www.fab.com/listings/0f0f0f0f-1111-4222-8333-444444444444");
+            assert_eq!((fab.store.as_str(), &fab.key), ("Fab", &None));
+            assert_eq!(fab.follow(&report("fabCheckoutStarted", Value::Null)), Some(Next::StartAttempt));
+            assert!(fab.start(false, 0).is_some());
+            fab
+        };
+        let end = |kind: &str| report("fabCheckoutEnd", json!({ "kind": kind, "note": "one licence; Buy 0s > captcha 4s; 9s in all" }));
+        let mut fab = start();
+        let asked = fab.follow(&report("fabCheckoutCaptcha", Value::Null));
+        assert_eq!(asked, Some(Next::AskUser { what: "a captcha", may_pass_by_itself: true }));
+        assert!(fab.needs_user);
+        fab.follow(&report("epicOrderPlaced", Value::Null));
+        assert!(!fab.needs_user && fab.captcha_passed, "nothing is ordered under a captcha");
+        fab.follow(&end("ordered"));
+        assert_eq!(fab.result(false), "ordered, but not in the library yet");
+        fab.settle(CLAIMED);
+        assert_eq!(fab.result(false), CLAIMED);
+        for (kind, result) in [
+            ("notFree", "the checkout showed a price, so nothing was ordered"),
+            ("unfinished", UNFINISHED),
+            ("captcha", "a captcha needs you"),
+            ("changed", "upstream's script did not recognise the page"),
+        ] {
+            let mut fab = start();
+            fab.follow(&end(kind));
+            assert_eq!((fab.result(false), fab.needs_user), (result, false), "{kind}");
+        }
+        let event = end("ordered").event("www.fab.com", Some(&fab));
+        let line = serde_json::to_value(&event).unwrap();
+        assert_eq!((&line["store"], &line["steps"]), (&json!("Fab"), &json!(["Buy 0s", "captcha 4s"])));
+    }
+
+    #[test]
+    fn a_claim_past_its_gate_needs_the_user_no_more() {
+        let mut epic = epic();
+        epic.follow(&health("action", "healthEpicGate", ""));
+        assert!(epic.needs_user);
+        epic.follow(&report("epicCheckoutTurn", Value::Null));
+        assert!(!epic.needs_user, "it waits for its turn, and the next window may come forward");
     }
 }

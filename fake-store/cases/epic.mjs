@@ -1,7 +1,23 @@
 // Epic Games: one claim after another, and what can come between.
 
-import { deepEqual, equal } from "node:assert/strict";
-import { epicGame } from "../made-up.mjs";
+import { deepEqual, equal, ok } from "node:assert/strict";
+import { HOUR, due, epicGame, rested } from "../made-up.mjs";
+
+const MINUTE = 60_000;
+const DAY = 24 * HOUR;
+
+/** What upstream and the tray stored when `title` was announced, `hoursAgo` before now being the hour it became free. */
+function announced(title, hoursAgo, schedule) {
+    const { slug } = epicGame(title);
+    const startDate = new Date(Date.now() - hoursAgo * HOUR).toISOString();
+    const unlock = { name: "epicUnlock", scheduledTime: Date.now() - hoursAgo * HOUR + 2 * MINUTE };
+    return {
+        ...schedule,
+        "local:futureGames": [{ title, platform: "Epic Games", link: `https://store.epicgames.com/p/${slug}`, img: "", startDate, future: true }],
+        "lootnap:alarms": [...schedule["lootnap:alarms"], unlock],
+    };
+}
+const alarmOf = (app, name) => app.stored()["lootnap:alarms"].find((alarm) => alarm.name === name);
 
 export const cases = [
     {
@@ -44,6 +60,74 @@ export const cases = [
             store.games = [epicGame("Lantern Keeper")];
             equal((await app.run()).summary, "claimed: Lantern Keeper");
             deepEqual(store.orders, ["lantern-keeper"]);
+        },
+    },
+    {
+        name: "an announced game that is free now",
+        async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper"), epicGame("Moss and Iron", { startsInDays: 6 })];
+            // An hour after the last check, so nothing but the unlock starts one.
+            const storage = announced("Lantern Keeper", 0.05, rested());
+            equal((await app.run({ args: ["--scheduled"], storage })).summary, "claimed: Lantern Keeper");
+            deepEqual(store.orders, ["lantern-keeper"]);
+            ok(alarmOf(app, "checkFreeGames").scheduledTime - Date.now() > 5.9 * HOUR, "the ordinary check waits anew");
+            // Upstream looks once more after 15 minutes, in case Epic's list lags, and then waits for the next game.
+            const again = app.stored()["lootnap:alarms"].map((alarm) => (alarm.name === "epicUnlock" ? { ...alarm, scheduledTime: Date.now() } : alarm));
+            const check = alarmOf(app, "checkFreeGames").scheduledTime;
+            await app.run({ args: ["--scheduled"], storage: { "lootnap:alarms": again } });
+            const wait = alarmOf(app, "epicUnlock").scheduledTime - Date.now();
+            ok(wait > 5.9 * DAY && wait < 6.1 * DAY, `the next unlock's alarm is ${wait} ms ahead`);
+            equal(alarmOf(app, "checkFreeGames").scheduledTime, check, "a look that made no check puts off none");
+            deepEqual(store.orders, ["lantern-keeper"]);
+        },
+    },
+    {
+        name: "an announced game that became free during a night asleep",
+        async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper")];
+            equal((await app.run({ args: ["--scheduled"], storage: announced("Lantern Keeper", 5, due()) })).summary, "claimed: Lantern Keeper");
+            deepEqual(store.orders, ["lantern-keeper"]);
+            equal(alarmOf(app, "epicUnlock"), undefined);
+        },
+    },
+    {
+        name: "four Epic games in one run",
+        isLong: true,
+        async play({ store, app, server }) {
+            const titles = ["Amber Tide", "Cinder Vale", "Lantern Keeper", "Moss and Iron"];
+            store.games = titles.map((title) => epicGame(title));
+            const { claimed, summary } = await app.run();
+            deepEqual(claimed, titles, summary);
+            deepEqual(store.orders.toSorted(), store.games.map(({ slug }) => slug));
+            const orders = server.requests.filter(({ path }) => path === "/purchase/confirm").map(({ at }) => at);
+            // Upstream lets three through in 5 minutes. A few seconds of a click are not in what the store sees.
+            ok(orders[3] - orders[0] > 5 * MINUTE - 5000, `the fourth order came ${orders[3] - orders[0]} ms after the first`);
+        },
+    },
+    {
+        name: "Get leads to the sign-in page, renewed",
+        async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper")];
+            store.isSessionOld = true;
+            store.isRenewable = true;
+            const { summary, events } = await app.run({ storage: { "local:epicLoggedIn": true } });
+            equal(summary, "claimed: Lantern Keeper");
+            equal(events.find(({ event }) => event === "renewal_ended")?.renewed, true);
+            deepEqual(store.orders, ["lantern-keeper"]);
+        },
+    },
+    {
+        name: "Get leads to the sign-in page, not renewed",
+        async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper")];
+            store.isSessionOld = true;
+            const storage = { ...due(), "local:epicLoggedIn": true };
+            const { summary, events } = await app.run({ args: ["--scheduled"], storage });
+            equal(summary, "not signed in, so not claimed: Lantern Keeper");
+            equal(events.find(({ event }) => event === "renewal_ended")?.renewed, false);
+            equal(app.stored()["local:epicLoggedIn"], false);
+            deepEqual(app.stored()["local:epicClaimAttempts"] ?? {}, {});
+            deepEqual(store.orders, []);
         },
     },
     {

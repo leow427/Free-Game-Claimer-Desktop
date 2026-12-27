@@ -125,6 +125,9 @@ impl Host {
             "tabGet" => self.describe_tab(call),
             "tabQuery" => Ok(self.query_tabs(call)),
             "tabUpdate" => {
+                if let Some(address) = call["url"].as_str() {
+                    self.send_tab(tab_id(call), address)?;
+                }
                 if call["active"] == true {
                     self.show_tab(tab_id(call));
                 }
@@ -234,6 +237,9 @@ impl Host {
             if store_host(self.tabs[&id].page.url.as_str()).is_none() {
                 return respond(responder, Err("Cannot access contents of the page".into()));
             }
+            if self.tabs[&id].is_fabs() {
+                self.fab.note_request(&self.storage, self.started_at, now_ms());
+            }
             let n = self.open_call(id, responder, None);
             let events = self.events.clone();
             self.handle.execute(&self.tabs[&id].window, n, source, &call["args"], move |raw| {
@@ -242,7 +248,7 @@ impl Host {
             return;
         }
         for file in call["files"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            let script = file.trim_start_matches("content-scripts/").trim_end_matches(".js");
+            let script = file.trim_start_matches('/').trim_start_matches("content-scripts/").trim_end_matches(".js");
             self.tabs.get_mut(&id).expect("the tab is open").mailbox.push(json!({ "kind": "run", "script": script }));
         }
         respond(responder, Ok(Value::Null));

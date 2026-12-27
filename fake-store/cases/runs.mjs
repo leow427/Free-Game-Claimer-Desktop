@@ -22,7 +22,7 @@ export const cases = [
     {
         name: "several games in one run",
         isSlow: true,
-        async play({ store, app }) {
+        async play({ store, app, server }) {
             // Epic's checkout ends in different ways, and one game has no page of its own in the list.
             store.games = [
                 epicGame("Lantern Keeper", { isWindowsOnly: true }),
@@ -32,6 +32,9 @@ export const cases = [
             const { claimed } = await app.run();
             deepEqual(claimed, ["Lantern Keeper", "Moss and Iron", "Paper Harbor", "Tin Orchard"]);
             deepEqual(store.orders.toSorted(), ["lantern-keeper", "moss-and-iron", "paper-harbor", "tin-orchard"]);
+            const first = server.requests.find(({ path }) => path === "/purchase/confirm");
+            const second = server.pages.find(({ path }) => path === "/p/moss-and-iron");
+            ok(second.from - first.at > 15_000, `the second game's page came ${second.from - first.at} ms after the first order`);
         },
     },
     {

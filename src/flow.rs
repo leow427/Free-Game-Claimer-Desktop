@@ -28,11 +28,11 @@ fn ends_soon(ends_at: Option<u64>, now: u64) -> bool {
     ends_at.is_some_and(|ends_at| ends_at > now && ends_at - now < ENDS_SOON_MS)
 }
 
-/// Whether a scheduled run leaves an Epic game for a later one, to keep it apart from the last checkout. Only with room
+/// Whether a scheduled run leaves an Epic game, or an asset of Fab's, for a later one, to keep it apart from the last checkout. Only with room
 /// for two more checks before its end: a last chance is worth a captcha. With no known end, any chance may be the last.
 /// `claim_frequency`: upstream's setting.
 // shortcut: a computer off for longer than the room misses a held game, ask for more when the log shows one missed.
-fn is_held(last_checkout: Option<u64>, ends_at: Option<u64>, claim_frequency: &str, now: u64) -> bool {
+pub fn is_held(last_checkout: Option<u64>, ends_at: Option<u64>, claim_frequency: &str, now: u64) -> bool {
     // Two checks of enums/claimFrequency.ts, but for hourly ones enough that a night asleep fits.
     let room = match claim_frequency {
         "hourly" | "every_6_hours" => 12 * HOUR_MS,

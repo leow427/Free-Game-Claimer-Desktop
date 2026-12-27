@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 
+use crate::attempts::{self, now_ms};
 use crate::claim::link;
 use crate::flow::Pending;
 use crate::schedule;
@@ -70,9 +71,19 @@ pub fn unreadable_view(is_claiming: bool, is_damaged: bool) -> View {
     View { status, is_unreadable: true, is_damaged, needs_user: true, is_claiming, ..View::default() }
 }
 
-/// The stores that are on and signed out, as upstream last recorded it.
+/// The stores that are on and signed out, as upstream last recorded it. While games are only listed, no store needs a sign-in, but
+/// for a day after a game was claimed from its card: upstream's `isSignOutShown` (utils/listOnly.ts).
 pub fn signed_out(storage: &Storage) -> Vec<&'static str> {
-    let is_signed_out = |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == false && store.is_switched_on(storage);
+    signed_out_at(storage, now_ms())
+}
+
+fn signed_out_at(storage: &Storage, now: u64) -> Vec<&'static str> {
+    const CARD_CLAIM_MS: u64 = 24 * 60 * 60_000;
+    let is_list_only = *storage.get("local:listOnly") == true;
+    let claimed_at = |store: &Store| storage.get("local:cardClaimAt")[&store.platform].as_str().and_then(attempts::parse_utc);
+    let is_shown = |store: &Store| !is_list_only || claimed_at(store).is_some_and(|at| at <= now && now - at <= CARD_CLAIM_MS);
+    let is_signed_out =
+        |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == false && store.is_switched_on(storage) && is_shown(store);
     UPSTREAM.stores.iter().filter(is_signed_out).map(|store| store.platform.as_str()).collect()
 }
 
@@ -281,7 +292,7 @@ mod tests {
         ]);
         let idle = view(&storage, None, &[], &OWN);
         assert_eq!(idle.status, ["Last run, 2 hours ago: claimed: A", NEXT]);
-        assert_eq!(idle.signed_in, [Some(true), None, Some(false), None, None]);
+        assert_eq!(idle.signed_in, [Some(true), None, None, Some(false), None, None]);
         assert!(!idle.needs_user && !idle.is_busy);
         let busy = view(&storage, Some("Claiming"), &[("p/b", "B")], &OWN);
         assert_eq!(busy.status, ["Claiming…", "Needs you: B"]);
@@ -376,6 +387,19 @@ mod tests {
         storage.set(link::LINK_PAGE_KEY, Value::Null).unwrap();
         let linked = view(&storage, None, &[], &OWN);
         assert!(!linked.needs_link && !linked.needs_user);
+    }
+
+    #[test]
+    fn while_games_are_only_listed_a_store_needs_a_sign_in_only_for_a_claim_from_its_card() {
+        const DAY_MS: u64 = 24 * 60 * 60_000;
+        let at = attempts::parse_utc("2026-12-28T10:00:00.000Z").unwrap();
+        let mut storage = storage(&[("local:epicLoggedIn", json!(false)), ("local:steamLoggedIn", json!(false)), ("local:listOnly", json!(true))]);
+        assert_eq!(signed_out_at(&storage, at), [""; 0]);
+        storage.set("local:cardClaimAt", json!({ "Steam": "2026-12-28T09:00:00.000Z", "Epic Games": "yesterday" })).unwrap();
+        assert_eq!(signed_out_at(&storage, at), ["Steam"]);
+        assert_eq!(signed_out_at(&storage, at + DAY_MS), [""; 0], "that was a day ago");
+        storage.set("local:listOnly", json!(false)).unwrap();
+        assert_eq!(signed_out_at(&storage, at), ["Epic Games", "Steam"]);
     }
 
     #[test]
