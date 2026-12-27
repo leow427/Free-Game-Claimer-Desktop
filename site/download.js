@@ -1,6 +1,6 @@
 // Turns the links to GitHub's list of releases into downloads. Without an answer from GitHub, or a file for a
 // system, they stay as they are.
-const api = "https://api.github.com/repos/leow427/Free-Game-Claimer-Desktop/releases";
+const api = "https://api.github.com/repos/leow427/Lootnap/releases";
 const endings = { mac: ".dmg", windows: "-setup.exe", linux: "_amd64.deb" };
 const names = { mac: "Mac", windows: "Windows", linux: "Ubuntu" };
 
@@ -22,7 +22,7 @@ if (names[system]) button.textContent = `Download for ${names[system]}`;
 if (system === "phone") {
     note.textContent = "It runs on a computer, so open this page on yours";
     button.textContent = "See it on GitHub";
-    button.href = "https://github.com/leow427/Free-Game-Claimer-Desktop";
+    button.href = "https://github.com/leow427/Lootnap";
     if (navigator.share) {
         button.textContent = "Send it to your computer";
         button.addEventListener("click", (event) => {

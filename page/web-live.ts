@@ -1,16 +1,16 @@
-// How the container's page hears from Rust, which runs a script in FGCD's own window for the same (src/web.rs). Only while the
-// user can see the page: FGCD then knows that somebody is there, and sends a notification when nobody is.
+// How the container's page hears from Rust, which runs a script in Lootnap's own window for the same (src/web.rs). Only while the
+// user can see the page: Lootnap then knows that somebody is there, and sends a notification when nobody is.
 import { tell } from "./web-news";
 import { forgetWrites } from "./window-storage";
 
-declare const __fgcdPage: string;
+declare const __lootnapPage: string;
 
 const RETRY_MS = 2_000;
 let source: EventSource | null = null;
 let retry: ReturnType<typeof setTimeout>;
 let build: string | null = null;
 
-// The first word of each connection. The server may have a newer FGCD by now.
+// The first word of each connection. The server may have a newer Lootnap by now.
 export function hello(current: string): void {
     if (build !== null && build !== current) location.reload();
     build = current;
@@ -21,10 +21,10 @@ export function hello(current: string): void {
 function listen(): void {
     clearTimeout(retry);
     if (document.hidden || source) return;
-    source = new EventSource(`/events?${__fgcdPage}`);
+    source = new EventSource(`/events?${__lootnapPage}`);
     source.onmessage = ({ data }) => {
         const [name, ...args] = JSON.parse(data);
-        (globalThis as any).__fgcd[name](...args);
+        (globalThis as any).__lootnap[name](...args);
     };
     source.onerror = () => {
         stop();

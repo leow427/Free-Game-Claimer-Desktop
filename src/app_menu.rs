@@ -10,7 +10,7 @@ pub fn with_menu(builder: Builder<Wry>) -> Builder<Wry> {
     builder
         .menu(|app| {
             let quit = MenuItemBuilder::with_id(QUIT, "Quit").accelerator("Cmd+Q").build(app)?;
-            let own = SubmenuBuilder::new(app, "FGCD").hide().hide_others().separator().item(&quit).build()?;
+            let own = SubmenuBuilder::new(app, "Lootnap").hide().hide_others().separator().item(&quit).build()?;
             let edit = SubmenuBuilder::new(app, "Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
             let window = SubmenuBuilder::new(app, "Window").minimize().close_window().build()?;
             MenuBuilder::new(app).items(&[&own, &edit, &window]).build()

@@ -1,4 +1,4 @@
-//! What upstream's code gets from a browser alike in both of FGCD's own pages, the background's and the main window's.
+//! What upstream's code gets from a browser alike in both of Lootnap's own pages, the background's and the main window's.
 
 use serde_json::{Value, json};
 use tauri::UriSchemeResponder;
@@ -22,14 +22,14 @@ pub fn respond(responder: UriSchemeResponder, result: Result<Value, String>) {
     responder.respond(response.expect("the response is valid"));
 }
 
-/// Upstream's values only; FGCD's own are not the page's to change.
+/// Upstream's values only; Lootnap's own are not the page's to change.
 pub fn extension_key(key: &str) -> Result<&str, String> {
     if key.starts_with("local:") { Ok(key) } else { Err(format!("not a storage key: {key}")) }
 }
 
 /// What a browser's user would grant: every host on upstream's list, and notifications. Upstream asks IndieGala for its
 /// games whenever it may, also while the store is off, so it may only while `uses_indiegala`. `may_notify`: the user has not
-/// turned FGCD's notifications off in the system's settings.
+/// turned Lootnap's notifications off in the system's settings.
 pub fn is_permitted(call: &Value, uses_indiegala: bool, may_notify: impl Fn() -> bool) -> bool {
     let all = |name: &str, is_granted: &dyn Fn(&str) -> bool| {
         call[name].as_array().is_some_and(|asked| asked.iter().all(|item| item.as_str().is_some_and(is_granted)))
@@ -71,6 +71,6 @@ mod tests {
     #[test]
     fn a_page_reaches_only_upstreams_values() {
         assert_eq!(extension_key("local:active"), Ok("local:active"));
-        assert!(extension_key("fgcd:alarms").is_err());
+        assert!(extension_key("lootnap:alarms").is_err());
     }
 }

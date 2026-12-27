@@ -17,11 +17,31 @@ pub fn is_on(id: &str) -> Option<bool> {
     (!container::is_inside()).then(|| own_exe().is_ok_and(|exe| platform::is_on(&exe, id)))
 }
 
-/// Whether this FGCD may turn itself on: the user's own, not a development build or a test copy, which nobody wants to meet
+/// Whether this Lootnap may turn itself on: the user's own, not a development build or a test copy, which nobody wants to meet
 /// again after a restart.
 pub fn is_by_default() -> bool {
-    let is_users_own = if cfg!(target_os = "macos") { is_installed() } else { !cfg!(debug_assertions) };
-    is_users_own && !container::is_inside() && std::env::var_os("FGCD_DATA_DIR").is_none()
+    is_users_own() && !container::is_inside()
+}
+
+pub fn is_users_own() -> bool {
+    let is_release = if cfg!(target_os = "macos") { is_installed() } else { !cfg!(debug_assertions) };
+    is_release && std::env::var_os("LOOTNAP_DATA_DIR").is_none()
+}
+
+/// This program's entry takes the place of the one under the identifier `old`, if there is one. If the user has switched that
+/// off in the system's own list, which knows it by its old name only, there is none from now on.
+// shortcut: macOS tells no app what is off in its Login Items, so there Lootnap is on again; its SMAppService could tell.
+pub fn replace(old: &str, id: &str) -> io::Result<()> {
+    if platform::is_there(old) && !platform::is_switched_off(old) {
+        set(true, id)?;
+    }
+    platform::remove(old)
+}
+
+/// Whether that entry starts the program at `exe`.
+#[cfg(not(target_os = "windows"))]
+pub fn starts(exe: &Path, id: &str) -> bool {
+    platform::is_on(exe, id)
 }
 
 pub fn set(on: bool, id: &str) -> io::Result<()> {
@@ -48,6 +68,19 @@ mod platform {
 
     pub fn is_on(exe: &Path, id: &str) -> bool {
         path(id).and_then(|path| fs::read_to_string(path).ok()).is_some_and(|text| text == entry(exe, id))
+    }
+
+    pub fn is_there(id: &str) -> bool {
+        path(id).is_some_and(|path| path.exists())
+    }
+
+    /// GNOME's and the other desktops' lists of what starts at login write it into the entry.
+    pub fn is_switched_off(id: &str) -> bool {
+        path(id).and_then(|path| fs::read_to_string(path).ok()).is_some_and(|text| says_off(&text))
+    }
+
+    pub fn says_off(entry: &str) -> bool {
+        entry.lines().any(|line| ["Hidden=true", "X-GNOME-Autostart-enabled=false"].contains(&line.replace(' ', "").as_str()))
     }
 
     pub fn add(exe: &Path, id: &str) -> io::Result<()> {
@@ -110,7 +143,7 @@ mod platform {
                 _ => quoted.push(character),
             }
         }
-        format!("[Desktop Entry]\nType=Application\nName=Free Game Claimer Desktop\nExec=\"{quoted}\" {LOGIN_FLAG}\nTerminal=false\n")
+        format!("[Desktop Entry]\nType=Application\nName=Lootnap\nExec=\"{quoted}\" {LOGIN_FLAG}\nTerminal=false\n")
     }
 }
 
@@ -120,8 +153,10 @@ mod platform {
     use std::process::Command;
 
     const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    /// What the user has switched off in Windows' own list, by the names in `RUN_KEY`.
+    pub const APPROVED_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
-    fn reg(args: &[&str]) -> io::Result<String> {
+    pub fn reg(args: &[&str]) -> io::Result<String> {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let output = Command::new("reg").args(args).creation_flags(CREATE_NO_WINDOW).output()?;
@@ -138,15 +173,67 @@ mod platform {
         reg(&["query", RUN_KEY, "/f", &entry(exe), "/d", "/e"]).is_ok_and(|found| found.contains(id))
     }
 
+    pub fn is_there(id: &str) -> bool {
+        reg(&["query", RUN_KEY, "/v", id]).is_ok()
+    }
+
+    /// An odd first byte is off, as in `x.test    REG_BINARY    0300000058C1...`. Without a value it is on.
+    pub fn is_switched_off(id: &str) -> bool {
+        let printed = reg(&["query", APPROVED_KEY, "/v", id]).unwrap_or_default();
+        let first = printed.split_whitespace().last().and_then(|bytes| u8::from_str_radix(bytes.get(..2)?, 16).ok());
+        first.is_some_and(|first| first % 2 == 1)
+    }
+
     pub fn add(exe: &Path, id: &str) -> io::Result<()> {
         reg(&["add", RUN_KEY, "/v", id, "/d", &entry(exe), "/f"]).map(|_| ())
     }
 
     pub fn remove(id: &str) -> io::Result<()> {
-        if reg(&["query", RUN_KEY, "/v", id]).is_err() {
+        if !is_there(id) {
             return Ok(());
         }
         reg(&["delete", RUN_KEY, "/v", id, "/f"]).map(|_| ())
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_tests {
+    use super::*;
+
+    /// In the registry of whoever runs the tests, under names of its own.
+    #[test]
+    fn what_was_switched_off_in_windows_list_stays_off() {
+        let (old, new) = ("lootnap.test.old", "lootnap.test.new");
+        let is_brought_over = |approved: Option<&str>| {
+            set(true, old).unwrap();
+            if let Some(bytes) = approved {
+                platform::reg(&["add", platform::APPROVED_KEY, "/v", old, "/t", "REG_BINARY", "/d", bytes, "/f"]).unwrap();
+            }
+            replace(old, new).unwrap();
+            assert!(!platform::is_there(old));
+            let is_there = platform::is_there(new);
+            set(false, new).unwrap();
+            is_there
+        };
+        assert!(is_brought_over(None));
+        assert!(is_brought_over(Some("020000000000000000000000")));
+        assert!(!is_brought_over(Some("0300000058C1A2B3C4D5DA01")));
+        platform::reg(&["delete", platform::APPROVED_KEY, "/v", old, "/f"]).unwrap();
+    }
+}
+
+#[cfg(all(test, not(target_os = "windows")))]
+mod desktop_tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_that_a_desktops_list_switched_off_is_known() {
+        let entry = platform::entry(Path::new("/usr/bin/lootnap"), "x.test");
+        assert!(!platform::says_off(&entry));
+        assert!(!platform::says_off(&format!("{entry}X-GNOME-Autostart-enabled=true\nHidden=false\n")));
+        for line in ["Hidden=true", "X-GNOME-Autostart-enabled=false", "Hidden = true"] {
+            assert!(platform::says_off(&format!("{entry}{line}\n")), "{line}");
+        }
     }
 }
 
@@ -156,29 +243,29 @@ mod tests {
 
     #[test]
     fn the_launch_agent_is_a_valid_property_list() {
-        let directory = std::env::temp_dir().join(format!("fgcd-autostart-test-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("lootnap-autostart-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("agent.plist");
-        std::fs::write(&path, platform::entry(Path::new("/Applications/A & B <c>.app/Contents/MacOS/fgcd"), "x.test")).unwrap();
+        std::fs::write(&path, platform::entry(Path::new("/Applications/A & B <c>.app/Contents/MacOS/lootnap"), "x.test")).unwrap();
         let read = std::process::Command::new("/usr/bin/plutil")
             .args(["-extract", "ProgramArguments.0", "raw", "-o", "-"])
             .arg(&path)
             .output()
             .unwrap();
-        assert_eq!(String::from_utf8_lossy(&read.stdout).trim(), "/Applications/A & B <c>.app/Contents/MacOS/fgcd");
+        assert_eq!(String::from_utf8_lossy(&read.stdout).trim(), "/Applications/A & B <c>.app/Contents/MacOS/lootnap");
         std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn an_app_that_will_be_gone_does_not_start_at_login() {
-        assert!(is_temporary(Path::new("/private/var/folders/x/AppTranslocation/1/d/F G.app/Contents/MacOS/fgcd")));
-        assert!(is_temporary(Path::new("/Volumes/Free Game Claimer Desktop/F G.app/Contents/MacOS/fgcd")));
-        assert!(!is_temporary(Path::new("/Applications/F G.app/Contents/MacOS/fgcd")));
+        assert!(is_temporary(Path::new("/private/var/folders/x/AppTranslocation/1/d/F G.app/Contents/MacOS/lootnap")));
+        assert!(is_temporary(Path::new("/Volumes/Lootnap/F G.app/Contents/MacOS/lootnap")));
+        assert!(!is_temporary(Path::new("/Applications/F G.app/Contents/MacOS/lootnap")));
     }
 
     #[test]
     fn on_then_off_in_a_scratch_home() {
-        let home = std::env::temp_dir().join(format!("fgcd-autostart-home-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("lootnap-autostart-home-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", "autostart::tests::on_then_off_leaves_nothing"])
@@ -199,7 +286,7 @@ mod tests {
         assert_eq!(is_on("x.test"), Some(true));
         // What the app wrote before it was moved.
         let path = platform::path("x.test").unwrap();
-        std::fs::write(&path, platform::entry(Path::new("/elsewhere/fgcd"), "x.test")).unwrap();
+        std::fs::write(&path, platform::entry(Path::new("/elsewhere/lootnap"), "x.test")).unwrap();
         assert_eq!(is_on("x.test"), Some(false));
         set(false, "x.test").unwrap();
         assert!(!path.exists());

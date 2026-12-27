@@ -21,7 +21,7 @@ use crate::upstream::{UPSTREAM, epic_product_key, store_host};
 /// When upstream last tried each Epic game, by its link.
 pub const EPIC_ATTEMPTS_KEY: &str = "local:epicClaimAttempts";
 /// When the last Epic checkout started, whatever started its run.
-pub const LAST_EPIC_CHECKOUT_KEY: &str = "fgcd:lastEpicCheckout";
+pub const LAST_EPIC_CHECKOUT_KEY: &str = "lootnap:lastEpicCheckout";
 /// The webview says nothing of a page that fails to load, so a request tab that takes this long is given up. Short,
 /// so that upstream's retries, 60 s in all, get a fresh one.
 const REQUEST_TAB_TIMEOUT: Duration = Duration::from_secs(10);
@@ -130,7 +130,7 @@ impl Host {
 
     /// The title of a window for a store's page, and the scripts that may run in it.
     pub fn store_page(&self, address: &str) -> Result<(String, Vec<Value>), String> {
-        let host = store_host(address).ok_or("FGCD opens only the stores' pages")?;
+        let host = store_host(address).ok_or("Lootnap opens only the stores' pages")?;
         let scripts = UPSTREAM
             .scripts
             .iter()
@@ -306,7 +306,7 @@ fn is_spare(has_call: bool, kept_until: Instant, now: Instant) -> bool {
     !has_call && now >= kept_until
 }
 
-/// The tab that has lost its window `label`: each comes with its window's label. None if FGCD closed that window itself, with
+/// The tab that has lost its window `label`: each comes with its window's label. None if Lootnap closed that window itself, with
 /// its tab or for a renewal.
 pub fn tab_without_window<'a>(tabs: impl IntoIterator<Item = (u64, &'a str, &'a Page)>, label: &str) -> Option<u64> {
     tabs.into_iter().find(|(_, window, page)| *window == label && !page.is_left()).map(|(id, ..)| id)
@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn a_page_of_upstreams_holds_up_the_next_until_it_is_done_or_a_minute_old() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         let mut claim = Claim::new(&storage, &"https://luna.amazon.com/claims/a-windows/dp/1".parse().unwrap());
         let young = Duration::from_secs(5);
@@ -382,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_window_fgcd_did_not_close_takes_its_tab_along() {
+    fn only_a_window_lootnap_did_not_close_takes_its_tab_along() {
         let url: Url = "https://store.epicgames.com/p/a".parse().unwrap();
         let (mut page, other) = (Page::awaited(url.clone()), Page::awaited(url.clone()));
         page.start(url.clone());

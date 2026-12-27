@@ -297,7 +297,7 @@ static void on_call(GDBusConnection *bus, const char *sender, const char *path, 
     } else if (!strcmp(method, "GetCapabilities")) {
         back = g_variant_new_parsed("(['body', 'actions'],)");
     } else if (!strcmp(method, "GetServerInformation")) {
-        back = g_variant_new("(ssss)", "Test user", "FGCD", "1", "1.2");
+        back = g_variant_new("(ssss)", "Test user", "Lootnap", "1", "1.2");
     }
     g_dbus_method_invocation_return_value(call, back);
 }
@@ -328,10 +328,10 @@ void listen_to_user(void) {
 
 __attribute__((constructor(102))) static void meet_user(int count, char **arguments) {
     const char *port = getenv("FAKE_STORE_USER_PORT");
-    if (!port || !strstr(program_invocation_short_name, "fgcd")) return;
+    if (!port || !strstr(program_invocation_short_name, "lootnap")) return;
     const char *command = count > 1 && strncmp(arguments[1], "--", 2) ? arguments[1] : "tray";
     // A web page there, which has no window to ask for (cases/page.mjs).
-    if (!strcmp(command, "window") && getenv("FGCD_CONTAINER")) return;
+    if (!strcmp(command, "window") && getenv("LOOTNAP_CONTAINER")) return;
     int connection = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(atoi(port)), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     if (connect(connection, (struct sockaddr *)&address, sizeof address)) {

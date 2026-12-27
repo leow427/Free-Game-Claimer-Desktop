@@ -6,10 +6,10 @@ export { browser } from "./window-browser";
 
 type Watcher = (value: any) => void;
 
-declare const __fgcdStorage: Record<string, unknown>;
-// Tells this page's writes from those of the same page in another browser. Empty in FGCD's own window.
-declare const __fgcdPage: string;
-const values = new Map(Object.entries(__fgcdStorage));
+declare const __lootnapStorage: Record<string, unknown>;
+// Tells this page's writes from those of the same page in another browser. Empty in Lootnap's own window.
+declare const __lootnapPage: string;
+const values = new Map(Object.entries(__lootnapStorage));
 const watchers = new Map<string, Set<Watcher>>();
 
 function show(key: string, value: unknown): void {
@@ -38,7 +38,7 @@ const getItem = async (key: string): Promise<any> => values.get(key) ?? null;
 async function setItem(key: string, value: unknown): Promise<void> {
     show(key, value ?? null);
     writes.set(key, ++writeCount);
-    await call("storageSet", { key, value: value ?? null, page: __fgcdPage, n: writeCount });
+    await call("storageSet", { key, value: value ?? null, page: __lootnapPage, n: writeCount });
     // Upstream's background watches this switch. In a claim run it is there and does it.
     if (key === "local:notifyNewGames" && !(await call("isChecking"))) {
         const schedule = "/schedule.js";

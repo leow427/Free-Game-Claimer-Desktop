@@ -1,4 +1,4 @@
-// What the menu of FGCD's icon has on a desktop, for the container's page, which has no icon: how FGCD is doing, what waits for the
+// What the menu of Lootnap's icon has on a desktop, for the container's page, which has no icon: how Lootnap is doing, what waits for the
 // user and the stores. It stands where upstream's popup says which stores are signed out (scripts/bundle.mjs).
 import { useState } from "react";
 import { ManualClaimBtn } from "@/entrypoints/components/ManualClaimBtn.tsx";
@@ -16,7 +16,7 @@ const listed = (names: string[]): string => (names.length < 2 ? names.join() : `
 function describe({ isConnected, menu, stores, windows }: News): string[] {
     if (!isConnected) return ["No connection to your server", "This page tries again by itself."];
     if (!menu) return ["\u00a0"];
-    if (menu.is_unreadable) return [menu.is_damaged ? "FGCD's settings are damaged" : "FGCD can't read its settings", ...menu.status];
+    if (menu.is_unreadable) return [menu.is_damaged ? "Lootnap's settings are damaged" : "Lootnap can't read its settings", ...menu.status];
     if (windows.some(({ needs_user }) => needs_user)) return ["A store's window needs you"];
     if (menu.is_claiming) return ["Checking the stores…"];
     if (menu.is_busy) return [menu.status[0]];
@@ -28,7 +28,7 @@ function describe({ isConnected, menu, stores, windows }: News): string[] {
     if (codes.length > 0) return [codes.length === 1 ? "A code waits for you" : "Codes wait for you", lastRun, nextCheck];
     if (signedOut.length > 0) return [`Sign in to ${listed(signedOut)}`, lastRun, nextCheck];
     if (menu.needs_user) return ["A store had a problem", "Settings shows which one.", lastRun, nextCheck];
-    return [menu.automatic ? "Nothing needs you" : "FGCD is paused", lastRun, nextCheck];
+    return [menu.automatic ? "Nothing needs you" : "Lootnap is paused", lastRun, nextCheck];
 }
 
 function State({ news }: { news: News }) {

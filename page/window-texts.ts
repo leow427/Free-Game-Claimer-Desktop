@@ -1,12 +1,12 @@
 // Upstream's texts that are not true of a desktop app, or that promise something on its author's behalf.
 type Entry = { message: string; placeholders?: Record<string, { content: string }> };
 
-// `giftBox`: FGCD's icon in the words of the user's system. null: this is the container's page, which has none, and a server starts
-// FGCD.
+// `giftBox`: Lootnap's icon in the words of the user's system. null: this is the container's page, which has none, and a server starts
+// Lootnap.
 const welcome = (giftBox: string | null, startsAtLogin: boolean | null): string[] => {
     const steps = (where: string, isClosed: string, start: string) => [
-        `1. Choose Sign in next to your stores ${where}, and tick "Remember me" if it's there. This app, FGCD, never sees your password.`,
-        `2. That's all. FGCD claims free games by itself, also with this ${isClosed} closed. ${start}`,
+        `1. Choose Sign in next to your stores ${where}, and tick "Remember me" if it's there. This app, Lootnap, never sees your password.`,
+        `2. That's all. Lootnap claims free games by itself, also with this ${isClosed} closed. ${start}`,
     ];
     if (giftBox === null) return steps("on this page", "page", "It runs whenever your server does.");
     const start = startsAtLogin ? "It starts when you log in, which you can turn off below." : "Turn on Start at login below, or it stops when your computer restarts.";
@@ -14,12 +14,12 @@ const welcome = (giftBox: string | null, startsAtLogin: boolean | null): string[
 };
 
 const texts = (giftBox: string | null, startsAtLogin: boolean | null): Record<string, string> => ({
-    accessRequestFailed: "FGCD could not use $SITE$.",
+    accessRequestFailed: "Lootnap could not use $SITE$.",
     autoClaimSwitch: "Claim automatically",
     claimNowButtonBusy: "Checking…",
     claimedEmpty: "Games claimed for you show up here.",
     claimedOlderNote: "Some games claimed earlier may be missing here.",
-    frequencyBrowserStart: "When FGCD starts",
+    frequencyBrowserStart: "When Lootnap starts",
     gamesEmpty: "Nothing here right now. Free games show up after a check.",
     // Most runs only look and claim nothing. Once one claims, "Claiming 1 of 5" takes its place.
     headerClaimingStatus: "Checking…",
@@ -30,43 +30,43 @@ const texts = (giftBox: string | null, startsAtLogin: boolean | null): Record<st
     healthCaptchaHelp:
         "$STORE$ wants a captcha solved. Press \"Try again\" and solve it in the window that opens; the claim then finishes by itself.",
     healthChangedHelp:
-        "$STORE$ answered in a way FGCD doesn't recognise, so the store has probably changed. FGCD needs an update: please report it.",
+        "$STORE$ answered in a way Lootnap doesn't recognise, so the store has probably changed. Lootnap needs an update: please report it.",
     healthEpicCaptcha: "Epic wants a captcha solved to finish a claim",
-    healthEpicOrderUnchecked: "FGCD couldn't check the price in Epic's checkout, so no order was placed; it's retried tomorrow",
+    healthEpicOrderUnchecked: "Lootnap couldn't check the price in Epic's checkout, so no order was placed; it's retried tomorrow",
     healthNetworkHelp:
-        "FGCD couldn't connect to $STORE$, even after retrying. This often clears up by itself. If it keeps happening, check that $STORE$ opens in your browser, and whether a VPN, DNS filter or ad blocker is blocking it.",
+        "Lootnap couldn't connect to $STORE$, even after retrying. This often clears up by itself. If it keeps happening, check that $STORE$ opens in your browser, and whether a VPN, DNS filter or ad blocker is blocking it.",
     // Its detail says when, which is not always the next run.
-    healthUnfinishedHelp: "A claim on $STORE$ stopped before the game was added. FGCD tries again by itself. Press \"Try again\" to do it now.",
+    healthUnfinishedHelp: "A claim on $STORE$ stopped before the game was added. Lootnap tries again by itself. Press \"Try again\" to do it now.",
     healthNotFreeHelp:
-        "$STORE$'s checkout showed a price for a game listed as free, so FGCD placed no order. It tries that game again later.",
+        "$STORE$'s checkout showed a price for a game listed as free, so Lootnap placed no order. It tries that game again later.",
     listOnlySwitch: "Only list free games, don't claim them",
     // The gift box's menu says "Sign in" too.
     loginLogIn: "Sign in",
     loginLoggedIn: "Signed in",
     loginSignedOutTooltip: "Not signed in as of the last claim run, so free games can't be claimed. Click to sign in.",
-    loginUncheckedTooltip: "Not checked yet. Click to sign in. Already done? FGCD sees it at its next check.",
+    loginUncheckedTooltip: "Not checked yet. Click to sign in. Already done? Lootnap sees it at its next check.",
     // Shown above the list, which may well have free games in it.
     newGamesNone: "no new games",
     // The one way it fails (page/window-browser.ts).
-    notificationsRequestFailed: "Your system doesn't let FGCD show notifications. Allow them in its settings, then turn this on.",
+    notificationsRequestFailed: "Your system doesn't let Lootnap show notifications. Allow them in its settings, then turn this on.",
     // As in the gift box's menu.
     pendingTitle: "Codes to redeem yourself",
     primeClaimOffersFor:
-        "Needs Amazon Prime. For Epic's games, Amazon has to know your Epic account; FGCD asks you to link it once. Claim offers for:",
+        "Needs Amazon Prime. For Epic's games, Amazon has to know your Epic account; Lootnap asks you to link it once. Claim offers for:",
     // The button in the footer.
     reportProblemFooter: "Report a bug",
-    scheduleHourTooltip: "The day's check waits for this hour; if FGCD isn't running then, it runs when FGCD next starts that day.",
-    signedOutNotice: "$STORE$: you're not signed in, so FGCD can't claim its free games.",
+    scheduleHourTooltip: "The day's check waits for this hour; if Lootnap isn't running then, it runs when Lootnap next starts that day.",
+    signedOutNotice: "$STORE$: you're not signed in, so Lootnap can't claim its free games.",
     sponsorCardButton: "Donate",
-    sponsorPillTooltip: "Support FGCD's development",
+    sponsorPillTooltip: "Support Lootnap's development",
     // The card has no Claim now of its own here (window.css).
     welcomeAutoClaimOff: "Claim automatically is off. Turn it on in Settings, or press Claim now there.",
     // Also shown during the look-up right after the install, which claims nothing.
-    welcomeFirstClaimRunning: "FGCD is checking the stores…",
+    welcomeFirstClaimRunning: "Lootnap is checking the stores…",
     // window.css keeps the line breaks. Short, so that both stores' Sign in show under it without scrolling.
     welcomeText: welcome(giftBox, startsAtLogin).join("\n"),
     welcomeTitle: "First, sign in to your stores",
-    // Upstream's has the extension's version, which is not FGCD's.
+    // Upstream's has the extension's version, which is not Lootnap's.
     whatsNewTitle: "What's new",
 });
 

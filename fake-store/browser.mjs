@@ -1,4 +1,4 @@
-// The browser a person looks at FGCD's page with, for the container's cases: a real one that shows nothing. It goes the whole way, past
+// The browser a person looks at Lootnap's page with, for the container's cases: a real one that shows nothing. It goes the whole way, past
 // the page's login and through the picture of a store's window to that window itself.
 
 import { mkdirSync } from "node:fs";

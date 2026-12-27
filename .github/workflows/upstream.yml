@@ -1,4 +1,4 @@
-# Checks FGCD against the extension's newest version, before its users meet a change that breaks it. Moves no pin.
+# Checks Lootnap against the extension's newest version, before its users meet a change that breaks it. Moves no pin.
 # GitHub emails the owner when a scheduled run fails. In a public repository it switches the schedule off after 60 days
 # without a commit, and emails about that too.
 name: Newest upstream

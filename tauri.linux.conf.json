@@ -3,6 +3,16 @@
   "bundle": {
     "targets": [
       "deb"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "conflicts": [
+          "free-game-claimer-desktop"
+        ],
+        "replaces": [
+          "free-game-claimer-desktop"
+        ]
+      }
+    }
   }
 }

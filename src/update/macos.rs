@@ -9,7 +9,7 @@
 //! 5. or putting the copy back: the new or the old app, and the other one as the copy
 //!
 //! Only on a disk that cannot exchange two folders (not APFS) is the app's place empty for a moment, in 2 and 5; the copy is
-//! whole then. The next `fgcd update` removes a copy that was left.
+//! whole then. The next `lootnap update` removes a copy that was left.
 
 use std::ffi::CString;
 use std::fs;
@@ -34,7 +34,7 @@ pub fn is_replaceable() -> bool {
 
 pub fn install(update: &Update, file: &[u8], _data_dir: &Path) -> Result<(), &'static str> {
     let failed = |error: io::Error| {
-        eprintln!("fgcd: cannot replace the app: {error}");
+        eprintln!("lootnap: cannot replace the app: {error}");
         "the new version could not be put in place"
     };
     let exe = std::env::current_exe().map_err(failed)?;
@@ -56,7 +56,7 @@ fn replace(app: &Path, exchange: impl FnOnce() -> io::Result<()>, starts: impl F
     let copy = copy_of(app);
     let is_copied = copy_app(app, &copy)
         .inspect_err(|error| {
-            eprintln!("fgcd: cannot keep a copy of the app: {error}");
+            eprintln!("lootnap: cannot keep a copy of the app: {error}");
             let _ = fs::remove_dir_all(&copy);
         })
         .is_ok();
@@ -143,15 +143,15 @@ mod tests {
     #[test]
     fn only_a_program_in_an_app_can_be_replaced() {
         let app = |exe: &str| app_of(Path::new(exe));
-        assert_eq!(app("/Applications/F G.app/Contents/MacOS/fgcd"), Some("/Applications/F G.app".into()));
-        for exe in ["/work/target/debug/fgcd", "/work/Contents/MacOS/fgcd", "/a.app/Contents/Helpers/fgcd", "fgcd"] {
+        assert_eq!(app("/Applications/F G.app/Contents/MacOS/lootnap"), Some("/Applications/F G.app".into()));
+        for exe in ["/work/target/debug/lootnap", "/work/Contents/MacOS/lootnap", "/a.app/Contents/Helpers/lootnap", "lootnap"] {
             assert_eq!(app(exe), None, "{exe}");
         }
     }
 
     /// A folder with an app that holds `old`.
     fn scratch(name: &str) -> (PathBuf, PathBuf) {
-        let folder = std::env::temp_dir().join(format!("fgcd-{name}-test-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("lootnap-{name}-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         let app = folder.join("F G.app");
         put(&app, "old");

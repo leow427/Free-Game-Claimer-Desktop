@@ -1,8 +1,9 @@
 #!/bin/sh
-# Started by dunst for each notification. FGCD_NOTIFY_URLS: addresses for Apprise with a space between, such as
+# Started by dunst for each notification. LOOTNAP_NOTIFY_URLS: addresses for Apprise with a space between, such as
 # ntfy://my-topic. They hold keys, so they are not printed.
 # One by one: Apprise says nothing of an address it does not understand if another one works.
-for url in $FGCD_NOTIFY_URLS; do
+# FGCD_NOTIFY_URLS: its name before the app was called Lootnap, in a compose.yaml from then.
+for url in ${LOOTNAP_NOTIFY_URLS:-$FGCD_NOTIFY_URLS}; do
     apprise --title "$DUNST_SUMMARY" --body "$DUNST_BODY" "$url" > /dev/null 2>&1 ||
-        echo "fgcd: a service in FGCD_NOTIFY_URLS did not take the message: $DUNST_SUMMARY" >&2
+        echo "lootnap: a service in LOOTNAP_NOTIFY_URLS did not take the message: $DUNST_SUMMARY" >&2
 done

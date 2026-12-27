@@ -1,11 +1,11 @@
 // Builds dist/ from upstream/wxt-dev-wxt and page/ (npm run bundle):
-//   background.js       upstream's background.ts for FGCD's own hidden page
+//   background.js       upstream's background.ts for Lootnap's own hidden page
 //   content.js          upstream's content scripts for store pages
-//   content-capture.js  the same in upstream's capture mode, for `fgcd claim --dry-run`
+//   content-capture.js  the same in upstream's capture mode, for `lootnap claim --dry-run`
 //   frame.js            the content scripts upstream runs inside a page's frames
-//   window.js, .css     upstream's popup for FGCD's main window
-//   web.js, .css        the same as a web page, for FGCD's container
-//   logo.svg            FGCD's icon without the margin a Dock icon has, for that window
+//   window.js, .css     upstream's popup for Lootnap's main window
+//   web.js, .css        the same as a web page, for Lootnap's container
+//   logo.svg            Lootnap's icon without the margin a Dock icon has, for that window
 //   schedule.js         upstream's alarm rules, loaded by that window when the schedule changes
 //   upstream.json       upstream's values the Rust side uses
 import * as esbuild from "esbuild";
@@ -19,7 +19,7 @@ const upstream = path.join(root, "upstream", "wxt-dev-wxt");
 const dist = path.join(root, "dist");
 const { version } = JSON.parse(await readFile(path.join(upstream, "package.json"), "utf8"));
 
-// What WXT would provide, replaced by fgcd's own modules. Any other import that upstream's files add fails the build.
+// What WXT would provide, replaced by lootnap's own modules. Any other import that upstream's files add fails the build.
 const CONTENT_STAND_INS = {
     "wxt/browser": "page/browser.ts",
     "wxt/utils/define-content-script": "page/wxt.ts",
@@ -40,7 +40,7 @@ const WINDOW_STAND_INS = {
 };
 
 const standIns = (modules) => ({
-    name: "fgcd-stand-ins",
+    name: "lootnap-stand-ins",
     setup(build) {
         build.onResolve({ filter: /^(wxt\/browser|wxt\/utils\/define-content-script|#imports|react)$/ }, (args) => ({
             path: path.join(root, modules[args.path]),
@@ -52,19 +52,19 @@ const reportForm = path.join(root, "page", "window-report.tsx");
 
 // Upstream's header gets the one text of its popup that is not in its catalog, and a button for a bug report beside Donate.
 const windowHeader = {
-    name: "fgcd-window-header",
+    name: "lootnap-window-header",
     setup(build) {
         build.onLoad({ filter: /[\\/]PopupHeader\.tsx$/ }, async ({ path: file }) => {
-            const titled = replaceOnce(await readFile(file, "utf8"), "<h1>Free Game Claimer</h1>", "<h1>Free Game Claimer Desktop</h1>", file);
+            const titled = replaceOnce(await readFile(file, "utf8"), "<h1>Free Game Claimer</h1>", "<h1>Lootnap</h1>", file);
             const contents = replaceOnce(titled, "{showSponsor && (", "<ReportButton/>{showSponsor && (", file);
             return { contents: `import { ReportButton } from ${JSON.stringify(reportForm)};\n${contents}`, loader: "tsx" };
         });
     },
 };
 
-// Upstream's ways to report a problem open FGCD's form, which takes the diagnostics from the file it stands in for.
+// Upstream's ways to report a problem open Lootnap's form, which takes the diagnostics from the file it stands in for.
 const problemReport = {
-    name: "fgcd-problem-report",
+    name: "lootnap-problem-report",
     setup(build) {
         build.onResolve({ filter: /[\\/]problemReport(\.ts)?$/ }, ({ importer }) => (importer === reportForm ? undefined : { path: reportForm }));
         build.onEnd(({ metafile }) => {
@@ -77,9 +77,9 @@ const problemReport = {
     },
 };
 
-// Upstream's settings get FGCD's own switch, above this one of theirs.
+// Upstream's settings get Lootnap's own switch, above this one of theirs.
 const startAtLogin = {
-    name: "fgcd-start-at-login",
+    name: "lootnap-start-at-login",
     setup(build) {
         const standIn = path.join(root, "page", "window-start-at-login.tsx");
         build.onResolve({ filter: /[\\/]ListOnlySwitch\.tsx$/ }, ({ importer }) => (importer === standIn ? undefined : { path: standIn }));
@@ -92,7 +92,7 @@ const startAtLogin = {
 
 // In the container upstream's note on stores that are signed out becomes the page's menu, which has them and more.
 const webMenu = {
-    name: "fgcd-web-menu",
+    name: "lootnap-web-menu",
     setup(build) {
         const standIn = path.join(root, "page", "web-menu.tsx");
         build.onResolve({ filter: /[\\/]SignInNotice\.tsx$/ }, () => ({ path: standIn }));
@@ -108,7 +108,7 @@ function replaceOnce(text, from, to, file) {
     return text.replace(from, to);
 }
 
-const BANNER = `// Free Game Claimer Desktop: page bundle built by scripts/bundle.mjs. GPL-3.0.
+const BANNER = `// Lootnap: page bundle built by scripts/bundle.mjs. GPL-3.0.
 // Contains upstream/wxt-dev-wxt (Free Game Claimer by spin311, GPL-3.0); source: https://github.com/spin311/epic-free-games-claim`;
 
 const options = (modules, mode = "production") => ({
@@ -191,7 +191,7 @@ async function writeUpstreamValues(frameInputs) {
     const module = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
     await checkBrowserCalls("background.js", "page/background-browser.ts", module.backgroundBrowser);
     await checkBrowserCalls("content.js", "page/browser.ts", module.contentBrowser);
-    // Throws here, not in the window, when upstream dropped a text FGCD replaces.
+    // Throws here, not in the window, when upstream dropped a text Lootnap replaces.
     try {
         module.withWindowTexts(module.catalog, "", true);
     } catch (error) {

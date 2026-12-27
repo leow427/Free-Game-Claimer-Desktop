@@ -1,84 +1,88 @@
-# Free Game Claimer Desktop
+# Lootnap
 
-Free Game Claimer Desktop (FGCD) claims free games for you from Epic Games, Steam, GOG, IndieGala and Prime Gaming. It sits
+Lootnap claims free games for you from Epic Games, Steam, GOG, IndieGala and Prime Gaming. It sits
 in the menu bar of your Mac, or beside the clock on Windows and Linux, and works in the background. It needs no browser
 extension and no open browser, so it's also for people who use Safari.
 
-<img src="docs/images/free-games.png" width="300" alt="FGCD's window with this week's free games">
+<img src="docs/images/free-games.png" width="300" alt="Lootnap's window with this week's free games">
 
-**Status: early.** FGCD has claimed games on Epic, GOG, IndieGala and Prime Gaming and a free add-on on Steam.
+**Status: early.** Lootnap has claimed games on Epic, GOG, IndieGala and Prime Gaming and a free add-on on Steam.
 [docs/todo.md](docs/todo.md) says what is missing.
 
 ## Install
 
-Get the file for your computer from the [newest release](https://github.com/leow427/Free-Game-Claimer-Desktop/releases/latest).
-It's free, and FGCD updates itself from then on.
+Get the file for your computer from the [newest release](https://github.com/leow427/Lootnap/releases/latest).
+It's free, and Lootnap updates itself from then on.
 
-**Mac** (macOS 14 or newer, Apple silicon or Intel): open the `.dmg` and drag FGCD into your Applications folder.
+**Do you have Free Game Claimer Desktop?** That was Lootnap's name up to version 0.1.1. You don't have to do anything: it becomes
+Lootnap with its next update and keeps your settings and sign-ins. macOS then asks once more about notifications. On Ubuntu the
+list of apps shows the old name until you install the new `.deb` yourself.
 
-The versions for **Windows and Linux are early test versions**. So far FGCD has claimed a free add-on on Steam on each of them. On
+**Mac** (macOS 14 or newer, Apple silicon or Intel): open the `.dmg` and drag Lootnap into your Applications folder.
+
+The versions for **Windows and Linux are early test versions**. So far Lootnap has claimed a free add-on on Steam on each of them. On
 Windows it has also claimed a game on Epic and a Prime Gaming game for GOG, both by itself. Everything else hasn't been tested there
-with a real claim. If you try one, [let me know how it went](https://github.com/leow427/Free-Game-Claimer-Desktop/issues)!
+with a real claim. If you try one, [let me know how it went](https://github.com/leow427/Lootnap/issues)!
 
-**Windows 11:** open the file that ends in `-setup.exe`. Windows will say "Windows protected your PC", because FGCD has no
+**Windows 11:** open the file that ends in `-setup.exe`. Windows will say "Windows protected your PC", because Lootnap has no
 certificate yet. Choose **More info**, then **Run anyway**. Your browser may ask if you want to keep the file too. If there is no
-Run anyway, Smart App Control is probably on. It blocks every app without a certificate, so FGCD won't run on that PC for now.
+Run anyway, Smart App Control is probably on. It blocks every app without a certificate, so Lootnap won't run on that PC for now.
 
 **Ubuntu 24.04:** open the `.deb` with the App Center. It says "Potentially unsafe", as it does for every app from outside its store,
 and asks for your password. Or run this in the folder you downloaded it to:
 
 ```bash
-sudo apt install ./FGCD_*_amd64.deb
+sudo apt install ./Lootnap_*_amd64.deb
 ```
 
-Only get FGCD from this page. If you'd rather not trust a download, you can [build it yourself](#build).
+Only get Lootnap from this page. If you'd rather not trust a download, you can [build it yourself](#build).
 
 On Linux the gift box needs a desktop that shows such icons, as Ubuntu's does. GNOME on Fedora or Debian needs the extension
-AppIndicator for it. Without the gift box, start FGCD again to get its window back. Quit is only in the gift box's menu.
+AppIndicator for it. Without the gift box, start Lootnap again to get its window back. Quit is only in the gift box's menu.
 
 ### On a server at home, with Docker
 
-FGCD also runs in a container on a home server or NAS, with an Intel, AMD or 64-bit ARM processor and about 1 GB of free memory. You use
+Lootnap also runs in a container on a home server or NAS, with an Intel, AMD or 64-bit ARM processor and about 1 GB of free memory. You use
 it through a page in your browser. **This is new:** signing in to Epic has worked, but no real game has been claimed with it yet.
 
 1. Save [compose.yaml](container/compose.yaml) in an empty folder on the server. Open it and set a password and your time zone.
-2. Run `docker compose up -d` in that folder. The first time it builds FGCD, which takes a while and needs 2 GB of free memory and
+2. Run `docker compose up -d` in that folder. The first time it builds Lootnap, which takes a while and needs 2 GB of free memory and
    about 10 GB of disk.
 3. Open `https://<your server's address>:5800`. Your browser warns you, because the certificate is the container's own. Go on, and
-   sign in with the name `fgcd` and your password. If there is no page, `docker compose logs` says why.
+   sign in with the name `lootnap` and your password. If there is no page, `docker compose logs` says why.
 4. Choose Sign in next to each store you use. The store's window slides into the page and goes away once you're signed in. Then you can close
    the page. It fits a phone's screen too, but hasn't been tried on a real phone yet.
 
-A server's screen is never looked at, so let FGCD write to you: `FGCD_NOTIFY_URLS` in `compose.yaml` takes addresses for ntfy, Discord,
+A server's screen is never looked at, so let Lootnap write to you: `LOOTNAP_NOTIFY_URLS` in `compose.yaml` takes addresses for ntfy, Discord,
 Telegram, email and [many more](https://github.com/caronc/apprise/wiki). When a captcha waits, open the page: the store's window is there.
 
 **To meet few captchas:**
 
 - Run it at home, on the connection you use the stores with, and not through a VPN. On a rented server it may work, at your own risk.
-- Use FGCD in one place only. If it also runs on your computer, turn off the same stores there.
-- Leave the claiming to FGCD. It keeps Epic's claims hours apart; Claim now takes all games at once, and Epic then asks for captchas.
+- Use Lootnap in one place only. If it also runs on your computer, turn off the same stores there.
+- Leave the claiming to Lootnap. It keeps Epic's claims hours apart; Claim now takes all games at once, and Epic then asks for captchas.
 - Set your own time zone, and tick "Remember me" when you sign in.
 
 **Keep the page inside your home network.** Whoever gets in is signed in to your stores. The same goes for the folder `data`, so
 leave it out of backups that others can read.
 
-**To update,** run `docker compose build --pull --no-cache && docker compose up -d`. Your sign-ins stay. FGCD doesn't update itself there.
+**To update,** run `docker compose build --pull --no-cache && docker compose up -d`. Your sign-ins stay. Lootnap doesn't update itself there.
 
 ## Use
 
-1. **Open FGCD.** Its window shows your settings, this week's free games and what was claimed. FGCD itself is the gift box in
+1. **Open Lootnap.** Its window shows your settings, this week's free games and what was claimed. Lootnap itself is the gift box in
    the menu bar, or beside the clock. Click it for the menu. On Windows it may be behind the ^ arrow: a click opens the window
    and a right click the menu.
 2. **Pick your stores.** Epic and Steam are already on. Tick the box of any other store you use.
 3. **Sign in to each store once.** Choose Sign in next to the store and use the window that opens. Tick "Remember me"
    ("Keep me signed in" at Amazon), or the store may forget you within hours. The window closes by itself once you are signed in.
-4. **Allow notifications.** Only macOS asks for this, after your first sign-in or claim. Choose Allow, or FGCD can't tell you when a game
+4. **Allow notifications.** Only macOS asks for this, after your first sign-in or claim. Choose Allow, or Lootnap can't tell you when a game
    needs you. Its menu says so if they are off.
 
-That's it! You can close the window. FGCD waits about 30 minutes before its first claim, so you have time to sign in. After
+That's it! You can close the window. Lootnap waits about 30 minutes before its first claim, so you have time to sign in. After
 that it looks for free games every 6 hours, unless you change that in the window.
 
-FGCD also starts when you log in, so it keeps going after a restart. macOS may tell you that it can run in the background. If you
+Lootnap also starts when you log in, so it keeps going after a restart. macOS may tell you that it can run in the background. If you
 don't want that, turn off Start at login in the window or in the gift box's menu.
 
 Your computer has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
@@ -87,26 +91,26 @@ Your computer has to be awake and you have to be logged in to it. A check missed
 password. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is a way to get one.
 
 **The menu** also has Claim now, the result of the last run, Claim automatically, which you can turn off for a while, and Open
-store, which lets you look around in a store with FGCD's sign-in. If you quit while FGCD claims, it finishes that run first.
+store, which lets you look around in a store with Lootnap's sign-in. If you quit while Lootnap claims, it finishes that run first.
 
 ### What to know about a store
 
-- **Epic Games:** FGCD usually claims one game at a check, because Epic asks for more captchas when claims come close
+- **Epic Games:** Lootnap usually claims one game at a check, because Epic asks for more captchas when claims come close
   together. Claim now takes them all.
 - **Prime Gaming** needs Amazon Prime. No Epic account? Untick Epic under Prime Gaming in the window.
 - **IndieGala:** sign in with your email and password. Its Google button brought us back to the home page, signed out. It may email
-  you a code when your internet address changes, as when a VPN goes on or off. If it refuses you in an ordinary browser too, FGCD
+  you a code when your internet address changes, as when a VPN goes on or off. If it refuses you in an ordinary browser too, Lootnap
   is not the cause. Signing in also turns on its daily Wheel of Fortune. You can untick it in the window.
 
 ### When a game needs you
 
-- **A captcha:** FGCD never solves one for you. Epic's often goes away by itself, so FGCD waits for that and tries again
-  later. If the game still needs you, it gets its own item in the menu. Choose it, solve the captcha, and FGCD does the rest.
-- **A store signed you out:** FGCD tells you, and the menu shows which store. Choose Sign in there again.
-- **Prime Gaming games for Epic:** Amazon has to know your Epic account first. If it doesn't, FGCD's menu has "Link your Epic
+- **A captcha:** Lootnap never solves one for you. Epic's often goes away by itself, so Lootnap waits for that and tries again
+  later. If the game still needs you, it gets its own item in the menu. Choose it, solve the captcha, and Lootnap does the rest.
+- **A store signed you out:** Lootnap tells you, and the menu shows which store. Choose Sign in there again.
+- **Prime Gaming games for Epic:** Amazon has to know your Epic account first. If it doesn't, Lootnap's menu has "Link your Epic
   account at Amazon". Click "Get game" on the page that opens and agree on Epic's page. You only do this once.
 
-FGCD tells you about games that wait for you at most once a day, and only while you are at the computer.
+Lootnap tells you about games that wait for you at most once a day, and only while you are at the computer.
 
 ### When something is wrong
 
@@ -114,35 +118,35 @@ Choose **Report a bug** at the top of the window, or in the gift box's menu. You
 
 ## Good to know
 
-- **It uses your own accounts, at your own risk.** Some stores may not like claims made by a program. FGCD goes slowly and
+- **It uses your own accounts, at your own risk.** Some stores may not like claims made by a program. Lootnap goes slowly and
   doesn't disguise itself, but read a store's rules if you aren't sure.
 - **It never buys anything.** It only places orders that cost nothing. If a checkout shows a price, it stops.
 - **It never sees your passwords.** You type them into the store's own page.
-- **FGCD sends nothing to anyone else by itself.** It talks to the stores you use and to GitHub, where it looks for a new version
-  once a day. There are no statistics and no account with FGCD.
-- **A bug report goes only when you send one.** It reaches FGCD's developer through [Formspree](https://formspree.io), a form
+- **Lootnap sends nothing to anyone else by itself.** It talks to the stores you use and to GitHub, where it looks for a new version
+  once a day. There are no statistics and no account with Lootnap.
+- **A bug report goes only when you send one.** It reaches Lootnap's developer through [Formspree](https://formspree.io), a form
   service that, like any website, sees your IP address. The form shows the whole text first, and it's anonymous unless you add
   your email.
 
-### What FGCD keeps on your computer
+### What Lootnap keeps on your computer
 
 On a Mac:
 
 | Folder in your Library | What is in it |
 |---|---|
-| `Application Support/io.github.leow427.fgcd` | your settings, the claimed games and a log of the claims |
-| `WebKit/io.github.leow427.fgcd`, `Caches/io.github.leow427.fgcd` and what starts with that name in `HTTPStorages` | your sign-ins to the stores, and copies of their pages |
-| `LaunchAgents/io.github.leow427.fgcd.plist` | Start at login, while it is on |
+| `Application Support/io.github.leow427.lootnap` | your settings, the claimed games and a log of the claims |
+| `WebKit/io.github.leow427.lootnap`, `Caches/io.github.leow427.lootnap` and what starts with that name in `HTTPStorages` | your sign-ins to the stores, and copies of their pages |
+| `LaunchAgents/io.github.leow427.lootnap.plist` | Start at login, while it is on |
 
-On Windows your settings are in `%APPDATA%\io.github.leow427.fgcd` and your sign-ins in `%LOCALAPPDATA%\io.github.leow427.fgcd`.
-On Linux both are in `~/.local/share/io.github.leow427.fgcd`, with the newer versions FGCD has updated itself to, and Start at login
+On Windows your settings are in `%APPDATA%\io.github.leow427.lootnap` and your sign-ins in `%LOCALAPPDATA%\io.github.leow427.lootnap`.
+On Linux both are in `~/.local/share/io.github.leow427.lootnap`, with the newer versions Lootnap has updated itself to, and Start at login
 is a file with that name in `~/.config/autostart`.
 
 ### Remove it
 
-1. Turn off Start at login in FGCD's window or menu, then choose Quit in the menu.
+1. Turn off Start at login in Lootnap's window or menu, then choose Quit in the menu.
 2. On a Mac, move the app to the Trash. On Windows, remove it in Settings > Apps.
-   On Ubuntu, run `sudo apt remove free-game-claimer-desktop`.
+   On Ubuntu, run `sudo apt remove lootnap`, or `sudo apt remove free-game-claimer-desktop` if you installed it under its old name.
 3. To delete your settings and sign-ins too, delete the files and folders above. On a Mac, open Finder, choose Go > Go to
    Folder and enter `~/Library` to find them.
 
@@ -150,11 +154,12 @@ The games stay in your store accounts.
 
 ## Based on Free Game Claimer
 
-FGCD is a port of [Free Game Claimer](https://github.com/spin311/epic-free-games-claim) by spin311, a browser extension for
-Chrome and Firefox. The store logic is theirs and runs unchanged: FGCD plays the browser around it. If FGCD is useful to you,
+Lootnap is a port of [Free Game Claimer](https://github.com/spin311/epic-free-games-claim) by spin311, a browser extension for
+Chrome and Firefox. The store logic is theirs and runs unchanged: Lootnap plays the browser around it. Lootnap is not the original and not made by
+its author, so please report problems with it [here](https://github.com/leow427/Lootnap/issues) and not to them. If it is useful to you,
 [sponsor the original author](https://github.com/sponsors/spin311)!
 
-The extension's source is in `upstream/` as a git submodule, pinned to the version FGCD was last checked against.
+The extension's source is in `upstream/` as a git submodule, pinned to the version Lootnap was last checked against.
 [docs/claiming.md](docs/claiming.md#taking-a-new-upstream-version) says how to take a new one.
 
 ## Build
@@ -176,5 +181,5 @@ npx tauri build                   # macOS: the .app and a .dmg in target/release
 
 ## License
 
-[GPL-3.0](LICENSE), the same as the extension it is derived from. FGCD also contains other people's open source code, mostly
+[GPL-3.0](LICENSE), the same as the extension it is derived from. Lootnap also contains other people's open source code, mostly
 under the MIT and Apache 2.0 licenses. `Cargo.lock` and `package-lock.json` list all of it.

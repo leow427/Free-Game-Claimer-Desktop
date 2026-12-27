@@ -1,5 +1,5 @@
 /* The container's page, after window.css: room for a wide screen, and the panel with a store's window.
-   One thing is loud here, and only when it has to be: the state, which takes the icon's yellow when FGCD needs the user. */
+   One thing is loud here, and only when it has to be: the state, which takes the icon's yellow when Lootnap needs the user. */
 :root {
   --bg: #17181b;
   --header: #17181b;
@@ -632,7 +632,7 @@ html:has(.web-panel.is-open) {
   }
 }
 
-.fgcd-notice {
+.lootnap-notice {
   z-index: 50;
   inset: auto auto calc(20px + env(safe-area-inset-bottom)) 50%;
   width: max-content;

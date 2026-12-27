@@ -4,7 +4,7 @@
 set -uo pipefail
 image=${1:?which image}
 password=correct-horse-battery
-name=fgcd-test-$$
+name=lootnap-test-$$
 work=$(mktemp -d)
 trap 'docker rm -f "$name-a" "$name-b" > /dev/null 2>&1; docker network rm "$name" > /dev/null; docker run --rm -v "$work:/work" --entrypoint rm "$image" -rf /work/a /work/b; rm -rf "$work"' EXIT
 
@@ -24,8 +24,8 @@ inside() { docker exec "$name-$1" "${@:2}"; }
 as_app() { docker exec -u 1000:1000 -e DISPLAY=:0 -e DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus.base "$name-$1" "${@:2}"; }
 status() { curl -sk -m 5 -o /dev/null -w '%{http_code}' "$@"; }
 windows() { as_app "$1" xprop -root _NET_CLIENT_LIST | grep -o "0x[0-9a-f]*" | wc -l; }
-# FGCD itself, from behind the login. After a restart the socket's file is there before anybody listens.
-has_page() { inside "$1" grep -q /tmp/run/user/app/fgcd.sock /proc/net/unix; }
+# Lootnap itself, from behind the login. After a restart the socket's file is there before anybody listens.
+has_page() { inside "$1" grep -q /tmp/run/user/app/lootnap.sock /proc/net/unix; }
 logs_say() { docker logs "$name-$1" 2>&1 | grep -qF "$2"; }
 
 refuses() {
@@ -44,13 +44,13 @@ signed_in() {
     status -b "$work/cookies-$1-$2" "$page/"
 }
 # As the browser of somebody who has signed in.
-visit() { curl -sk -m 5 -b "$work/cookies-fgcd-$password" "$@"; }
+visit() { curl -sk -m 5 -b "$work/cookies-lootnap-$password" "$@"; }
 page_shows() { visit "$page/" | grep -q "$1"; }
 
 page_and_window() {
     # A login from before the name was changed.
     docker run --rm --entrypoint sh "$image" -c 'PATH=$PATH:/opt/base/bin htpasswd -nb earlier "$1"' sh "$password" > "$work/a/webauth-htpasswd"
-    start a -e "FGCD_NOTIFY_URLS=json://127.0.0.1:9999 mistyped://a-topic"
+    start a -e "LOOTNAP_NOTIFY_URLS=json://127.0.0.1:9999 mistyped://a-topic"
     local at page
     at=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name-a")
     page=https://$at:5800
@@ -58,10 +58,10 @@ page_and_window() {
     is "the page leads to the login" "$(status "$page/") $(curl -sk -m 5 -o /dev/null -w '%{redirect_url}' "$page/")" "302 $page/login/"
     is "the desktop's connection is closed without a login" "$(status -H 'Connection: Upgrade' -H 'Upgrade: websocket' "$page/websockify")" 302
     is "HTTP leads to HTTPS" "$(curl -s -m 5 -o /dev/null -w '%{redirect_url}' "http://$at:5800/")" "$page/"
-    is "a wrong password opens nothing" "$(signed_in fgcd wrong-password)" 302
-    if until_true 40 has_page a; then ok "FGCD serves its page"; else bad "FGCD serves its page"; docker logs "$name-a" | tail -30; fi
-    is "the right one opens the page" "$(signed_in fgcd "$password")" 200
-    if page_shows '<script src="/web.js">'; then ok "which is FGCD's"; else bad "which is FGCD's: $(visit "$page/" | head -c 300)"; fi
+    is "a wrong password opens nothing" "$(signed_in lootnap wrong-password)" 302
+    if until_true 40 has_page a; then ok "Lootnap serves its page"; else bad "Lootnap serves its page"; docker logs "$name-a" | tail -30; fi
+    is "the right one opens the page" "$(signed_in lootnap "$password")" 200
+    if page_shows '<script src="/web.js">'; then ok "which is Lootnap's"; else bad "which is Lootnap's: $(visit "$page/" | head -c 300)"; fi
     is "an earlier name opens nothing" "$(signed_in earlier "$password")" 302
     # Local addresses of listening sockets that others can reach.
     is "nothing else listens" "$(inside a sh -c "cat /proc/net/tcp /proc/net/tcp6 | awk '\$4 == \"0A\" && \$2 !~ /^0100007F|^0B00007F/ { sub(/.*:/, \"\", \$2); print \$2 }' | sort -u | xargs")" 16A8
@@ -76,10 +76,10 @@ page_and_window() {
     for path in /apple-touch-icon.png /favicon.ico /site.webmanifest /service-worker.js; do
         is "$path is there for the login" "$(status "$page$path")" 200
     done
-    is "FGCD answers its page" "$(visit -H "$json" -d "$ask" "$page/call")" '{"value":true}'
+    is "Lootnap answers its page" "$(visit -H "$json" -d "$ask" "$page/call")" '{"value":true}'
     is "but no form of another page" "$(visit -o /dev/null -w '%{http_code}' -d "$ask" "$page/call")" 403
     # It stays open, so curl's time is up.
-    if [[ $(visit -N -m 4 "$page/events?test") == *'data: ["hello",'* ]]; then ok "FGCD tells its page what is new"; else bad "FGCD tells its page what is new"; fi
+    if [[ $(visit -N -m 4 "$page/events?test") == *'data: ["hello",'* ]]; then ok "Lootnap tells its page what is new"; else bad "Lootnap tells its page what is new"; fi
     for path in /call /events?test /websockify /index.html; do
         is "$path is closed to another website" "$(visit -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: same-site' -H 'Sec-Fetch-Dest: empty' "$page$path")" 403
     done
@@ -93,13 +93,13 @@ page_and_window() {
     is "another website cannot frame the page" "$(visit -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: cross-site' -H 'Sec-Fetch-Dest: iframe' "$page/index.html")" 403
     is "a link to the page works" "$(visit -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: cross-site' -H 'Sec-Fetch-Dest: document' "$page/")" 200
     is "no window is open for nothing" "$(windows a)" 0
-    inside a pkill -f '^/usr/bin/fgcd window'
-    if until_true 5 page_shows "FGCD is starting"; then ok "a page says that FGCD is starting"; else bad "a page says that FGCD is starting"; fi
+    inside a pkill -f '^/usr/bin/lootnap window'
+    if until_true 5 page_shows "Lootnap is starting"; then ok "a page says that Lootnap is starting"; else bad "a page says that Lootnap is starting"; fi
     if until_true 20 page_shows '<script src="/web.js">'; then ok "the page comes back"; else bad "the page comes back"; fi
-    is "FGCD does not run as root" "$(inside a stat -c %u "/proc/$(inside a pgrep -xo fgcd)")" 1000
-    is "FGCD does not wait for a login to start" "$(inside a ls /config/xdg/config/autostart 2>&1 | grep -c desktop)" 0
+    is "Lootnap does not run as root" "$(inside a stat -c %u "/proc/$(inside a pgrep -xo lootnap)")" 1000
+    is "Lootnap does not wait for a login to start" "$(inside a ls /config/xdg/config/autostart 2>&1 | grep -c desktop)" 0
     # Only a build that updates itself knows this command (src/main.rs).
-    is "FGCD does not update itself" "$(as_app a fgcd update 2>&1 | head -1)" "fgcd: unexpected arguments"
+    is "Lootnap does not update itself" "$(as_app a lootnap update 2>&1 | head -1)" "lootnap: unexpected arguments"
 
     docker exec -i "$name-a" sh -c 'cat > /tmp/listen.py' <<'PY'
 import http.server
@@ -120,11 +120,11 @@ PY
     if until_true 15 logs_say a "did not take the message: Epic wants a captcha"; then ok "the log tells of a mistyped address"; else bad "the log tells of a mistyped address"; fi
 
     is "other users of the server cannot look into the sign-ins" \
-        "$(docker exec -u 4242:4242 "$name-a" sh -c 'ls /config/xdg/data/io.github.leow427.fgcd > /dev/null 2>&1 && echo open || echo closed')" closed
+        "$(docker exec -u 4242:4242 "$name-a" sh -c 'ls /config/xdg/data/io.github.leow427.lootnap > /dev/null 2>&1 && echo open || echo closed')" closed
 }
 
 stop_and_start() {
-    local data=/config/xdg/data/io.github.leow427.fgcd began
+    local data=/config/xdg/data/io.github.leow427.lootnap began
     start b
     until_true 60 has_page b || { bad "the page of the second copy"; return; }
     inside b sh -c "echo kept > $data/test-note"

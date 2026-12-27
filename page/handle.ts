@@ -1,4 +1,4 @@
-// The only way between a store page and fgcd's Rust side (src/pages.rs). Rust evaluates `exchange` and `execute` on
+// The only way between a store page and lootnap's Rust side (src/pages.rs). Rust evaluates `exchange` and `execute` on
 // the handle installed here; the page gets no app command to call, and no `browser` or `chrome` global.
 // Everything here runs in the page's own JavaScript world, so Rust treats all it reads as untrusted.
 
@@ -7,7 +7,7 @@ import { toJson } from "./json";
 export type Registration = { id: string; matches: string[]; allFrames: boolean };
 
 // Declared by the wrapper Rust puts around this bundle. The names and secrets are new for each run.
-declare const __fgcdConfig: {
+declare const __lootnapConfig: {
     handle: string;
     secret: string;
     // Marks messages between this bundle's copies in a page and in its frame.
@@ -28,7 +28,7 @@ type Item =
     | { kind: "run"; script: string };
 type ContentListener = (message: unknown, sender: object, sendResponse: () => void) => unknown;
 
-const UNSENT_KEY = "fgcd.unsent";
+const UNSENT_KEY = "lootnap.unsent";
 const FETCH_TIMEOUT_MS = 60_000;
 
 // Taken at document start, before the store's scripts run, so a page script swapping them later changes nothing here.
@@ -48,8 +48,8 @@ let isLeaving = false;
 // Where a frame's copy finds the page's copy.
 let topOrigins: string[] = [];
 
-export const scripts = (): Registration[] => __fgcdConfig.scripts;
-export const asksSignIn = (): boolean => __fgcdConfig.asksSignIn;
+export const scripts = (): Registration[] => __lootnapConfig.scripts;
+export const asksSignIn = (): boolean => __lootnapConfig.asksSignIn;
 
 export function addContentListener(listener: ContentListener): void {
     listeners.push(listener);
@@ -62,7 +62,7 @@ function push(kind: string, fields: Record<string, unknown>): number {
         outbox.push(entry);
         if (isLeaving) keepUnsent();
     } else {
-        for (const origin of topOrigins) window.top!.postMessage({ token: __fgcdConfig.frameToken, entry }, origin);
+        for (const origin of topOrigins) window.top!.postMessage({ token: __lootnapConfig.frameToken, entry }, origin);
     }
     return id;
 }
@@ -105,7 +105,7 @@ function answer(answer: Answer): void {
     // An answer to a page that has gone must not settle the next page's request of the same number.
     if (answer.page === page) return settle(answer);
     const frame = frames.get(answer.page);
-    frame?.source.postMessage({ token: __fgcdConfig.frameToken, answer }, frame.origin);
+    frame?.source.postMessage({ token: __lootnapConfig.frameToken, answer }, frame.origin);
 }
 
 async function fetchForBackground(n: number, url: string, init: RequestInit): Promise<void> {
@@ -121,7 +121,7 @@ async function fetchForBackground(n: number, url: string, init: RequestInit): Pr
 // The background's scripting.executeScript with a function: upstream's own, run in the page as a browser would.
 // A plain result goes back at once, since the function may have just sent the page elsewhere.
 function execute(secret: string, n: number, func: (...args: unknown[]) => unknown, args: unknown[]): string | null {
-    if (secret !== __fgcdConfig.secret) return null;
+    if (secret !== __lootnapConfig.secret) return null;
     try {
         const result = func(...args);
         if (!(result instanceof Promise)) return toJson({ value: result ?? null });
@@ -136,7 +136,7 @@ function execute(secret: string, n: number, func: (...args: unknown[]) => unknow
 }
 
 function exchange(secret: string, json: string, runScript: (id: string) => void): string | null {
-    if (secret !== __fgcdConfig.secret) return null;
+    if (secret !== __lootnapConfig.secret) return null;
     const { ack, items } = parse(json) as { ack: [string, number][]; items: Item[] };
     outbox = outbox.filter((entry) => !ack.some(([from, id]) => entry.page === from && entry.id === id));
     const delivered: number[] = [];
@@ -155,7 +155,7 @@ function exchange(secret: string, json: string, runScript: (id: string) => void)
                 try {
                     listener(item.message, {}, () => undefined);
                 } catch (error: unknown) {
-                    console.error("[fgcd] The content script's message listener failed:", error);
+                    console.error("[lootnap] The content script's message listener failed:", error);
                 }
             }
         }
@@ -170,7 +170,7 @@ export function installHandle(runScript: (id: string) => void): void {
     if (!isTop) {
         topOrigins = scripts().filter((script) => script.allFrames).flatMap(originsOf);
         window.addEventListener("message", ({ source, data }) => {
-            if (source === window.top && data?.token === __fgcdConfig.frameToken && data.answer?.page === page) settle(data.answer);
+            if (source === window.top && data?.token === __lootnapConfig.frameToken && data.answer?.page === page) settle(data.answer);
         });
         return;
     }
@@ -186,7 +186,7 @@ export function installHandle(runScript: (id: string) => void): void {
     if (frameOrigins.includes(location.origin)) {
         window.addEventListener("message", ({ source, origin, data }) => {
             const entry = data?.entry;
-            if (source === window || data?.token !== __fgcdConfig.frameToken || !frameOrigins.includes(origin)) return;
+            if (source === window || data?.token !== __lootnapConfig.frameToken || !frameOrigins.includes(origin)) return;
             if (typeof entry?.url !== "string" || !entry.url.startsWith(`${origin}/`)) return;
             frames.set(entry.page, { source: source as Window, origin });
             outbox.push(entry);
@@ -194,5 +194,5 @@ export function installHandle(runScript: (id: string) => void): void {
     }
     // Not writable, enumerable or configurable, and useless without the secret.
     const handle = Object.freeze({ exchange: (secret: string, json: string) => exchange(secret, json, runScript), execute });
-    Object.defineProperty(window, __fgcdConfig.handle, { value: handle });
+    Object.defineProperty(window, __lootnapConfig.handle, { value: handle });
 }

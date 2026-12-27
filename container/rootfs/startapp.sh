@@ -1,3 +1,3 @@
 #!/bin/sh
 # services.d/app/kill ends it.
-exec /usr/bin/fgcd
+exec /usr/bin/lootnap

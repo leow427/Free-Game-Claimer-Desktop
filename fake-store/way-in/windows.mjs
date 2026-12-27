@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 
-const PREFIX = "fgcd-fake-store-";
+const PREFIX = "lootnap-fake-store-";
 const LOOK_MS = 200;
 /** Where Windows keeps the notifications it shows. */
 const NOTIFICATIONS = join(homedir(), "AppData", "Local", "Microsoft", "Windows", "Notifications", "wpndatabase.db");
@@ -177,7 +177,7 @@ export const windows = {
         const flags = [`--proxy-server=http://127.0.0.1:${port}`, "--ignore-certificate-errors", "--remote-debugging-port=0", "--remote-allow-origins=*"];
         return {
             WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: flags.join(" "),
-            // FGCD's test copies share one, and WebView2 opens none twice with different arguments.
+            // Lootnap's test copies share one, and WebView2 opens none twice with different arguments.
             WEBVIEW2_USER_DATA_FOLDER: join(dir, "webview"),
             FAKE_STORE_USER_PORT: String(userPort),
         };

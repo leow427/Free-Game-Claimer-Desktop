@@ -15,7 +15,7 @@ export const freebie = (title, more = {}) => ({
 const checked = (hoursAgo) => ({
     "local:claimFrequency": "every_6_hours",
     "local:lastOpened": new Date(Date.now() - hoursAgo * HOUR).toISOString(),
-    "fgcd:alarms": [{ name: "checkFreeGames", scheduledTime: Date.now() + (6 - hoursAgo) * HOUR, periodInMinutes: 360 }],
+    "lootnap:alarms": [{ name: "checkFreeGames", scheduledTime: Date.now() + (6 - hoursAgo) * HOUR, periodInMinutes: 360 }],
 });
 
 /** As the tray finds it when a scheduled run is due. */

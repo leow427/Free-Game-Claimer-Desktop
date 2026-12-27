@@ -48,7 +48,7 @@ fn a_confirmation_that_stays_on_screen_is_one_claim() {
 
 #[test]
 fn a_torn_line_costs_no_other() {
-    let directory = std::env::temp_dir().join(format!("fgcd-torn-test-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("lootnap-torn-test-{}", std::process::id()));
     fs::create_dir_all(&directory).unwrap();
     let path = directory.join("attempts.jsonl");
     fs::write(&path, "{\"event\":\"window_closed\"}\n{\"event\":\"window_cl").unwrap();

@@ -14,7 +14,7 @@ export const cases = [
             deepEqual(first.claimed, ["Lantern Keeper", "Paper Harbor"]);
             ok(first.summary.includes("saved for a later check: Moss and Iron"), first.summary);
             ok(!first.events.some(({ event }) => event === "window_shown"));
-            const later = { ...due(), "fgcd:lastEpicCheckout": Date.now() - 7 * HOUR };
+            const later = { ...due(), "lootnap:lastEpicCheckout": Date.now() - 7 * HOUR };
             deepEqual((await app.run({ args: ["--scheduled"], storage: later })).claimed, ["Moss and Iron"]);
             deepEqual(store.orders.toSorted(), ["lantern-keeper", "moss-and-iron", "paper-harbor"]);
         },

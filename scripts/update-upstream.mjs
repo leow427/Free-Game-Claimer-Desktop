@@ -1,4 +1,4 @@
-// Moves the submodule upstream/ to another version of the extension and checks FGCD against it:
+// Moves the submodule upstream/ to another version of the extension and checks Lootnap against it:
 //   npm run update-upstream            to upstream's main
 //   npm run update-upstream -- v4.3.3  to a tag, a commit or a branch
 // Commits nothing.
@@ -8,20 +8,20 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const upstream = path.join(root, "upstream");
-// From FGCD's folder. The program has dist/ compiled into it.
+// From Lootnap's folder. The program has dist/ compiled into it.
 const PUT_BACK = "git submodule update upstream && npm run bundle && cargo build";
 
 // The first that matches takes the file.
 const GROUPS = [
     // Tests, other languages and what is outside the extension's source.
-    ["The rest, which FGCD does not use", /^(?!wxt-dev-wxt\/)|\.test\.|\/tests\/|\/_locales\/(?!en\/)/],
+    ["The rest, which Lootnap does not use", /^(?!wxt-dev-wxt\/)|\.test\.|\/tests\/|\/_locales\/(?!en\/)/],
     ["Texts", /\/_locales\/en\//],
     ["The popup", /\/entrypoints\/(popup|components|hooks\/(?!useStorage\.))/],
     ["Epic", /\/entrypoints\/.*epic/i],
     ["Steam", /\/entrypoints\/.*steam/i],
     ["Other stores", /\/entrypoints\/.*(gog|indiegala|primegaming|microsoft|legacygames|redeem|redemption)/i],
     ["The background and what the stores share", /\/entrypoints\/|\/package\.json$|\/wxt\.config\.ts$/],
-    ["The rest, which FGCD does not use", /^/],
+    ["The rest, which Lootnap does not use", /^/],
 ];
 const UNUSED = GROUPS[0][0];
 
@@ -57,7 +57,7 @@ const changes = git(root, "status", "--porcelain", "--ignore-submodules=none");
 if (changes) stop(`There are uncommitted changes, so nothing was done:\n${changes}\n\nIf only upstream's pin moved, this puts it back: ${PUT_BACK}`);
 
 const notMoved = "The pin was not moved.";
-// An empty upstream/ would make git act on FGCD's own repository.
+// An empty upstream/ would make git act on Lootnap's own repository.
 run("get the pinned version", "git", ["submodule", "update", "--init", "upstream"], notMoved);
 run("fetch upstream", "git", ["-C", upstream, "fetch", "--tags", "--force", "origin"], notMoved);
 
@@ -91,7 +91,7 @@ for (const group of [...used, UNUSED].filter((group) => grouped.has(group))) {
 }
 
 run(`move the pin to ${target.slice(0, 7)}`, "git", ["-C", upstream, "checkout", "--quiet", "--detach", target], `Put the pin back: ${PUT_BACK}`);
-const moved = `The pin is left at the new version. Fix FGCD's side and repeat the step, or put the pin back:\n    ${PUT_BACK}`;
+const moved = `The pin is left at the new version. Fix Lootnap's side and repeat the step, or put the pin back:\n    ${PUT_BACK}`;
 run("npm run bundle", process.execPath, [path.join("scripts", "bundle.mjs")], moved);
 run("cargo test", "cargo", ["test"], moved);
 // Without this clippy ends well in spite of its warnings.
@@ -102,7 +102,7 @@ if (used.length > 0) {
     steps.push(`Read what changed in: ${used.join("; ")}.\n    git -C upstream diff ${pin.slice(0, 7)} ${target.slice(0, 7)} -- wxt-dev-wxt`);
     steps.push("Run cargo build, which the checks do not. Do a dry run with a test copy, then watch the first real run (docs/claiming.md).");
 }
-steps.push("Commit the pin, with what FGCD's side needed for it: git add upstream && git commit");
-console.log(`\nAll clean: the bundle, the tests and clippy.${used.length > 0 ? "" : " Nothing FGCD uses has changed."} Nothing is committed. Still to do by hand:`);
+steps.push("Commit the pin, with what Lootnap's side needed for it: git add upstream && git commit");
+console.log(`\nAll clean: the bundle, the tests and clippy.${used.length > 0 ? "" : " Nothing Lootnap uses has changed."} Nothing is committed. Still to do by hand:`);
 steps.forEach((step, i) => console.log(`${i + 1}. ${step}`));
 console.log(`To put the pin back instead: ${PUT_BACK}`);

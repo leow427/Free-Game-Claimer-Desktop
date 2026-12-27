@@ -76,7 +76,7 @@ fn epic_link(storage: &Storage, product: &str) -> Option<String> {
 /// The same, or why upstream would not claim it.
 pub fn epic_link_to_claim(storage: &Storage, product: &str) -> Result<String, String> {
     if !UPSTREAM.stores.iter().any(|store| store.platform == attempts::EPIC && store.is_switched_on(storage)) {
-        return Err(format!("{} is switched off in FGCD", attempts::EPIC));
+        return Err(format!("{} is switched off in Lootnap", attempts::EPIC));
     }
     epic_link(storage, product).ok_or_else(|| format!("{product} is not in Epic's list of free games"))
 }
@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn a_claim_is_named_after_the_one_game_on_its_page() {
-        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-claim-test-missing/storage.json")).unwrap();
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-claim-test-missing/storage.json")).unwrap();
         storage.keep_nothing();
         let game = |title: &str, link: &str| json!({ "title": title, "link": link });
         storage.set("local:epicGames", json!([game("A", "https://store.epicgames.com/p/a")])).unwrap();
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn a_listed_games_own_page_is_opened_to_claim() {
-        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-claim-page-test-missing/storage.json")).unwrap();
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-claim-page-test-missing/storage.json")).unwrap();
         storage.keep_nothing();
         let game = |link: &str| json!([{ "title": "A", "link": link }]);
         storage.set("local:steamGames", game("https://store.steampowered.com/app/1/A/?snr=1")).unwrap();
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn only_games_that_can_still_be_claimed_count_as_found() {
-        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-unclaimed-test-missing/storage.json")).unwrap();
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-unclaimed-test-missing/storage.json")).unwrap();
         storage.keep_nothing();
         let now = attempts::parse_utc("2026-12-24T00:00:00.000Z").unwrap();
         assert_eq!(unclaimed(&storage, now), 0, "no list yet");
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn a_product_is_claimed_by_its_link_in_epics_list() {
-        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-listed-test-missing/storage.json")).unwrap();
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-listed-test-missing/storage.json")).unwrap();
         storage.keep_nothing();
         assert_eq!(epic_link(&storage, "p/a"), None, "no list yet");
         let link = "https://store.epicgames.com/en-US/p/a";
@@ -209,19 +209,19 @@ mod tests {
     /// F1.4
     #[test]
     fn a_product_that_cannot_be_claimed_says_why() {
-        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-product-test-missing/storage.json")).unwrap();
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-product-test-missing/storage.json")).unwrap();
         storage.keep_nothing();
         assert_eq!(epic_link_to_claim(&storage, "p/a"), Err("p/a is not in Epic's list of free games".into()));
         let link = "https://store.epicgames.com/p/a";
         storage.set("local:epicGames", json!([{ "title": "A", "link": link }])).unwrap();
         assert_eq!(epic_link_to_claim(&storage, "p/a"), Ok(link.into()));
         storage.set("local:epicCheck", json!(false)).unwrap();
-        assert_eq!(epic_link_to_claim(&storage, "p/a"), Err("Epic Games is switched off in FGCD".into()));
+        assert_eq!(epic_link_to_claim(&storage, "p/a"), Err("Epic Games is switched off in Lootnap".into()));
     }
 
     #[test]
     fn upstream_is_done_with_a_game_it_claimed_or_cannot_get() {
-        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-noted-test-missing/storage.json")).unwrap();
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-noted-test-missing/storage.json")).unwrap();
         storage.keep_nothing();
         storage.set("local:epicClaimed", json!(["p/a"])).unwrap();
         storage.set("local:epicUnavailable", json!(["p/b"])).unwrap();

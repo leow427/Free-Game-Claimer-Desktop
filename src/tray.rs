@@ -1,5 +1,5 @@
-//! The tray app: Rust only, no webview. It starts `fgcd claim`, `fgcd signin` and `fgcd open` as processes of their own, one at a
-//! time, by the user's click or the schedule, and shows what they left in storage. The main window (`fgcd window`) is
+//! The tray app: Rust only, no webview. It starts `lootnap claim`, `lootnap signin` and `lootnap open` as processes of their own, one at a
+//! time, by the user's click or the schedule, and shows what they left in storage. The main window (`lootnap window`) is
 //! one more process, which asks for the same things over its standard output.
 
 mod menu;
@@ -21,6 +21,7 @@ use crate::attempts::{Event, Log, now_ms};
 use crate::claim::link;
 use crate::flow::{self, Pending, Told};
 use crate::notify::{GIFT_BOX, Notice, in_menu};
+use crate::old_name;
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, LAST_RUN_KEY, Storage, is_damaged, write_private};
 use crate::window::{IS_CLAIMING_KEY, State, Word, finished_text};
@@ -36,26 +37,26 @@ const WINDOW_TICK: Duration = Duration::from_secs(1);
 /// Between two looks at whether notifications are allowed, and after one that could not be shown.
 const NOTICE_REST: Duration = Duration::from_secs(60);
 const ACTIVE_KEY: &str = "local:active";
-const TITLE: &str = "Free Game Claimer Desktop";
+const TITLE: &str = "Lootnap";
 const CLAIMING: &str = "Claiming";
 const SIGN_IN: &str = "Sign-in window open";
 const STORE: &str = "Store window open";
-const UPDATING: &str = "Updating FGCD";
-/// Of an FGCD that was quit, which leaves it going, or started by hand.
+const UPDATING: &str = "Updating Lootnap";
+/// Of a Lootnap that was quit, which leaves it going, or started by hand.
 const ELSEWHERE: &str = "Still busy with something from before";
 const OFFLINE: &str = "This computer is offline. Try again when it has internet.";
-pub const MOVED: &str = "FGCD was moved. Quit it and open it again.";
-const NOT_STARTED: &str = "The new version of FGCD does not start. Download it again from \
-    github.com/leow427/Free-Game-Claimer-Desktop/releases.";
+pub const MOVED: &str = "Lootnap was moved. Quit it and open it again.";
+const NOT_STARTED: &str = "The new version of Lootnap does not start. Download it again from \
+    github.com/leow427/Lootnap/releases.";
 /// For a new version that cannot run to end again. One that can waits for this process to end.
 const START_WATCH: Duration = Duration::from_secs(2);
 #[cfg(target_os = "macos")]
-const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is FGCD in your Applications folder? You can also \
-    download it from github.com/leow427/Free-Game-Claimer-Desktop/releases.";
+const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is Lootnap in your Applications folder? You can also \
+    download it from github.com/leow427/Lootnap/releases.";
 #[cfg(not(target_os = "macos"))]
 const NOT_INSTALLED: &str = "A new version is out but could not be installed. You can download it from \
-    github.com/leow427/Free-Game-Claimer-Desktop/releases.";
-/// Left by a second start for the running FGCD.
+    github.com/leow427/Lootnap/releases.";
+/// Left by a second start for the running Lootnap.
 pub const OPEN_REQUEST: &str = "open.request";
 /// Left for the open sign-in window, to come to the front.
 pub const SIGN_IN_REQUEST: &str = "signin.request";
@@ -72,10 +73,10 @@ pub const UPDATED_FLAG: &str = "--updated";
 struct Settings {
     #[serde(default)]
     told: Told,
-    /// Kept, so that a version that turns out not to be newer cannot restart FGCD over and over.
+    /// Kept, so that a version that turns out not to be newer cannot restart Lootnap over and over.
     #[serde(default)]
     looked_for_update: Option<u64>,
-    /// FGCD has turned Start at login on, or the user chose. So it is in a file from before FGCD did that.
+    /// Lootnap has turned Start at login on, or the user chose. So it is in a file from before Lootnap did that.
     #[serde(default = "yes")]
     is_login_settled: bool,
 }
@@ -99,13 +100,13 @@ impl Settings {
     }
 }
 
-/// The user opened FGCD again while it runs: the running one is to show its window. macOS tells that one itself
+/// The user opened Lootnap again while it runs: the running one is to show its window. macOS tells that one itself
 /// (`RunEvent::Reopen`).
 pub fn ask_to_open(data_dir: &Path) {
     if cfg!(not(target_os = "macos"))
         && let Err(error) = write_private(&data_dir.join(OPEN_REQUEST), "")
     {
-        eprintln!("fgcd: cannot ask the running FGCD to open its window: {error}");
+        eprintln!("lootnap: cannot ask the running Lootnap to open its window: {error}");
     }
 }
 
@@ -122,7 +123,7 @@ fn open_again(ended: Asked, queue: &mut Queue, data_dir: &Path) {
     }
 }
 
-/// Whether this start opens the window: a quiet one only if the user opened FGCD while an update was replacing the old one.
+/// Whether this start opens the window: a quiet one only if the user opened Lootnap while an update was replacing the old one.
 fn is_window_wanted(is_quiet: bool, data_dir: &Path) -> bool {
     let is_asked = take_request(data_dir, OPEN_REQUEST);
     is_asked || !is_quiet
@@ -349,7 +350,7 @@ impl Tray {
         }
     }
 
-    /// Once, for a new user. Where it cannot be, as on the disk image FGCD came on, the next start tries again.
+    /// Once, for a new user. Where it cannot be, as on the disk image Lootnap came on, the next start tries again.
     /// shortcut: an app moved after that is no longer started, keep the user's wish if people move theirs.
     fn start_at_login_by_default(&mut self) {
         if self.settings.is_login_settled || !autostart::is_by_default() {
@@ -357,7 +358,7 @@ impl Tray {
         }
         match self.set_start_at_login(true) {
             Ok(()) => self.save_settings(),
-            Err(error) => eprintln!("fgcd: cannot turn on Start at login: {error}"),
+            Err(error) => eprintln!("lootnap: cannot turn on Start at login: {error}"),
         }
     }
 
@@ -392,7 +393,7 @@ impl Tray {
         let storage = match Storage::open(self.data_dir.join("storage.json")) {
             Ok(storage) => storage,
             Err(error) => {
-                eprintln!("fgcd: cannot read storage.json: {error}");
+                eprintln!("lootnap: cannot read storage.json: {error}");
                 self.failed_reads += 1;
                 if self.failed_reads > 1 {
                     let is_damaged = is_damaged(&self.data_dir.join("storage.json"));
@@ -400,8 +401,8 @@ impl Tray {
                     if !self.is_unreadable_told && notify::is_user_present() {
                         self.is_unreadable_told = self.show_unasked(&unreadable_notice(is_damaged));
                     }
-                    // It needs nothing from the file, and may bring the FGCD that can read it.
-                    self.update_fgcd(now);
+                    // It needs nothing from the file, and may bring the Lootnap that can read it.
+                    self.update_lootnap(now);
                 }
                 return;
             }
@@ -425,11 +426,15 @@ impl Tray {
             }
         }
         // Only now, after what the user asked for meanwhile: the new version would know nothing of it.
-        self.update_fgcd(now);
+        self.update_lootnap(now);
         let pending = menu::of_a_store_that_is_on(self.pending(now), &storage);
         // A run going on may be about to settle it.
         if self.running().is_none() {
             let is_user_present = notify::is_user_present();
+            // macOS asks anew whether an app with another identifier may show anything, and until then shows nothing of what follows.
+            if is_user_present && take_request(&self.data_dir, old_name::NEWS) {
+                notify::show_answer(old_name::NEWS_TITLE, old_name::NEWS_BODY);
+            }
             self.tell(|told| flow::notice(pending.as_ref(), told, is_user_present, now));
             let needs_link = link::page(&storage).is_some();
             self.tell(|told| flow::is_link_notice_due(needs_link, told, is_user_present).then(link_notice));
@@ -485,7 +490,7 @@ impl Tray {
                     None => self.tell_last_run(),
                 }
             }
-            // Now they know what FGCD is.
+            // Now they know what Lootnap is.
             #[cfg(target_os = "macos")]
             if is_clicked {
                 notify::ask_permission();
@@ -527,8 +532,8 @@ impl Tray {
         schedule::may_start(false, self.woke_at.map(|at| at.elapsed()), is_online, held_for)
     }
 
-    /// Restarts FGCD once a newer version is in place, or looks for one when that is due.
-    fn update_fgcd(&mut self, now: u64) {
+    /// Restarts Lootnap once a newer version is in place, or looks for one when that is due.
+    fn update_lootnap(&mut self, now: u64) {
         if self.running().is_some() || self.window.is_some() {
             return;
         }
@@ -581,7 +586,7 @@ impl Tray {
                 Ok(menu) => {
                     let _ = self.tray.set_menu(Some(menu));
                 }
-                Err(error) => eprintln!("fgcd: cannot build the menu: {error}"),
+                Err(error) => eprintln!("lootnap: cannot build the menu: {error}"),
             }
             if container::is_inside()
                 && let Some(window) = &mut self.window
@@ -636,7 +641,7 @@ impl Tray {
                     notify::show(TITLE, &format!("Claim automatically was not changed: {error}."));
                 }
             }
-            // Only macOS has such a switch FGCD knows of.
+            // Only macOS has such a switch Lootnap knows of.
             "notifications" => open_in_browser(&format!(
                 "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={}",
                 self.app.config().identifier
@@ -698,7 +703,7 @@ impl Tray {
                 self.answer("That window is already open.");
                 // It comes over the main window, which has just come to the front with that.
                 if let Err(error) = write_private(&self.data_dir.join(SIGN_IN_REQUEST), "") {
-                    eprintln!("fgcd: cannot ask the store's window to come to the front: {error}");
+                    eprintln!("lootnap: cannot ask the store's window to come to the front: {error}");
                 }
             }
             Answer::Say(text) => self.answer(&text),
@@ -767,7 +772,7 @@ impl Tray {
                 self.shown = None;
             }
             // The next tick tries again: nobody clicked.
-            Err(error) if container::is_inside() => eprintln!("fgcd: the page did not start: {error}"),
+            Err(error) if container::is_inside() => eprintln!("lootnap: the page did not start: {error}"),
             Err(_) if self.is_moved => self.tell_moved(true),
             Err(error) => notify::show(TITLE, &format!("The window did not open: {error}.")),
         }
@@ -783,7 +788,7 @@ impl Tray {
             self.window = None;
             // The next tick starts it anew.
             if container::is_inside() {
-                return eprintln!("fgcd: the page has ended: {status}");
+                return eprintln!("lootnap: the page has ended: {status}");
             }
             if let Some(word) = wanted {
                 return self.open_window(word);
@@ -822,7 +827,7 @@ impl Tray {
             return self.answer(OFFLINE);
         }
         let spawned = update::own_exe().and_then(|exe| {
-            // A claim run gets to finish its checkout when FGCD quits.
+            // A claim run gets to finish its checkout when Lootnap quits.
             own_group(Command::new(exe).args(&asked.args)).spawn()
         });
         self.is_moved = spawned.as_ref().is_err_and(is_app_gone);
@@ -831,11 +836,11 @@ impl Tray {
                 self.child = Some(Running { process, asked, is_clicked });
             }
             Err(error) => {
-                eprintln!("fgcd: cannot start {:?}: {error}", asked.args);
+                eprintln!("lootnap: cannot start {:?}: {error}", asked.args);
                 if self.is_moved {
                     self.tell_moved(is_clicked);
                 } else if is_clicked {
-                    notify::show(TITLE, &format!("FGCD could not start it: {error}."));
+                    notify::show(TITLE, &format!("Lootnap could not start it: {error}."));
                 }
             }
         }
@@ -853,7 +858,7 @@ impl Tray {
     fn save_settings(&self) {
         let text = serde_json::to_string_pretty(&self.settings).expect("the settings serialize");
         if let Err(error) = write_private(&self.data_dir.join("tray.json"), &text) {
-            eprintln!("fgcd: could not save the settings: {error}");
+            eprintln!("lootnap: could not save the settings: {error}");
         }
     }
 }
@@ -869,7 +874,7 @@ fn start_new_version() {
     let is_failed = match spawned {
         Ok(mut process) => ends_with_an_error(&mut process, START_WATCH),
         Err(error) => {
-            eprintln!("fgcd: cannot start the new version: {error}");
+            eprintln!("lootnap: cannot start the new version: {error}");
             true
         }
     };
@@ -890,7 +895,7 @@ fn ends_with_an_error(process: &mut Child, within: Duration) -> bool {
     }
 }
 
-/// launchd, which starts FGCD at login, kills what is left of its process group when it quits.
+/// launchd, which starts Lootnap at login, kills what is left of its process group when it quits.
 fn own_group(command: &mut Command) -> &mut Command {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(command, 0);
@@ -928,9 +933,9 @@ fn unreadable_notice(is_damaged: bool) -> Notice {
     let body = if is_damaged {
         format!("{} Its settings file is damaged.", in_menu("Choose \"Start over with empty settings\""))
     } else {
-        "It can't read its file storage.json. If a newer FGCD was installed before, install that one again.".into()
+        "It can't read its file storage.json. If a newer Lootnap was installed before, install that one again.".into()
     };
-    Notice::new("FGCD claims nothing now", body)
+    Notice::new("Lootnap claims nothing now", body)
 }
 
 fn link_notice() -> Notice {
@@ -941,7 +946,7 @@ fn link_notice() -> Notice {
 
 fn background_notice() -> Notice {
     // Some Linux desktops show no icon.
-    Notice::new("FGCD keeps running", format!("Click {GIFT_BOX}, or start FGCD again, to open it."))
+    Notice::new("Lootnap keeps running", format!("Click {GIFT_BOX}, or start Lootnap again, to open it."))
 }
 
 /// What to tell the user about a process they started.
@@ -965,7 +970,7 @@ pub fn open_in_browser(page: &str) {
     #[cfg(target_os = "linux")]
     let command = xdg_open(page, None);
     if let Err(error) = command {
-        eprintln!("fgcd: cannot open the browser: {error}");
+        eprintln!("lootnap: cannot open the browser: {error}");
     }
 }
 
@@ -991,7 +996,7 @@ mod tests {
 
     #[test]
     fn a_click_that_a_closing_store_window_missed_opens_it_again() {
-        let data_dir = std::env::temp_dir().join(format!("fgcd-closing-test-{}", std::process::id()));
+        let data_dir = std::env::temp_dir().join(format!("lootnap-closing-test-{}", std::process::id()));
         std::fs::create_dir_all(&data_dir).unwrap();
         let (epic, gog) = (Asked::new(&["signin", "epic"], SIGN_IN), Asked::new(&["open", "gog"], STORE));
         let mut queue = Queue::default();
@@ -1008,7 +1013,7 @@ mod tests {
 
     #[test]
     fn a_quiet_start_opens_the_window_only_when_asked() {
-        let data_dir = std::env::temp_dir().join(format!("fgcd-quiet-test-{}", std::process::id()));
+        let data_dir = std::env::temp_dir().join(format!("lootnap-quiet-test-{}", std::process::id()));
         std::fs::create_dir_all(&data_dir).unwrap();
         assert!(!is_window_wanted(true, &data_dir), "at login");
         assert!(is_window_wanted(false, &data_dir));
@@ -1025,7 +1030,7 @@ mod tests {
     fn only_a_new_user_gets_start_at_login_by_itself() {
         let is_settled = |text| Settings::parse(text).is_login_settled;
         assert!(!is_settled(None), "a new user");
-        assert!(is_settled(Some("{\"looked_for_update\":5}")), "a user from before FGCD turned it on");
+        assert!(is_settled(Some("{\"looked_for_update\":5}")), "a user from before Lootnap turned it on");
         assert!(is_settled(Some("{")), "damaged: it may have been turned off");
         assert!(!is_settled(Some("{\"is_login_settled\":false}")), "it could not be turned on yet");
         let turned_off = Settings { is_login_settled: true, ..Settings::default() };
@@ -1051,7 +1056,7 @@ mod tests {
 
     #[test]
     fn a_second_start_opens_the_window_once() {
-        let data_dir = std::env::temp_dir().join(format!("fgcd-open-test-{}", std::process::id()));
+        let data_dir = std::env::temp_dir().join(format!("lootnap-open-test-{}", std::process::id()));
         std::fs::create_dir_all(&data_dir).unwrap();
         assert!(!take_request(&data_dir, OPEN_REQUEST));
         std::fs::write(data_dir.join(OPEN_REQUEST), "").unwrap();
@@ -1072,7 +1077,7 @@ mod tests {
     #[test]
     fn a_program_that_is_gone_is_not_started_anew() {
         assert!(!is_missing(std::env::current_exe()));
-        assert!(is_missing(Ok("/nonexistent/F G.app/Contents/MacOS/fgcd".into())));
+        assert!(is_missing(Ok("/nonexistent/F G.app/Contents/MacOS/lootnap".into())));
     }
 
     #[test]

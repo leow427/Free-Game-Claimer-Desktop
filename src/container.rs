@@ -1,4 +1,4 @@
-//! FGCD in its container (docs/container.md). Its main window is a web page there (src/web.rs), and the stores' windows are on a
+//! Lootnap in its container (docs/container.md). Its main window is a web page there (src/web.rs), and the stores' windows are on a
 //! desktop that nobody looks at: this finds them, so that the page can show the one that needs the user (page/web-news.ts).
 
 use std::process::Command;
@@ -7,11 +7,11 @@ use serde::Serialize;
 
 /// Said by container/Dockerfile.
 pub fn is_inside() -> bool {
-    std::env::var_os("FGCD_CONTAINER").is_some()
+    std::env::var_os("LOOTNAP_CONTAINER").is_some()
 }
 
 /// How the title of a claim run's window starts while it needs nobody.
-const WORKING: &str = "Free Game Claimer Desktop: ";
+const WORKING: &str = "Lootnap: ";
 
 pub fn working_title(host: &str) -> String {
     format!("{WORKING}{host}")

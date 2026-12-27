@@ -9,6 +9,7 @@ mod container;
 mod extension;
 mod flow;
 mod notify;
+mod old_name;
 mod pages;
 mod report;
 mod schedule;
@@ -30,16 +31,16 @@ use attempts::Log;
 use storage::Storage;
 use upstream::UPSTREAM;
 
-const USAGE: &str = "usage: fgcd [--login]                 run the tray app and open the main window; --login: the tray only
-       fgcd claim [--dry-run] [URL]  claim the free games of every store that is on, or the one Epic product page at
-                                     URL, and exit; --dry-run is Epic only and stops before each order
-       fgcd claim --scheduled        the same without showing a window, if upstream's schedule says it is time
-       fgcd signin STORE             open a store's sign-in page: epic, steam, gog, indiegala or prime
-       fgcd open STORE               open a store to look around with FGCD's sign-in; changes no settings
-       fgcd update [--from VERSION]  put a newer FGCD in this one's place, if there is one; only for an installed FGCD.
-                                     --from: the version that is running, which may be another than this one
-       fgcd version                  print the version of this program
-       fgcd log                      print the claim attempts and their captcha rate";
+const USAGE: &str = "usage: lootnap [--login]                 run the tray app and open the main window; --login: the tray only
+       lootnap claim [--dry-run] [URL]  claim the free games of every store that is on, or the one Epic product page at
+                                        URL, and exit; --dry-run is Epic only and stops before each order
+       lootnap claim --scheduled        the same without showing a window, if upstream's schedule says it is time
+       lootnap signin STORE             open a store's sign-in page: epic, steam, gog, indiegala or prime
+       lootnap open STORE               open a store to look around with Lootnap's sign-in; changes no settings
+       lootnap update [--from VERSION]  put a newer Lootnap in this one's place, if there is one; only for an installed Lootnap.
+                                        --from: the version that is running, which may be another than this one
+       lootnap version                  print the version of this program
+       lootnap log                      print the claim attempts and their captcha rate";
 
 /// Between two looks at a lock.
 const LOCK_TICK: std::time::Duration = std::time::Duration::from_millis(100);
@@ -55,11 +56,26 @@ fn main() {
         return println!("{}", env!("CARGO_PKG_VERSION"));
     }
     let mut context = tauri::generate_context!();
-    // FGCD_DATA_DIR keeps a test build's log and storage apart from the owner's.
-    let test_dir = std::env::var_os("FGCD_DATA_DIR").map(PathBuf::from);
+    // LOOTNAP_DATA_DIR keeps a test build's log and storage apart from the owner's.
+    let test_dir = std::env::var_os("LOOTNAP_DATA_DIR").map(PathBuf::from);
     // The store sessions follow the program's name on macOS, but this identifier elsewhere.
     if cfg!(not(target_os = "macos")) && test_dir.is_some() {
         context.config_mut().identifier.push_str(".test");
+    }
+    // Not a test bundle, whose identifier is another one.
+    let is_lootnap = context.config().identifier == notify::IDENTIFIER;
+    let may_bring_over = is_lootnap && autostart::is_users_own();
+    if is_lootnap && test_dir.is_none() {
+        context.config_mut().identifier = old_name::identifier(may_bring_over, patience(args.first().map(String::as_str))).into();
+    }
+    let is_brought_over = context.config().identifier == notify::IDENTIFIER;
+    // WebKit goes by the app's own identifier, whatever is said here. It would make a new store under it, and the sign-ins under
+    // the old one could never take its place. FGCD itself starts this too: its update is in place, but it restarts only once its
+    // window is closed. It has to hear that from `update`, which opens no page.
+    #[cfg(target_os = "macos")]
+    if may_bring_over && !is_brought_over && !matches!(args.first().map(String::as_str), Some("update" | "log")) {
+        old_name::tell_to_quit();
+        busy("Free Game Claimer Desktop is still running")
     }
     let data_dir = test_dir.unwrap_or_else(|| {
         dirs::data_dir().expect("the user's data directory is known").join(&context.config().identifier)
@@ -86,7 +102,14 @@ fn main() {
                 first.is_none().then(|| tray::ask_to_open(&data_dir))?;
                 lock_of_an_ending_tray(&data_dir)
             });
-            let Some(_lock) = lock else { busy("FGCD is already running") };
+            let Some(_lock) = lock else { busy("Lootnap is already running") };
+            if may_bring_over && is_brought_over {
+                #[cfg(target_os = "macos")]
+                if first.is_some() {
+                    old_name::rename_app();
+                }
+                old_name::bring_over_start_at_login();
+            }
             tray::run(context, &data_dir, open_log(), first.is_some());
         }
         Some("claim") => match claim::parse_args(&args[1..]) {
@@ -125,12 +148,22 @@ fn main() {
     }
 }
 
+/// How long a start waits for an FGCD that is still ending, whose data it takes over. Only the tray does: what it starts
+/// itself comes after it.
+fn patience(command: Option<&str>) -> std::time::Duration {
+    std::time::Duration::from_secs(match command {
+        Some(autostart::LOGIN_FLAG | tray::UPDATED_FLAG) => 10,
+        None => 3,
+        Some(_) => 0,
+    })
+}
+
 /// Only one process uses the stores' webview data store at a time. The main window has one of its own.
 fn lock_webview(data_dir: &Path) -> File {
     lock(data_dir, "webview.lock", "a claim run or a store window is open")
 }
 
-/// `args`: those of `fgcd update`.
+/// `args`: those of `lootnap update`.
 fn is_from(args: &[String]) -> bool {
     matches!(args, [from, _] if from == "--from")
 }
@@ -156,7 +189,7 @@ fn is_held(data_dir: &Path, name: &str) -> bool {
     File::open(data_dir.join(name)).is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
-/// For a second start that has just asked the running FGCD to open its window: that one may be ending and not hear it. None if
+/// For a second start that has just asked the running Lootnap to open its window: that one may be ending and not hear it. None if
 /// it took the request, or still runs after 3 s.
 fn lock_of_an_ending_tray(data_dir: &Path) -> Option<File> {
     for _ in 0..30 {
@@ -174,7 +207,7 @@ fn lock(data_dir: &Path, name: &str, holder: &str) -> File {
 }
 
 fn busy(holder: &str) -> ! {
-    eprintln!("fgcd: {holder}");
+    eprintln!("lootnap: {holder}");
     std::process::exit(EXIT_BUSY)
 }
 
@@ -191,12 +224,12 @@ fn try_lock(data_dir: &Path, name: &str) -> Option<File> {
 }
 
 fn usage(error: &str) -> ! {
-    eprintln!("fgcd: {error}\n{USAGE}");
+    eprintln!("lootnap: {error}\n{USAGE}");
     std::process::exit(EXIT_USAGE)
 }
 
 fn fail(message: &str) -> ! {
-    eprintln!("fgcd: {message}");
+    eprintln!("lootnap: {message}");
     std::process::exit(1)
 }
 
@@ -205,7 +238,7 @@ mod tests {
     use super::*;
 
     fn data_dir(name: &str) -> PathBuf {
-        let data_dir = std::env::temp_dir().join(format!("fgcd-{name}-test-{}", std::process::id()));
+        let data_dir = std::env::temp_dir().join(format!("lootnap-{name}-test-{}", std::process::id()));
         fs::create_dir_all(&data_dir).unwrap();
         data_dir
     }
@@ -224,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn a_start_while_the_old_fgcd_ends_takes_its_place() {
+    fn a_start_while_the_old_lootnap_ends_takes_its_place() {
         let data_dir = data_dir("ending");
         fs::write(data_dir.join(tray::OPEN_REQUEST), "").unwrap();
         let old = try_lock(&data_dir, "tray.lock").unwrap();
@@ -238,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn a_start_that_the_running_fgcd_heard_ends() {
+    fn a_start_that_the_running_lootnap_heard_ends() {
         let data_dir = data_dir("heard");
         let _running = try_lock(&data_dir, "tray.lock").unwrap();
         let begin = std::time::Instant::now();

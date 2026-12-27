@@ -66,12 +66,12 @@ void webkit_web_view_load_request(WebKitWebView *view, WebKitURIRequest *request
 
 __attribute__((constructor(101))) static void check(void) {
     // WebKit's helper processes and programs the app starts get the library too.
-    if (!strstr(program_invocation_short_name, "fgcd")) return;
-    // The owner's sessions belong to the program named fgcd.
-    if (getenv("FAKE_STORE_PORT") && getenv("FGCD_DATA_DIR") && strcmp(program_invocation_short_name, "fgcd")) {
+    if (!strstr(program_invocation_short_name, "lootnap")) return;
+    // The owner's sessions belong to the program named lootnap.
+    if (getenv("FAKE_STORE_PORT") && getenv("LOOTNAP_DATA_DIR") && strcmp(program_invocation_short_name, "lootnap")) {
         fputs("redirect: loaded\n", stderr);
         return;
     }
-    fputs("redirect: needs FAKE_STORE_PORT, FGCD_DATA_DIR and a program not named fgcd\n", stderr);
+    fputs("redirect: needs FAKE_STORE_PORT, LOOTNAP_DATA_DIR and a program not named lootnap\n", stderr);
     _exit(1);
 }

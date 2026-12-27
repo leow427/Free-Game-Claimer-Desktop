@@ -40,7 +40,7 @@ export const browser = {
     permissions: {
         contains: ({ origins = [], permissions = [] }: { origins?: string[]; permissions?: string[] }) =>
             call("hasPermission", { origins, permissions }),
-        // What FGCD grants is fixed, so these never fire.
+        // What Lootnap grants is fixed, so these never fire.
         onAdded: createEvent(),
         onRemoved: createEvent(),
     },
@@ -49,7 +49,7 @@ export const browser = {
         // Only called to keep a browser's worker awake.
         getPlatformInfo: async () => ({}),
         getURL: (path: string) => new URL(path, location.href).href,
-        // FGCD is no extension: nothing opens when it is removed.
+        // Lootnap is no extension: nothing opens when it is removed.
         setUninstallURL: async () => undefined,
         onInstalled: createEvent(),
         onStartup: createEvent(),

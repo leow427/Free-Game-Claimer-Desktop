@@ -1,5 +1,5 @@
 //! What happens to a game whose claim needs the user (docs/plan.md, "The flow for one game"): quiet retries, the
-//! pending state, the notice and the miss. Times are Unix milliseconds. `fgcd claim` keeps the record; the tray
+//! pending state, the notice and the miss. Times are Unix milliseconds. `lootnap claim` keeps the record; the tray
 //! reads it.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -172,7 +172,7 @@ pub struct Told {
     /// Games whose code waits for the user to redeem it, as long as it does.
     #[serde(default)]
     pub codes: BTreeSet<String>,
-    /// That FGCD keeps running when its window is closed.
+    /// That Lootnap keeps running when its window is closed.
     #[serde(default)]
     pub background: bool,
 }
@@ -211,7 +211,7 @@ pub fn notice(pending: Option<&Pending>, told: &mut Told, is_user_present: bool,
     }
     if !untold.is_empty() {
         let titles: Vec<&str> = untold.iter().map(|(_, (title, _))| title.as_str()).collect();
-        let body = format!("FGCD didn't claim these before the giveaway ended: {}.", titles.join(", "));
+        let body = format!("Lootnap didn't claim these before the giveaway ended: {}.", titles.join(", "));
         notices.push(Notice::new("A giveaway is over", body));
     }
     let notice = notices.into_iter().reduce(|first, second| Notice::new(first.title, format!("{}\n{}", first.body, second.body)))?;
@@ -236,7 +236,7 @@ pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: 
     }
     let due: Vec<&str> = signed_out.iter().copied().filter(|store| told.signed_out.insert(store.to_string())).collect();
     (!due.is_empty()).then(|| {
-        let body = format!("{} FGCD can't claim there until you do.", in_menu("Choose \"Sign in\""));
+        let body = format!("{} Lootnap can't claim there until you do.", in_menu("Choose \"Sign in\""));
         Notice::new(format!("Sign in to {}", due.join(", ")), body)
     })
 }
@@ -249,12 +249,12 @@ pub fn code_notice(codes: &[&str], told: &mut Told, is_user_present: bool) -> Op
     }
     let due: Vec<&str> = codes.iter().copied().filter(|title| told.codes.insert(title.to_string())).collect();
     (!due.is_empty()).then(|| {
-        let body = format!("{} FGCD can't do it for you.", in_menu("Choose \"Codes to redeem yourself\""));
+        let body = format!("{} Lootnap can't do it for you.", in_menu("Choose \"Codes to redeem yourself\""));
         Notice::new(format!("Redeem your code for {}", due.join(", ")), body)
     })
 }
 
-/// Whether to tell the user now that FGCD goes on without its window, which they just closed: once ever.
+/// Whether to tell the user now that Lootnap goes on without its window, which they just closed: once ever.
 pub fn is_background_notice_due(was_closed: bool, told: &mut Told, is_user_present: bool) -> bool {
     let is_due = was_closed && !told.background && is_user_present;
     told.background |= is_due;
@@ -285,7 +285,7 @@ mod tests {
         assert_eq!(notice(&["Epic Games"], false), None, "nobody there");
         let first = notice(&["Epic Games"], true).unwrap();
         assert_eq!(first.title, "Sign in to Epic Games");
-        assert!(first.body.starts_with("Choose \"Sign in\" in FGCD's menu: "), "the rest may be cut");
+        assert!(first.body.starts_with("Choose \"Sign in\" in Lootnap's menu: "), "the rest may be cut");
         assert_eq!(notice(&["Epic Games"], true), None, "just told");
         let news = notice(&["Epic Games", "Steam"], true).unwrap().title;
         assert!(news.contains("Steam") && !news.contains("Epic Games"), "{news}");
@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn the_record_is_kept_in_the_data_directory() {
-        let directory = std::env::temp_dir().join(format!("fgcd-flow-test-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("lootnap-flow-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         assert_eq!(Pending::read(&directory), Pending::default(), "none yet");
         let pending = pending_after(1, Some(NOW + DAY));
@@ -405,7 +405,7 @@ mod tests {
         let mut told = Told::default();
         let told_of = notice(Some(&pending), &mut told, true, NOW + DAY).unwrap();
         assert_eq!(told_of.title, "A giveaway is over");
-        assert_eq!(told_of.body, "FGCD didn't claim these before the giveaway ended: Some Game.");
+        assert_eq!(told_of.body, "Lootnap didn't claim these before the giveaway ended: Some Game.");
         assert_eq!(notice(Some(&pending), &mut told, true, NOW + 3 * DAY), None);
     }
 
@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn the_link_is_asked_for_once_each_time_it_is_needed() {
-        // As an FGCD from before the link wrote it.
+        // As a Lootnap from before the link wrote it.
         let mut told: Told = serde_json::from_str(r#"{ "last_notice_at": 1, "missed": [] }"#).unwrap();
         assert!(!is_link_notice_due(false, &mut told, true));
         assert!(!is_link_notice_due(true, &mut told, false), "nobody there");
@@ -493,8 +493,8 @@ mod tests {
     }
 
     #[test]
-    fn that_fgcd_keeps_running_is_told_once_ever() {
-        // As an FGCD from before this notice wrote it.
+    fn that_lootnap_keeps_running_is_told_once_ever() {
+        // As a Lootnap from before this notice wrote it.
         let mut told: Told = serde_json::from_str(r#"{ "last_notice_at": 1, "missed": [] }"#).unwrap();
         assert!(!is_background_notice_due(false, &mut told, true), "the window is open, or ended with an error");
         assert!(!is_background_notice_due(true, &mut told, false), "nobody there");

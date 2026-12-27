@@ -750,26 +750,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fgcd"
-version = "0.1.1"
-dependencies = [
- "block2",
- "dirs",
- "gtk",
- "notify-rust",
- "objc2",
- "objc2-foundation",
- "objc2-user-notifications",
- "semver",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-updater",
- "tauri-winrt-notification",
-]
-
-[[package]]
 name = "field-offset"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1773,6 +1753,26 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lootnap"
+version = "0.2.0"
+dependencies = [
+ "block2",
+ "dirs",
+ "gtk",
+ "notify-rust",
+ "objc2",
+ "objc2-foundation",
+ "objc2-user-notifications",
+ "semver",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-updater",
+ "tauri-winrt-notification",
+]
 
 [[package]]
 name = "mac-notification-sys"

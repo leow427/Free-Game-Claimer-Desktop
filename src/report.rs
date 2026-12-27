@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::Url;
 
 /// The form's inbox also gets the reports of the developer's other apps.
-const SUBJECT: &str = "FGCD bug report";
+const SUBJECT: &str = "Lootnap bug report";
 pub const MAX_LOG_BYTES: u64 = 32 * 1024;
 /// GitHub refuses a new issue's address much longer than this: MAX_REPORT_URL_LENGTH in upstream's utils/problemReport.ts.
 const MAX_ISSUE_URL: usize = 8000;
@@ -44,9 +44,9 @@ struct Fields {
 pub fn make(draft: &Draft, log: Option<&str>) -> Report {
     let contact = Some(draft.contact.trim()).filter(|contact| !contact.is_empty()).map(|contact| format!("Contact: {contact}"));
     let log = match log {
-        None => "FGCD's log: not included".into(),
-        Some("") => "FGCD's log: empty".into(),
-        Some(log) => format!("FGCD's log\n{log}"),
+        None => "Lootnap's log: not included".into(),
+        Some("") => "Lootnap's log: empty".into(),
+        Some(log) => format!("Lootnap's log\n{log}"),
     };
     let message = words(draft).into_iter().chain(contact).chain([facts(draft), log]).collect::<Vec<_>>().join("\n\n");
     Report { fields: Fields { subject: SUBJECT, message, email: reply_to(&draft.contact) }, issue: issue(draft) }
@@ -62,7 +62,7 @@ fn words(draft: &Draft) -> Vec<String> {
 fn facts(draft: &Draft) -> String {
     let (version, system, architecture) = (env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
     let diagnostics = draft.diagnostics.as_ref().map_or("Diagnostics: not included".into(), |text| format!("\nDiagnostics\n{text}"));
-    format!("FGCD: {version}\nSystem: {system}, {architecture}\n{diagnostics}")
+    format!("Lootnap: {version}\nSystem: {system}, {architecture}\n{diagnostics}")
 }
 
 /// Only what looks like an address: Formspree refuses the whole report over a wrong one.
@@ -83,7 +83,7 @@ fn issue(draft: &Draft) -> String {
     // The fence keeps the diagnostics' line breaks. It needs no end.
     let mut body = format!("{}\n\n```\n{}", words(draft).join("\n\n"), facts(draft));
     loop {
-        let mut url = Url::parse(&format!("{}/issues/new", crate::window::REPOSITORY)).expect("FGCD's address is valid");
+        let mut url = Url::parse(&format!("{}/issues/new", crate::window::REPOSITORY)).expect("Lootnap's address is valid");
         url.query_pairs_mut().append_pair("title", draft.about.as_deref().unwrap_or_default()).append_pair("body", &body);
         if url.as_str().len() <= MAX_ISSUE_URL || body.is_empty() {
             return url.into();
@@ -112,14 +112,14 @@ mod tests {
         let system = format!("System: {}, {}", std::env::consts::OS, std::env::consts::ARCH);
         let version = env!("CARGO_PKG_VERSION");
         let anonymous = json!({
-            "_subject": "FGCD bug report",
-            "message": format!("What happened\nIt broke.\n\nFGCD: {version}\n{system}\nDiagnostics: not included\n\nFGCD's log: not included"),
+            "_subject": "Lootnap bug report",
+            "message": format!("What happened\nIt broke.\n\nLootnap: {version}\n{system}\nDiagnostics: not included\n\nLootnap's log: not included"),
         });
         assert_eq!(sent(""), anonymous, "nothing else goes along");
         assert_eq!(sent("  "), anonymous);
-        let named = sent(" some.one+fgcd@mail.example.com ");
-        assert_eq!(named["email"], "some.one+fgcd@mail.example.com");
-        assert!(named["message"].as_str().unwrap().contains("\n\nContact: some.one+fgcd@mail.example.com\n\n"));
+        let named = sent(" some.one+lootnap@mail.example.com ");
+        assert_eq!(named["email"], "some.one+lootnap@mail.example.com");
+        assert!(named["message"].as_str().unwrap().contains("\n\nContact: some.one+lootnap@mail.example.com\n\n"));
         for contact in ["me", "@example.com", "me@", "me@example", "me@example.", "me@.com", "a b@example.com", "a@b@example.com", "me@exa,mple.com", "me@example.com, you@example.com",
             "sam.@example.com", ".sam@example.com", "s..am@example.com", "sam@-example.com", "sam@example-.com", "sam@example.c"] {
             let fields = sent(contact);
@@ -131,18 +131,18 @@ mod tests {
     #[test]
     fn diagnostics_and_the_log_go_along_only_when_switched_on() {
         let off = make(&draft(), None).fields.message;
-        assert!(off.contains("Diagnostics: not included") && off.contains("FGCD's log: not included"));
+        assert!(off.contains("Diagnostics: not included") && off.contains("Lootnap's log: not included"));
         let on = make(&Draft { diagnostics: Some("Epic Games: on".into()), ..draft() }, Some("{\"event\":\"app_quit\"}")).fields.message;
-        assert!(on.contains("Diagnostics\nEpic Games: on") && on.ends_with("FGCD's log\n{\"event\":\"app_quit\"}"));
+        assert!(on.contains("Diagnostics\nEpic Games: on") && on.ends_with("Lootnap's log\n{\"event\":\"app_quit\"}"));
         assert!(!on.contains("not included"));
-        assert!(make(&draft(), Some("")).fields.message.ends_with("FGCD's log: empty"));
+        assert!(make(&draft(), Some("")).fields.message.ends_with("Lootnap's log: empty"));
     }
 
     #[test]
     fn a_report_names_the_warning_it_was_opened_from_and_the_steps() {
         let report = make(&Draft { about: Some("Steam: Needs captcha".into()), steps: "Click it.".into(), ..draft() }, None);
         assert!(report.fields.message.starts_with(
-            "About: Steam: Needs captcha\n\nWhat happened\nIt broke.\n\nSteps to reproduce\nClick it.\n\nFGCD: "
+            "About: Steam: Needs captcha\n\nWhat happened\nIt broke.\n\nSteps to reproduce\nClick it.\n\nLootnap: "
         ));
         assert_eq!(issue_fields(&report)["title"], "Steam: Needs captcha");
     }
@@ -151,9 +151,9 @@ mod tests {
     fn the_public_issue_has_neither_the_address_nor_the_log() {
         let private = Draft { contact: "me@example.com".into(), diagnostics: Some("Epic Games: on".into()), ..draft() };
         let report = make(&private, Some("a line of the log"));
-        assert!(report.issue.starts_with("https://github.com/leow427/Free-Game-Claimer-Desktop/issues/new?"));
+        assert!(report.issue.starts_with("https://github.com/leow427/Lootnap/issues/new?"));
         let body = &issue_fields(&report)["body"];
-        assert!(body.contains("It broke.") && body.contains("Epic Games: on") && body.contains("FGCD: "));
+        assert!(body.contains("It broke.") && body.contains("Epic Games: on") && body.contains("Lootnap: "));
         assert!(!report.issue.contains("example.com") && !body.contains("Contact") && !body.contains("a line of the log"));
     }
 

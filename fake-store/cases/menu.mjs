@@ -7,10 +7,10 @@ import { HOUR, due, epicGame, rested } from "../made-up.mjs";
 import { ACCOUNT } from "../sign-in.mjs";
 import { until } from "../user.mjs";
 
-const MAIN = "Free Game Claimer Desktop";
+const MAIN = "Lootnap";
 const RUN_MS = 3 * 60_000;
-// Neither a menu nor a window of FGCD's own there: cases/page.mjs.
-const isElsewhere = Boolean(process.env.FGCD_CONTAINER);
+// Neither a menu nor a window of Lootnap's own there: cases/page.mjs.
+const isElsewhere = Boolean(process.env.LOOTNAP_CONTAINER);
 
 /** The app as the user starts it, with its main window. */
 async function open(app, storage = rested()) {
@@ -22,7 +22,7 @@ async function open(app, storage = rested()) {
 const menuSays = (user, text, ms = RUN_MS) =>
     until(`"${text}" in the menu`, async () => (await user.menu()).find(({ label }) => label.includes(text)), ms, 1000);
 
-/** FGCD says by itself, within `ms`, that this one game needs the user, who then claims it from the menu. */
+/** Lootnap says by itself, within `ms`, that this one game needs the user, who then claims it from the menu. */
 async function solveFromMenu(store, app, title, ms) {
     // It ends too soon to wait for more quiet tries.
     store.games = [epicGame(title, { captchaMs: 24 * HOUR, endsInDays: 1 })];
@@ -30,7 +30,7 @@ async function solveFromMenu(store, app, title, ms) {
     const { main } = await open(app, due());
     await user.close(main);
     const notice = await user.notice(`${title} needs you`, ms);
-    ok(notice.body.startsWith(`Choose "Claim ${title}" in FGCD's menu: `), notice.body);
+    ok(notice.body.startsWith(`Choose "Claim ${title}" in Lootnap's menu: `), notice.body);
     ok(!(await user.windows()).some(({ isOnTop }) => isOnTop), "the store's window came up by itself");
     await menuSays(user, `Needs you: ${title}`);
     // Grey until that run is over.
@@ -53,8 +53,8 @@ export const cases = [
             const { run, main } = await open(app);
             await app.user.close(main);
             await app.user.gone(MAIN);
-            const { title } = await app.user.notice("FGCD keeps running");
-            equal(title, "FGCD keeps running");
+            const { title } = await app.user.notice("Lootnap keeps running");
+            equal(title, "Lootnap keeps running");
             await app.user.choose("Claim now");
             // No second run during the first.
             await until("a grey Claim now", async () => (await app.user.menu()).some(({ label, isEnabled }) => label === "Claim now" && !isEnabled), 10_000);
@@ -86,7 +86,7 @@ export const cases = [
             store.games = [epicGame("Lantern Keeper")];
             store.signedIn.delete("epic");
             const { main } = await open(app, { ...rested(), "local:epicLoggedIn": false });
-            await app.user.reads(main, "Epic Games: you're not signed in, so FGCD can't claim its free games.");
+            await app.user.reads(main, "Epic Games: you're not signed in, so Lootnap can't claim its free games.");
             await menuSays(app.user, "Signed out, choose Sign in: Epic Games");
             await app.user.choose("Sign in", "Epic Games (signed out)");
             const window = await app.user.window("Sign in to Epic Games");
@@ -130,7 +130,7 @@ export const cases = [
             const { main } = await open(app, due());
             await app.user.close(main);
             const notice = await app.user.notice("Sign in to Epic Games", RUN_MS);
-            ok(notice.body.startsWith('Choose "Sign in" in FGCD\'s menu: '), notice.body);
+            ok(notice.body.startsWith('Choose "Sign in" in Lootnap\'s menu: '), notice.body);
             deepEqual(store.orders, []);
         },
     },
@@ -159,13 +159,13 @@ export const cases = [
             await user.reads(window, "Sent. Thank you for the report.");
             equal(store.reports.length, 1);
             const [{ message, ...others }] = store.reports;
-            deepEqual(others, { _subject: "FGCD bug report" }, "it is anonymous");
-            for (const part of ["The lantern went out.", "Diagnostics\nExtension: ", "FGCD's log: not included"]) ok(message.includes(part), message);
+            deepEqual(others, { _subject: "Lootnap bug report" }, "it is anonymous");
+            for (const part of ["The lantern went out.", "Diagnostics\nExtension: ", "Lootnap's log: not included"]) ok(message.includes(part), message);
             // The button in the header, with an empty form.
             await user.click(window, "Close");
             await user.click(window, "Report a bug");
             await user.type(window, "Your email, if you'd like a reply (optional)", "someone@example.com");
-            await user.reads(window, "your words, your email address, FGCD's version");
+            await user.reads(window, "your words, your email address, Lootnap's version");
             ok(!(await user.read(window)).includes("Thank you for the report."));
         },
     },
@@ -181,7 +181,7 @@ export const cases = [
             equal(await run.ended, 0);
             await until("the order", () => store.orders.length > 0, RUN_MS);
             await until("the end of the run", () => app.user.processes.size === 0, RUN_MS);
-            ok(app.stored()["fgcd:lastRun"].summary.includes("claimed: Lantern Keeper"));
+            ok(app.stored()["lootnap:lastRun"].summary.includes("claimed: Lantern Keeper"));
         },
     },
     {

@@ -1,4 +1,4 @@
-// FGCD's own hidden page: runs upstream's background.ts, hands it the events a browser would, and tells Rust when it
+// Lootnap's own hidden page: runs upstream's background.ts, hands it the events a browser would, and tells Rust when it
 // has nothing left to do.
 import { browser } from "./background-browser";
 import { call, hasCallsWaiting, sayAlive, storeFetch } from "./host";
@@ -56,7 +56,7 @@ function codeHandedOn(code: Parameters<typeof keepCode>[0]): void {
     void keepCode(code);
 }
 
-Object.assign(globalThis, { __fgcd: { receive, storageChanged, codeHandedOn } });
+Object.assign(globalThis, { __lootnap: { receive, storageChanged, codeHandedOn } });
 
 function reportWhenIdle(): void {
     if (background.isRunInProgress || messagesOpen > 0 || hasCallsWaiting()) {
@@ -73,7 +73,7 @@ async function start(): Promise<void> {
     await definition.main();
     if (installed) {
         // As in a browser, an error in its listener stops nothing else and does not bring the event back.
-        await browser.runtime.onInstalled.emit(installed).catch((error: unknown) => console.error("[fgcd] onInstalled failed:", error));
+        await browser.runtime.onInstalled.emit(installed).catch((error: unknown) => console.error("[lootnap] onInstalled failed:", error));
         await call("installed");
     }
     if (message) await browser.runtime.onMessage.emit(message, {});

@@ -36,7 +36,7 @@ pub struct View {
     pub is_unreadable: bool,
     /// It cannot be read because it is damaged, so the user may start anew without it.
     pub is_damaged: bool,
-    /// The user does not let FGCD show notifications.
+    /// The user does not let Lootnap show notifications.
     pub is_muted: bool,
     pub needs_user: bool,
     pub is_busy: bool,
@@ -65,7 +65,7 @@ impl View {
 }
 
 pub fn unreadable_view(is_claiming: bool, is_damaged: bool) -> View {
-    let why = if is_damaged { "FGCD's settings file is damaged" } else { "Cannot read storage.json" };
+    let why = if is_damaged { "Lootnap's settings file is damaged" } else { "Cannot read storage.json" };
     let status = vec![format!("{why}, so nothing is claimed")];
     View { status, is_unreadable: true, is_damaged, needs_user: true, is_claiming, ..View::default() }
 }
@@ -121,11 +121,11 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         status.push(if own.automatic {
             schedule::next_check_line(storage, own.is_online, own.now)
         } else {
-            "Claim automatically is off, so FGCD checks nothing by itself".into()
+            "Claim automatically is off, so Lootnap checks nothing by itself".into()
         });
     }
     if own.is_muted {
-        status.push("Notifications are off, so FGCD can't tell you when it needs you".into());
+        status.push("Notifications are off, so Lootnap can't tell you when it needs you".into());
     }
     if !waiting.is_empty() {
         let titles: Vec<&str> = waiting.iter().map(|(_, title)| *title).collect();
@@ -225,7 +225,7 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
     }
     menu = menu
         .separator()
-        .text("open", "Open FGCD")
+        .text("open", "Open Lootnap")
         .item(&MenuItemBuilder::with_id("claim", "Claim now").enabled(!view.is_busy).build(app)?);
     for (title, page) in &view.waiting {
         let item = MenuItemBuilder::with_id(format!("claim-{page}"), format!("Claim {title}"));
@@ -264,7 +264,7 @@ mod tests {
     const NEXT: &str = "Next check within the hour";
 
     fn storage(values: &[(&str, Value)]) -> Storage {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         for (key, value) in values {
             storage.set(key, value.clone()).unwrap();
@@ -317,16 +317,16 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_says_when_fgcd_cannot_do_its_job() {
+    fn the_menu_says_when_lootnap_cannot_do_its_job() {
         let storage = storage(&[]);
         let of = |own: Own| view(&storage, None, &[], &own);
         let off = of(Own { automatic: false, ..OWN });
-        assert_eq!(off.status, ["No run yet", "Claim automatically is off, so FGCD checks nothing by itself"]);
+        assert_eq!(off.status, ["No run yet", "Claim automatically is off, so Lootnap checks nothing by itself"]);
         let muted = of(Own { is_muted: true, ..OWN });
-        assert_eq!(muted.status, ["No run yet", NEXT, "Notifications are off, so FGCD can't tell you when it needs you"]);
+        assert_eq!(muted.status, ["No run yet", NEXT, "Notifications are off, so Lootnap can't tell you when it needs you"]);
         assert!(!muted.needs_user);
         let moved = of(Own { is_moved: true, ..OWN });
-        assert_eq!(moved.status, ["No run yet", "FGCD was moved. Quit it and open it again."]);
+        assert_eq!(moved.status, ["No run yet", "Lootnap was moved. Quit it and open it again."]);
         assert!(moved.needs_user);
     }
 
@@ -422,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_is_busy_with_what_an_earlier_fgcd_left_running() {
+    fn the_menu_is_busy_with_what_an_earlier_lootnap_left_running() {
         let view = view(&storage(&[("local:epicLoggedIn", json!(false))]), Some(crate::tray::ELSEWHERE), &[], &OWN);
         assert_eq!(view.status, ["Still busy with something from before…"]);
         assert!(view.is_busy && !view.needs_user, "it may be renewing the sign-in");

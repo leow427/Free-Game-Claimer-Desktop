@@ -11,7 +11,7 @@ import { wayIn } from "./way-in/index.mjs";
 const LIMIT_MS = 8 * 60_000;
 const LONG_LIMIT_MS = 25 * 60_000;
 const EXE = process.platform === "win32" ? ".exe" : "";
-const PREFIX = "fgcd-fake-store-";
+const PREFIX = "lootnap-fake-store-";
 const { version: upstreamVersion } = JSON.parse(
     readFileSync(join(import.meta.dirname, "..", "upstream", "wxt-dev-wxt", "package.json"), "utf8"));
 
@@ -36,7 +36,7 @@ class Run {
             this.child.on("close", (code) => {
                 clearTimeout(limit);
                 this.isOver = true;
-                app.output += `$ fgcd ${args.join(" ")}\n${this.#output}${this.#complaints}`;
+                app.output += `$ lootnap ${args.join(" ")}\n${this.#output}${this.#complaints}`;
                 if (this.isLate) reject(new Error("the app did not end"));
                 else if (!wayIn.isLoaded(this.#complaints)) reject(new Error("the app did not take the redirect"));
                 else resolve(code);
@@ -61,7 +61,7 @@ class Run {
     async result() {
         const code = await this.ended;
         if (code !== 0 && !this.isKilled) throw new Error(`the app ended with ${code}`);
-        const summary = this.#output.match(/^fgcd claim: (.*)$/m)?.[1] ?? "";
+        const summary = this.#output.match(/^lootnap claim: (.*)$/m)?.[1] ?? "";
         const claimed = summary.split("; ").find((part) => part.startsWith("claimed: "))?.slice(9).split(", ").toSorted() ?? [];
         return { summary, claimed, events: this.events() };
     }
@@ -83,7 +83,7 @@ export class App {
         mkdirSync(app.dir, { recursive: true });
         copyFileSync(program, app.exe, constants.COPYFILE_FICLONE);
         // Without its version stored upstream would first list the games as after an installation.
-        app.store({ "fgcd:format": 1, "fgcd:upstreamVersion": upstreamVersion, "local:steamCheck": false, "local:indieGalaCheck": true });
+        app.store({ "lootnap:format": 1, "lootnap:upstreamVersion": upstreamVersion, "local:steamCheck": false, "local:indieGalaCheck": true });
         apps.add(app);
         return app;
     }
@@ -101,7 +101,7 @@ export class App {
 
     environment() {
         const ways = wayIn.environment({ work: this.work, dir: this.dir, name: this.name, port: this.server.port, userPort: this.user.port });
-        return { ...process.env, FGCD_DATA_DIR: this.dir, ...ways };
+        return { ...process.env, LOOTNAP_DATA_DIR: this.dir, ...ways };
     }
 
     /** Any command, such as ["signin", "epic"]; none at all is the app with its icon. `storage`: only for the first process. */

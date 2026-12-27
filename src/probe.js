@@ -1,4 +1,4 @@
-// Reads the store window's state for fgcd's attempt log. Evaluated from Rust every second; returns a
+// Reads the store window's state for lootnap's attempt log. Evaluated from Rust every second; returns a
 // JSON string. Selectors and labels are upstream's, under upstream/wxt-dev-wxt/entrypoints/.
 // Only structure and Epic's own labels are read: no query strings, names or cookies leave the page.
 (() => {

@@ -7,11 +7,11 @@ import { openLink } from "./window-links";
 import { withWindowTexts } from "./window-texts";
 
 // From Rust, like the page's first values.
-declare const __fgcdGiftBox: string | null;
-declare const __fgcdStartsAtLogin: boolean | null;
-declare const __fgcdClock: string | null;
+declare const __lootnapGiftBox: string | null;
+declare const __lootnapStartsAtLogin: boolean | null;
+declare const __lootnapClock: string | null;
 
-const hourCycle = __fgcdClock ?? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle;
+const hourCycle = __lootnapClock ?? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle;
 
 type Message = { action: string; data?: any };
 
@@ -70,7 +70,7 @@ async function sendMessage({ action, data }: Message): Promise<unknown> {
         case "recheckLogins":
             return undefined;
         default:
-            throw new Error(`FGCD does not know the popup's message ${action}`);
+            throw new Error(`Lootnap does not know the popup's message ${action}`);
     }
 }
 
@@ -78,12 +78,12 @@ export const browser = {
     action: { setBadgeText: ({ text }: { text: string }) => call("badge", { text }) },
     alarms: { get: async (name: string) => (await call("alarmGet", { name })) ?? undefined },
     // English, with the 12 or 24 hours of the user's system.
-    i18n: { ...createI18n(withWindowTexts(catalog, __fgcdGiftBox, __fgcdStartsAtLogin)), getUILanguage: () => `en-u-hc-${hourCycle}` },
-    // Upstream asks only for its own stores' sites, which FGCD all has, and for notifications.
+    i18n: { ...createI18n(withWindowTexts(catalog, __lootnapGiftBox, __lootnapStartsAtLogin)), getUILanguage: () => `en-u-hc-${hourCycle}` },
+    // Upstream asks only for its own stores' sites, which Lootnap all has, and for notifications.
     permissions: { contains: isGranted, request, onAdded: onReturn, onRemoved: never },
     runtime: {
         // No web store's, so upstream never asks for a review there.
-        id: "fgcd",
+        id: "lootnap",
         getManifest: () => ({ version: import.meta.env.UPSTREAM_VERSION }),
         sendMessage,
     },

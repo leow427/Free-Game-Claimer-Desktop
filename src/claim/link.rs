@@ -9,7 +9,7 @@ use crate::storage::Storage;
 use crate::upstream::{https_host, store_host};
 
 /// The page of an offer that was not claimed for it, without its query.
-pub const LINK_PAGE_KEY: &str = "fgcd:epicLinkPage";
+pub const LINK_PAGE_KEY: &str = "lootnap:epicLinkPage";
 
 /// When upstream last tried each of Prime Gaming's offers, by its link.
 pub const ATTEMPTS_KEY: &str = "local:primeGamingClaimAttempts";
@@ -75,7 +75,7 @@ mod tests {
     #[test]
     fn the_link_is_asked_for_while_its_offer_can_be_claimed() {
         let needed = |changes: &[(&str, Value)]| {
-            let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+            let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
             storage.keep_nothing();
             let needed = [
                 (LINK_PAGE_KEY, json!(PAGE)),
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn offers_for_epic_are_tried_again_once_the_account_is_linked() {
-        let mut storage = Storage::open("/nonexistent/fgcd/storage.json".into()).unwrap();
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
         let [epic, amazon] = ["https://luna.amazon.com/claims/b-epic/dp/2", "https://luna.amazon.com/claims/c-aga/dp/3"];
         let at = "2026-12-23T00:00:00.000Z";

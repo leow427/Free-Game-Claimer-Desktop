@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn store_hosts_are_upstreams_own_list() {
         assert_eq!(store_host("https://luna.amazon.de/claims/home").as_deref(), Some("luna.amazon.de"));
-        for address in ["https://svitspindler.com/", "http://www.gog.com/", "https://www.gog.com.evil.example/", "fgcd://localhost/"] {
+        for address in ["https://svitspindler.com/", "http://www.gog.com/", "https://www.gog.com.evil.example/", "lootnap://localhost/"] {
             assert_eq!(store_host(address), None, "{address}");
         }
     }
@@ -178,7 +178,7 @@ mod tests {
 
     /// Names the bundle does not check: upstream's code runs on without them, and only claims stop or go unseen.
     #[test]
-    fn upstream_still_uses_the_names_fgcd_relies_on() {
+    fn upstream_still_uses_the_names_lootnap_relies_on() {
         let mut keys: Vec<String> = Vec::new();
         for file in files_in(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
             let source = std::fs::read_to_string(file).unwrap();
@@ -194,7 +194,7 @@ mod tests {
             assert!(bundle.contains(&format!("\"{key}\"")), "storage key {key}");
         }
         for code in [
-            // The messages FGCD sends upstream's background, and the one it takes a claim's start from.
+            // The messages Lootnap sends upstream's background, and the one it takes a claim's start from.
             r#"request.action === "claim")"#,
             r#"request.action === "retryEpicClaim")"#,
             r#"request.action === "claimListedGame")"#,

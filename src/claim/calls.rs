@@ -65,7 +65,7 @@ impl Host {
                 self.reply_to_page(call);
                 Ok(Value::Null)
             }
-            // `fgcd claim <address>`: the run before it only lists.
+            // `lootnap claim <address>`: the run before it only lists.
             "storageGet" if call["key"] == "local:listOnly" && self.product.is_some() => Ok(json!(true)),
             "storageGet" => {
                 let key = extension_key(text("key")?)?;
@@ -135,7 +135,7 @@ impl Host {
                 self.close_tab(tab_id(call));
                 Ok(Value::Null)
             }
-            // Upstream asks whether the user is in the browser before it selects a tab in a quiet run. FGCD shows
+            // Upstream asks whether the user is in the browser before it selects a tab in a quiet run. Lootnap shows
             // none there, so the answer is yes, which is also upstream's when it cannot tell.
             "lastFocusedWindow" => Ok(json!({ "focused": true })),
             "windowUpdate" => {
@@ -152,7 +152,7 @@ impl Host {
     fn start(&mut self) -> Value {
         self.background_state.is_started = true;
         // Upstream's default is once a day, on a new date. Its own rule that a game is tried again only a day later
-        // (three hours when it ends soon) then often skips the next day's run, so FGCD looks more often.
+        // (three hours when it ends soon) then often skips the next day's run, so Lootnap looks more often.
         self.store_if_unset("local:claimFrequency", json!(UPSTREAM.claim_frequency));
         let installed = installed_event(self.storage.get(INSTALLED_KEY).as_str(), &UPSTREAM.version);
 
@@ -194,7 +194,7 @@ impl Host {
         // own, scripts included.
         let tab = match open {
             Some(id) => Ok(id),
-            None => self.open_window(&format!("https://{host}/robots.txt"), "FGCD", false, &[], Some(host.clone())),
+            None => self.open_window(&format!("https://{host}/robots.txt"), "Lootnap", false, &[], Some(host.clone())),
         };
         match tab {
             Ok(id) => {
@@ -335,7 +335,7 @@ mod tests {
 
     #[test]
     fn a_window_opened_at_any_moment_of_the_first_start_shows_the_welcome() {
-        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-version-test-missing/storage.json")).unwrap();
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-version-test-missing/storage.json")).unwrap();
         storage.keep_nothing();
         for (key, value) in version_values(installed_event(None, "2.0").as_ref(), "2.0") {
             storage.set(key, value).unwrap();
@@ -351,7 +351,7 @@ mod tests {
     /// U33.2
     #[test]
     fn a_welcome_the_user_answered_does_not_come_back() {
-        let mut storage = Storage::open(std::env::temp_dir().join("fgcd-welcome-test-missing/storage.json")).unwrap();
+        let mut storage = Storage::open(std::env::temp_dir().join("lootnap-welcome-test-missing/storage.json")).unwrap();
         storage.keep_nothing();
         assert!(!is_answered_welcome(&storage, WELCOME_KEY, &json!(true)));
         storage.set(WELCOME_KEY, json!(false)).unwrap();

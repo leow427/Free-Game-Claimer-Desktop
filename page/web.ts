@@ -5,4 +5,4 @@ import { hello } from "./web-live";
 import "./web-panel";
 import "./web.css";
 
-Object.assign((globalThis as any).__fgcd, { hello, desktop, menu: (news: { menu: Menu; stores: Store[] }) => tell(news) });
+Object.assign((globalThis as any).__lootnap, { hello, desktop, menu: (news: { menu: Menu; stores: Store[] }) => tell(news) });

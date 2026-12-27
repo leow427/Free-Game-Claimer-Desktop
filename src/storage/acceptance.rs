@@ -7,7 +7,7 @@ use serde_json::json;
 
 #[test]
 fn a_value_that_was_not_saved_is_not_read_back() {
-    let directory = std::env::temp_dir().join(format!("fgcd-unsaved-test-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("lootnap-unsaved-test-{}", std::process::id()));
     let path = directory.join("storage.json");
     let mut storage = Storage::open(path.clone()).unwrap();
     storage.set("local:counter", json!(1)).unwrap();

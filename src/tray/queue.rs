@@ -157,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_waits_for_what_an_earlier_fgcd_left_running() {
+    fn a_click_waits_for_what_an_earlier_lootnap_left_running() {
         let mut queue = Queue::default();
         let text = "Your claim run will start when what still runs from before is over.";
         assert_eq!(queue.ask(claim(&["claim"]), Some(&Asked::new(&[], ELSEWHERE))), Answer::Say(text.into()));
