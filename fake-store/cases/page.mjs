@@ -182,6 +182,9 @@ export const cases = [
         await visitor.button("Report a bug").first().click();
         await visitor.page.getByLabel("What happened?").fill("The lantern went out.");
         await visitor.picture("a bug report on the page");
+        await visitor.context.route("https://formspree.io/**", (route) => route.abort(), { times: 1 });
+        await visitor.button("Send report").click();
+        await visitor.reads("Couldn't send the report.");
         const [tab] = await Promise.all([visitor.page.waitForEvent("popup"), visitor.button("Report on GitHub instead").click()]);
         await tab.waitForURL(/^https:\/\/github\.com\/leow427\/Free-Game-Claimer-Desktop\/issues\/new\?.*lantern/);
         await tab.close();
