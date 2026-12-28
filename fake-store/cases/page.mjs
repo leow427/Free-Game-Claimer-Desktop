@@ -172,6 +172,36 @@ export const cases = [
         await visitor.panel(false, 60_000);
         equal(app.stored()["local:epicLoggedIn"], true);
     }),
+    onPage("paste with the keyboard, also on a Mac", { storage: { ...rested(), "local:epicLoggedIn": false } }, async ({ store, user, visitor }) => {
+        store.signedIn.delete("epic");
+        await visitor.context.grantPermissions(["clipboard-read", "clipboard-write"]);
+        // What noVNC knows a Mac by.
+        await visitor.context.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "MacIntel" }));
+        await visitor.signIn();
+        await visitor.page.locator("li", { hasText: "Epic Games" }).getByRole("button", { name: "Sign in" }).click();
+        await visitor.panel();
+        const window = await user.window("Sign in to Epic Games");
+        await user.reads(window, "Password");
+        const { keyboard } = visitor.page;
+        await visitor.clickOn(user, window, "Email Address");
+        await user.holds(window, "Email Address", "");
+        await visitor.page.evaluate((text) => navigator.clipboard.writeText(text), ACCOUNT.email);
+        await keyboard.press("Control+v");
+        await user.holds(window, "Email Address", ACCOUNT.email);
+
+        await visitor.clickOn(user, window, "Password");
+        await user.holds(window, "Password", "");
+        await keyboard.down("Meta");
+        await keyboard.press("v");
+        // Only a real Mac's browser pastes at Command+V.
+        await visitor.page.evaluate((text) => {
+            const clipboardData = new DataTransfer();
+            clipboardData.setData("text/plain", text);
+            document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+        }, ACCOUNT.password);
+        await keyboard.up("Meta");
+        await user.holds(window, "Password", ACCOUNT.password);
+    }),
     onPage("a window the user closes, and a bug report", {}, async ({ store, user, visitor }) => {
         // As Safari does it: a tab opens only straight from the click.
         await visitor.page.addInitScript(() => {
