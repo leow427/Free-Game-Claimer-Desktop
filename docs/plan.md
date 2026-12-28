@@ -427,8 +427,10 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
   signed, notarized and for both processors. **After:** the public files are the same bytes.
 - **On the owner's Mac** the public disk image replaced a local build of 4.4.0 by hand. All settings and all five recorded sign-ins stayed.
 - **`codesign --verify` inside Claude Code's sandbox calls a good app "modified".** Outside it the same app is valid.
-- **Not tried:** a check or a claim at a real store with 4.4.0, Fab with a real account, the update from 0.2.0 to 0.3.0 with the public files,
-  and the installers for Windows and Ubuntu opened by hand.
+- **The first check at real stores with 4.4.0 worked** (the same day, on the owner's Mac, Claim now): Steam, GOG, IndieGala and Prime Gaming each
+  "OK" in 19 s and still signed in. All 16 games on their lists had been claimed before, so it ended "nothing to claim". Epic is off there.
+- **Not tried:** a claim at a real store with 4.4.0, anything at Epic with it, Fab with a real account, the update from 0.2.0 to 0.3.0 with
+  the public files, and the installers for Windows and Ubuntu opened by hand.
 
 ## The website (Dec 24 2026, new design Dec 27 2026)
 
