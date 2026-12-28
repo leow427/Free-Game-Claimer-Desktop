@@ -3,6 +3,12 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { HOUR, due, epicGame, freebie } from "../made-up.mjs";
 
+/** Upstream asks the stores at the same time, so the game of either may come first in the summary. This puts it in alphabetical order. */
+const sorted = (summary) => summary.split("; ").map((part) => {
+    const [result, titles] = part.split(": ");
+    return `${result}: ${titles?.split(", ").toSorted().join(", ")}`;
+}).toSorted().join("; ");
+
 export const cases = [
     {
         name: "scheduled runs",
@@ -43,7 +49,7 @@ export const cases = [
             store.games = [epicGame("Lantern Keeper")];
             store.freebies = [freebie("Paper Harbor")];
             store.library = new Set(["lantern-keeper", "paper-harbor"]);
-            equal((await app.run()).summary, "already owned: Lantern Keeper, Paper Harbor");
+            equal(sorted((await app.run()).summary), "already owned: Lantern Keeper, Paper Harbor");
             deepEqual(store.orders, []);
         },
     },
@@ -53,7 +59,7 @@ export const cases = [
             store.games = [epicGame("Lantern Keeper")];
             store.freebies = [freebie("Paper Harbor")];
             store.signedIn.clear();
-            equal((await app.run()).summary, "not signed in, so not claimed: Lantern Keeper, Paper Harbor");
+            equal(sorted((await app.run()).summary), "not signed in, so not claimed: Lantern Keeper, Paper Harbor");
             deepEqual(store.orders, []);
         },
     },
@@ -62,7 +68,7 @@ export const cases = [
         async play({ store, app }) {
             store.games = [epicGame("Silent Door", { isDead: true })];
             store.freebies = [freebie("Paper Harbor")];
-            equal((await app.run()).summary, "not tried, its page did not load or answer: Silent Door; claimed: Paper Harbor");
+            equal(sorted((await app.run()).summary), "claimed: Paper Harbor; not tried, its page did not load or answer: Silent Door");
             deepEqual(store.orders, ["paper-harbor"]);
         },
     },
