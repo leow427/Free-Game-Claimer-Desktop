@@ -80,7 +80,8 @@ fn platforms_on(host: &str) -> Vec<&'static str> {
 }
 
 /// The messages each store's content script sends its background. Left out on purpose: `claim`, `retryEpicClaim`,
-/// `claimListedGame`, `updateFrequency`, `updateActive` and `recheckLogins`, which only upstream's popup sends.
+/// `claimListedGame`, `updateFrequency`, `updateActive`, `recheckLogins` and `dismissHealthWarning`, which only upstream's
+/// popup sends.
 fn actions_on(host: &str) -> &'static [&'static str] {
     match host {
         "store.epicgames.com" | "www.epicgames.com" => &[
@@ -94,7 +95,14 @@ fn actions_on(host: &str) -> &'static [&'static str] {
             "epicClaimPageError",
             "epicClaimNotFree",
             "epicClaimPriced",
+            "epicClaimPageLeft",
+            "epicOrderPlaced",
+            "epicGateWaiting",
+            "epicGateLeft",
+            "epicCheckoutTurn",
         ],
+        // Its background asks the rest of it by itself, and records what it claimed.
+        "www.fab.com" => &["fabCheckoutTask", "fabCheckoutStarted", "fabCheckoutCaptcha", "fabCheckoutEnd", "epicOrderPlaced", "showStalledCheckout"],
         "store.steampowered.com" => &[
             "claimFreeGames",
             "steamClaimNoFreeOffer",
@@ -108,7 +116,7 @@ fn actions_on(host: &str) -> &'static [&'static str] {
         "www.indiegala.com" => &["wheelSignedOut", "wheelSpun", "giftKeysRead"],
         "account.microsoft.com" | "www.microsoft.com" | "legacygames.com" | "promo.legacygames.com" => &["pendingRedemption"],
         // Prime Gaming's claims pages, on gaming.amazon.com and each country's Luna site.
-        _ if platforms_on(host).contains(&"Prime Gaming") => &["claimFreeGames", "pendingRedemption"],
+        _ if platforms_on(host).contains(&"Prime Gaming") => &["claimFreeGames", "pendingRedemption", "primeClaimNotTried"],
         _ => &[],
     }
 }
@@ -126,10 +134,16 @@ pub fn check_message(host: &str, message: &Value) -> Result<Value, &'static str>
     }
     let is_own_platform = || data["platform"].as_str().is_some_and(|platform| platforms.contains(&platform));
     match action {
+        _ if host == "www.fab.com" && !actions_on(host).contains(&action) => return Err("message not on this store's list"),
         "closeTab" => {}
+        "reportHealth" if !data["offerUrl"].is_null() && !is_prime_offer(&data["offerUrl"]) => return Err("report without its offer"),
         "reportHealth" | "claimConfirmed" if is_own_platform() => {}
         "reportHealth" | "claimConfirmed" => return Err("report for another store"),
         "claimFreeGames" if !are_games_of(&data["freeGames"], &platforms) => return Err("games of an unknown shape"),
+        "epicGateWaiting" if !is_gate(data) => return Err("gate of an unknown shape"),
+        "fabCheckoutEnd" if !is_checkout_end(data) => return Err("checkout's end of an unknown shape"),
+        "epicClaimPageLeft" if !data["note"].is_string() => return Err("note of an unknown shape"),
+        "primeClaimNotTried" if !is_prime_offer(&data["offerUrl"]) => return Err("report without its offer"),
         _ if actions_on(host).contains(&action) => {}
         _ => return Err("message not on this store's list"),
     }
@@ -152,6 +166,24 @@ fn are_games_of(games: &Value, platforms: &[&str]) -> bool {
     })
 }
 
+/// Epic's gate as the page tells of it. `since` is left out once the user has set its warning aside.
+fn is_gate(data: &Value) -> bool {
+    let is_time = data["since"].is_null() || data["since"].is_number();
+    data["hasBeenVisible"].is_boolean() && data["wasShown"].is_boolean() && is_time && data["note"].is_string()
+}
+
+/// utils/fabCheckout.ts, FabCheckoutEnd.
+fn is_checkout_end(data: &Value) -> bool {
+    const KINDS: [&str; 6] = ["ordered", "notFree", "changed", "unfinished", "captcha", "captured"];
+    data["kind"].as_str().is_some_and(|kind| KINDS.contains(&kind)) && data["note"].is_string()
+}
+
+/// The background puts its report under the offer's address.
+fn is_prime_offer(url: &Value) -> bool {
+    let url = url.as_str().and_then(|url| Url::parse(url).ok());
+    url.as_ref().and_then(https_host).is_some_and(is_prime_page)
+}
+
 pub fn may_read(host: &str, key: &str) -> bool {
     let platforms = platforms_on(host);
     let Some(key) = key.strip_prefix("local:").filter(|_| !platforms.is_empty()) else {
@@ -160,6 +192,8 @@ pub fn may_read(host: &str, key: &str) -> bool {
     match key {
         "counter" => true,
         "epicGames" => platforms.contains(&"Epic Games"),
+        // It keeps the mark of a giveaway that is already claimed.
+        "gogGames" => host == "www.gog.com",
         "primeGamingGames" | "primeGamingClaimEpic" | "primeGamingClaimGog" | "primeGamingClaimWindows"
         | "primeGamingClaimAmazonGames" | "primeGamingClaimLegacy" => is_prime_page(host),
         "pendingMicrosoftRedeemCode" => host.ends_with(".microsoft.com"),
@@ -212,7 +246,7 @@ mod tests {
         let mut hosts = UPSTREAM.hosts.clone();
         hosts.push("evil.example".into());
         for host in &hosts {
-            for action in ["claim", "retryEpicClaim", "claimListedGame", "updateFrequency", "updateActive", "recheckLogins"] {
+            for action in ["claim", "retryEpicClaim", "claimListedGame", "updateFrequency", "updateActive", "recheckLogins", "dismissHealthWarning"] {
                 assert!(check_message(host, &message(action, json!({}))).is_err(), "{action} on {host}");
             }
             for key in ["local:epicClaimed", "local:epicCheck", "local:active", "local:listOnly", "local:lastOpened", "lootnap:alarms"] {
@@ -254,6 +288,41 @@ mod tests {
     }
 
     #[test]
+    fn a_gate_and_an_offer_are_told_in_upstreams_shape() {
+        let is_taken = |host: &str, action: &str, data: Value| check_message(host, &message(action, data)).is_ok();
+        let gate = |data: Value| is_taken(EPIC, "epicGateWaiting", data);
+        assert!(gate(json!({ "hasBeenVisible": true, "wasShown": false, "since": 1.8e12, "note": "a gate" })));
+        assert!(gate(json!({ "hasBeenVisible": true, "wasShown": false, "note": "a gate" })), "the user set the warning aside");
+        assert!(!gate(json!({ "hasBeenVisible": 1, "wasShown": false, "note": "" })));
+        assert!(!gate(json!({ "hasBeenVisible": true, "wasShown": false, "since": "now", "note": "" })));
+        assert!(!gate(Value::Null));
+        assert!(is_taken(EPIC, "epicClaimPageLeft", json!({ "note": "Get 0s" })));
+        assert!(!is_taken(EPIC, "epicClaimPageLeft", json!({ "note": {} })));
+        let luna = "luna.amazon.com";
+        for (action, more) in [("primeClaimNotTried", json!({})), ("reportHealth", json!({ "platform": "Prime Gaming" }))] {
+            let of = |offer: Value| {
+                let mut data = more.clone();
+                data["offerUrl"] = offer;
+                is_taken(luna, action, data)
+            };
+            assert!(of(json!("https://luna.amazon.com/claims/a-epic/dp/1?ref=x")), "{action}");
+            assert!(of(json!("https://luna.amazon.de/claims/a-epic/dp/1")), "{action}: Amazon moves the tab between its sites");
+            for other in [json!("https://evil.example/claims/a-epic/dp/1"), json!("https://www.gog.com/"), json!({})] {
+                assert!(!of(other.clone()), "{action}: {other}");
+            }
+        }
+        assert!(is_taken(luna, "reportHealth", json!({ "platform": "Prime Gaming" })), "the list's page names no offer");
+        assert!(!is_taken(luna, "primeClaimNotTried", json!({})));
+        assert!(!is_taken(EPIC, "primeClaimNotTried", json!({ "offerUrl": "https://luna.amazon.com/claims/a-epic/dp/1" })));
+    }
+
+    #[test]
+    fn gogs_page_reads_the_giveaway_it_replaces() {
+        assert!(may_read("www.gog.com", "local:gogGames"));
+        assert!(!may_read(EPIC, "local:gogGames") && !may_read("luna.amazon.com", "local:gogGames"));
+    }
+
+    #[test]
     fn an_entrys_address_is_held_to_the_pages() {
         let page = Url::parse("https://store.epicgames.com/en-US/p/a").unwrap();
         assert_eq!(entry_host(&page, "https://store.epicgames.com/en-US/p/b").as_deref(), Some(EPIC));
@@ -267,8 +336,8 @@ mod tests {
 
     /// The actions a file sends with a literal name, and how many sends name none.
     /// Any other `runtime.sendMessage` shape (a variable argument, a type argument) counts as unnamed.
-    /// shortcut: names come only from `runtime.sendMessage({ ... action: "x" ... })` and indiegalaWheel's
-    /// `sendToBackground("x", ...)`; a send through another wrapper shows up only as the wrapper's own unnamed send.
+    /// shortcut: names come only from `runtime.sendMessage({ ... action: "x" ... })`, indiegalaWheel's `sendToBackground("x", ...)`
+    /// and primegaming's `tellBackground("x", ...)`; a send through another wrapper shows up only as the wrapper's own unnamed send.
     fn sent_actions(source: &str) -> (Vec<String>, usize) {
         let quoted = |text: &str| {
             let text = text.trim_start();
@@ -288,11 +357,13 @@ mod tests {
                 None => unnamed += 1,
             }
         }
-        for (at, _) in source.match_indices("sendToBackground(") {
-            match quoted(&source[at + "sendToBackground(".len()..]) {
-                Some(action) => actions.push(action),
-                None if source[..at].ends_with("function ") => {}
-                None => unnamed += 1,
+        for wrapper in ["sendToBackground(", "tellBackground(", " send("] {
+            for (at, _) in source.match_indices(wrapper) {
+                match quoted(&source[at + wrapper.len()..]) {
+                    Some(action) => actions.push(action),
+                    None if source[..at].ends_with("function") || source[..at].ends_with("function ") => {}
+                    None => unnamed += 1,
+                }
             }
         }
         (actions, unnamed)
@@ -323,14 +394,18 @@ mod tests {
         let read = |path: std::path::PathBuf| std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let mut unnamed = Vec::new();
         for script in &UPSTREAM.scripts {
-            let source = read(entrypoints.join(format!("{}.content.ts", script.id)));
+            // One the background adds by hand has no `content` in its name.
+            let [content, added] = [".content.ts", ".ts"].map(|end| entrypoints.join(format!("{}{end}", script.id)));
+            let source = read(if content.exists() { content } else { added });
             let (actions, n) = sent_actions(&source);
             let keys = stored_keys(&source, include_str!("../dist/content.js"));
             if n > 0 {
                 unnamed.push(script.id.clone());
             }
-            // The wheel's names come only from sendToBackground's callers; none found means the helper was renamed.
-            assert!(script.id != "indiegalaWheel" || !actions.is_empty(), "indiegalaWheel's sendToBackground was not found");
+            // These names come only from the helper's callers; one that is not found means the helper was renamed.
+            for (id, action) in [("indiegalaWheel", "wheelSpun"), ("primegaming", "primeClaimNotTried"), ("fabCheckoutTab", "fabCheckoutEnd")] {
+                assert!(script.id != id || actions.iter().any(|sent| sent == action), "{id}'s way to send {action} was not found");
+            }
             for host in script.matches.iter().filter_map(|pattern| pattern.split('/').nth(2)) {
                 // Refused, it would read as unset.
                 for key in keys.iter().map(|key| format!("local:{key}")) {
@@ -360,8 +435,8 @@ mod tests {
                 assert!(known, "utils/{name} sends {action}");
             }
         }
-        // The wheel names its action in sendToBackground's callers; any other unnamed send needs reading by hand.
-        assert_eq!(unnamed, ["indiegalaWheel"], "a send whose action is not a literal");
+        // These two name their action in their helper's callers; any other unnamed send needs reading by hand.
+        assert_eq!(unnamed, ["indiegalaWheel", "primegaming", "fabCheckoutTab"], "a send whose action is not a literal");
     }
 
     #[test]
@@ -374,9 +449,11 @@ mod tests {
             browser.runtime.sendMessage({ target: "background", action, data });
             async function sendToBackground(action: string) {}
             await sendToBackground("wheelSpun", null);
+            async function tellBackground(action: string) {}
+            await tellBackground("primeClaimNotTried", {});
             browser.runtime.sendMessage(request);
             browser.runtime.sendMessage<Reply>({ action: "typed" });"#;
-        assert_eq!(sent_actions(source), (vec!["claimFreeGames".into(), "wheelSpun".into()], 3));
+        assert_eq!(sent_actions(source), (vec!["claimFreeGames".into(), "wheelSpun".into(), "primeClaimNotTried".into()], 3));
     }
 
     #[test]
@@ -389,5 +466,29 @@ mod tests {
         assert!(parse_exchange(&raw, 10).is_none(), "too long");
         assert!(parse_exchange(r#"["https://store.epicgames.com/","{\"entries\":1}"]"#, 100).is_none());
         assert!(parse_exchange("", 100).is_none());
+    }
+
+    #[test]
+    fn a_page_of_fabs_says_only_what_its_checkout_says() {
+        const FAB: &str = "www.fab.com";
+        let is_taken = |host: &str, action: &str, data: Value| {
+            check_message(host, &json!({ "target": "background", "action": action, "data": data })).is_ok()
+        };
+        for action in ["fabCheckoutTask", "fabCheckoutStarted", "fabCheckoutCaptcha", "epicOrderPlaced", "showStalledCheckout"] {
+            assert!(is_taken(FAB, action, Value::Null), "{action}");
+        }
+        assert!(is_taken(FAB, "fabCheckoutEnd", json!({ "kind": "ordered", "note": "one licence; Buy 0s; 9s in all" })));
+        for data in [Value::Null, json!({ "kind": "paid", "note": "" }), json!({ "kind": "ordered" }), json!({ "kind": "ordered", "note": 1 })] {
+            assert!(!is_taken(FAB, "fabCheckoutEnd", data.clone()), "{data}");
+        }
+        // Upstream's background records Fab's claims itself, so none of these comes from its page.
+        for action in ["claimConfirmed", "reportHealth", "closeTab", "epicClaimed", "epicClaimSignedOut", "claim"] {
+            assert!(!is_taken(FAB, action, json!({ "platform": "Fab", "title": "A" })), "{action}");
+        }
+        for host in ["store.epicgames.com", "www.gog.com", "fab.com"] {
+            assert!(!is_taken(host, "fabCheckoutTask", Value::Null), "{host}");
+        }
+        assert!(may_write(FAB, "local:fabLoggedIn", &json!(true)) && !may_write(FAB, "local:epicLoggedIn", &json!(true)));
+        assert!(!may_write(FAB, "local:fabClaimed", &json!([])) && !may_read(FAB, "local:fabGames"));
     }
 }

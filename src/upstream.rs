@@ -26,7 +26,11 @@ pub struct Store {
     /// enums/platforms.ts, the name upstream's messages and records use.
     pub platform: String,
     pub login_url: String,
+    /// Where "Open store" leads, if not to the sign-in page.
+    pub page_url: Option<String>,
     pub login_key: String,
+    /// Upstream's record of how its claims went.
+    pub claim_health_key: String,
     pub toggles: Vec<String>,
     pub toggles_with_gog: Vec<String>,
 }
@@ -38,7 +42,7 @@ pub struct Script {
     pub platform: String,
     pub matches: Vec<String>,
     pub all_frames: bool,
-    /// Runs only once upstream's background has registered it.
+    /// Runs only once upstream's background has registered it or added it to a page.
     pub is_runtime: bool,
 }
 
@@ -53,7 +57,12 @@ impl Store {
     /// utils/platformToggles.ts, resolvePlatformToggles: unset, Epic and Steam are on and the others off.
     pub fn is_switched_on(&self, storage: &Storage) -> bool {
         let toggle = storage.get(&format!("local:{}", self.toggles[0]));
-        if ["epic", "steam"].contains(&self.id.as_str()) { *toggle != false } else { *toggle == true }
+        match self.id.as_str() {
+            "epic" | "steam" => *toggle != false,
+            // Its switch sits under Epic's.
+            "fab" => *toggle == true && *storage.get("local:epicCheck") != false,
+            _ => *toggle == true,
+        }
     }
 }
 
@@ -122,6 +131,45 @@ mod tests {
 
     const BACKGROUND_BUNDLE: &str = include_str!("../dist/background.js");
 
+    fn fab() -> &'static Store {
+        UPSTREAM.stores.iter().find(|store| store.platform == "Fab").expect("Fab is one of Lootnap's stores")
+    }
+
+    #[test]
+    fn fab_is_a_store_of_lootnaps() {
+        assert_eq!(store_host("https://www.fab.com/limited-time-free").as_deref(), Some("www.fab.com"));
+        assert_eq!((fab().login_url.as_str(), fab().login_key.as_str()), ("https://www.fab.com/login", "fabLoggedIn"));
+        for other in ["http://www.fab.com/", "https://www.fab.com.example.com/", "https://evil-fab.com/"] {
+            assert_eq!(store_host(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn only_its_own_switch_turns_fab_on_and_epics_turns_it_off_too() {
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        assert!(!fab().is_switched_on(&storage), "off until the user wants it");
+        storage.set("local:epicCheck", true.into()).unwrap();
+        assert!(!fab().is_switched_on(&storage));
+        storage.set("local:fabCheck", true.into()).unwrap();
+        assert!(fab().is_switched_on(&storage));
+        storage.set("local:epicCheck", false.into()).unwrap();
+        assert!(!fab().is_switched_on(&storage), "it is a part of Epic, which is off");
+    }
+
+    #[test]
+    fn no_other_stores_sign_in_turns_fab_on() {
+        for store in UPSTREAM.stores.iter().filter(|store| store.platform != "Fab") {
+            assert!(store.toggles.iter().chain(&store.toggles_with_gog).all(|toggle| toggle != "fabCheck"), "{}", store.id);
+        }
+    }
+
+    /// Fab's script adds to the library and accepts Fab's terms. It belongs into the tab upstream's background opened for it.
+    #[test]
+    fn a_page_of_fabs_that_the_user_looks_at_gets_no_script_by_itself() {
+        assert_eq!(scripts_on("www.fab.com").filter(|script| !script.is_runtime).count(), 0);
+    }
+
     #[test]
     fn product_pages_on_epics_store_are_accepted() {
         for address in [
@@ -161,7 +209,7 @@ mod tests {
     #[test]
     fn every_store_has_a_script_and_a_sign_in_page() {
         let ids: Vec<&str> = UPSTREAM.stores.iter().map(|store| store.id.as_str()).collect();
-        assert_eq!(ids, ["epic", "steam", "gog", "indiegala", "prime"]);
+        assert_eq!(ids, ["epic", "fab", "steam", "gog", "indiegala", "prime"]);
         for store in &UPSTREAM.stores {
             assert!(UPSTREAM.scripts.iter().any(|script| script.platform == store.platform));
             assert!(https_host(&Url::parse(&store.login_url).unwrap()).is_some());
@@ -169,6 +217,25 @@ mod tests {
         assert!(scripts_on("www.microsoft.com").all(|script| script.id == "microsoft" && script.all_frames));
         let prime = UPSTREAM.stores.last().unwrap();
         assert!(prime.toggles_with_gog.len() > prime.toggles.len());
+    }
+
+    #[test]
+    fn fab_is_a_store_under_epic_that_only_its_own_switch_turns_on() {
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        let fab = UPSTREAM.stores.iter().find(|store| store.id == "fab").unwrap();
+        assert!(!fab.is_switched_on(&storage), "until the user turns it on");
+        storage.set("local:fabCheck", json!(true)).unwrap();
+        assert!(fab.is_switched_on(&storage));
+        storage.set("local:epicCheck", json!(false)).unwrap();
+        assert!(!fab.is_switched_on(&storage));
+        for store in UPSTREAM.stores.iter().filter(|store| store.id != "fab") {
+            assert!(store.toggles.iter().chain(&store.toggles_with_gog).all(|toggle| toggle != "fabCheck"), "{}", store.id);
+        }
+        assert_eq!((fab.platform.as_str(), fab.login_key.as_str(), fab.login_url.as_str()), ("Fab", "fabLoggedIn", "https://www.fab.com/login"));
+        assert_eq!(fab.page_url.as_deref(), Some("https://www.fab.com/limited-time-free"));
+        // Upstream's background adds it by hand, so no page runs it by itself.
+        assert!(scripts_on("www.fab.com").all(|script| script.id == "fabCheckoutTab" && script.is_runtime));
     }
 
     fn files_in(directory: &Path) -> Vec<PathBuf> {

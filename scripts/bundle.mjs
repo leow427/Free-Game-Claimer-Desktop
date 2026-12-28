@@ -23,6 +23,7 @@ const { version } = JSON.parse(await readFile(path.join(upstream, "package.json"
 const CONTENT_STAND_INS = {
     "wxt/browser": "page/browser.ts",
     "wxt/utils/define-content-script": "page/wxt.ts",
+    "wxt/utils/define-unlisted-script": "page/wxt.ts",
     "#imports": "page/storage.ts",
     react: "page/react-unused.ts",
 };
@@ -42,11 +43,23 @@ const WINDOW_STAND_INS = {
 const standIns = (modules) => ({
     name: "lootnap-stand-ins",
     setup(build) {
-        build.onResolve({ filter: /^(wxt\/browser|wxt\/utils\/define-content-script|#imports|react)$/ }, (args) => ({
+        build.onResolve({ filter: /^(wxt\/browser|wxt\/utils\/define-(?:content|unlisted)-script|#imports|react)$/ }, (args) => ({
             path: path.join(root, modules[args.path]),
         }));
     },
 });
+
+// Changes a file of upstream's on its way into the window. It has to be there, or the change would be lost without a word.
+function change(build, name, edit) {
+    let isIn = false;
+    build.onLoad({ filter: new RegExp(`[\\\\/]${name.replace(".", "\\.")}$`) }, async ({ path: file }) => {
+        isIn = true;
+        return { contents: edit(await readFile(file, "utf8"), file), loader: path.extname(file).slice(1) };
+    });
+    build.onEnd(({ errors }) => {
+        if (!isIn && errors.length === 0) throw new Error(`upstream's popup no longer has ${name}, which Lootnap changes`);
+    });
+}
 
 const reportForm = path.join(root, "page", "window-report.tsx");
 
@@ -54,11 +67,21 @@ const reportForm = path.join(root, "page", "window-report.tsx");
 const windowHeader = {
     name: "lootnap-window-header",
     setup(build) {
-        build.onLoad({ filter: /[\\/]PopupHeader\.tsx$/ }, async ({ path: file }) => {
-            const titled = replaceOnce(await readFile(file, "utf8"), "<h1>Free Game Claimer</h1>", "<h1>Lootnap</h1>", file);
+        change(build, "PopupHeader.tsx", (text, file) => {
+            const titled = replaceOnce(text, "<h1>Free Game Claimer</h1>", "<h1>Lootnap</h1>", file);
             const contents = replaceOnce(titled, "{showSponsor && (", "<ReportButton/>{showSponsor && (", file);
-            return { contents: `import { ReportButton } from ${JSON.stringify(reportForm)};\n${contents}`, loader: "tsx" };
+            return `import { ReportButton } from ${JSON.stringify(reportForm)};\n${contents}`;
         });
+    },
+};
+
+// Lootnap never asks for a donation; the header's Donate button is enough. So no card from a number of claimed games on, and no
+// Donate in "What's new", which would take the place of that button.
+const noAsking = {
+    name: "lootnap-no-asking",
+    setup(build) {
+        change(build, "sponsorPrompt.ts", (text, file) =>
+            replaceOnce(text, "SPONSOR_PROMPT_MIN_CLAIMED = 10;", "SPONSOR_PROMPT_MIN_CLAIMED = Infinity;", file));
     },
 };
 
@@ -153,10 +176,37 @@ function checkScripts(where, listed, expected) {
 // A call to a part of the extension API that a stand-in lacks would fail only while the page runs.
 async function checkBrowserCalls(file, standIn, browser) {
     const source = await readFile(path.join(dist, file), "utf8");
+    checkCalls(file, standIn, source, (area, member) => browser[area]?.[member] !== undefined);
+}
+
+function checkCalls(file, standIn, source, has) {
     const calls = new Set(Array.from(source.matchAll(/\bbrowser\.(\w+)\??\.(\w+)/g), ([, area, member]) => `${area}.${member}`));
     if (calls.size === 0) throw new Error(`found no browser calls in dist/${file}`);
-    const missing = [...calls].filter((name) => name.split(".").reduce((at, part) => at?.[part], browser) === undefined);
+    const missing = [...calls].filter((name) => !has(...name.split(".")));
     if (missing.length > 0) throw new Error(`${standIn} has no ${missing.join(", ")}, which upstream now uses`);
+}
+
+// The same for WXT's storage.
+async function checkStorageCalls(file, standIn, storage) {
+    const source = await readFile(path.join(dist, file), "utf8");
+    const missing = Array.from(source.matchAll(/\bstorage\.(\w+)\(/g), ([, name]) => name).filter((name) => !(name in storage));
+    if (missing.length > 0) throw new Error(`${standIn} has no ${missing.join(", ")}, which upstream now uses`);
+}
+
+// The same for the window, and for the messages its popup sends. Its stand-in needs a page to run in, so it is read instead.
+// `source`: window.js before it is minified, which gives `browser` another name.
+async function checkWindowCalls(source) {
+    const file = "page/window-browser.ts";
+    const standIn = await readFile(path.join(root, file), "utf8");
+    // An area is one line of the object, or ends with the next brace that stands as far left.
+    const area = (name) => standIn.match(new RegExp(`^    ${name}: \\{(?:.*\\},$|[^]*?^    \\},$)`, "m"))?.[0] ?? "";
+    // `i18n` is page/i18n.ts, which the other pages have too.
+    checkCalls("window.js", file, source, (name, member) => name === "i18n" || new RegExp(`\\b${member}\\b`).test(area(name)));
+    const sent = source.match(/\{[^{}]*\btarget: "background"[^{}]*/g)?.join("") ?? "";
+    const messages = new Set(Array.from(sent.matchAll(/\baction: "(\w+)"/g), ([, action]) => action));
+    if (messages.size === 0) throw new Error("found no messages in dist/window.js");
+    const unknown = [...messages].filter((action) => !standIn.includes(`case "${action}"`));
+    if (unknown.length > 0) throw new Error(`${file} does not know the message ${unknown.join(", ")}, which upstream now sends`);
 }
 
 // Upstream's values the Rust side needs, read from upstream's own modules so they follow it.
@@ -168,7 +218,9 @@ async function writeUpstreamValues(frameInputs) {
             contents: `
                 export { browser as backgroundBrowser } from "./page/background-browser.ts";
                 export { browser as contentBrowser } from "./page/browser.ts";
-                export { contentScripts } from "./page/content-scripts.ts";
+                export { storage as backgroundStorage } from "./page/background-storage.ts";
+                export { storage as contentStorage } from "./page/storage.ts";
+                export { contentScripts, addedScripts } from "./page/content-scripts.ts";
                 export { withWindowTexts } from "./page/window-texts.ts";
                 export { default as catalog } from "@/public/_locales/en/messages.json";
                 export { HEALTH_PROBLEMS, HEALTH_DETAIL_KEYS, healthKey } from "@/entrypoints/utils/health.ts";
@@ -178,6 +230,7 @@ async function writeUpstreamValues(frameInputs) {
                 export { togglesEnabledWith } from "@/entrypoints/utils/platformToggles.ts";
                 export { LOGIN_STATE_KEYS } from "@/entrypoints/utils/loginState.ts";
                 export { storeLoginUrl } from "@/entrypoints/utils/loginUrls.ts";
+                export { FAB_FREE_PAGE_URL } from "@/entrypoints/utils/fabGiveaway.ts";
                 export { EPIC_API_URL } from "@/entrypoints/utils/epicGames.ts";
                 export { STEAM_GAMES_URL } from "@/entrypoints/utils/steamGames.ts";`,
             resolveDir: root,
@@ -198,9 +251,14 @@ async function writeUpstreamValues(frameInputs) {
         // Its own stack prints the whole module, which is a data: address.
         throw new Error(error.message);
     }
-    const { Platforms, contentScripts, ACCESS_GROUP_ORIGINS, togglesEnabledWith } = module;
+    await checkStorageCalls("background.js", "page/background-storage.ts", module.backgroundStorage);
+    await checkStorageCalls("content.js", "page/storage.ts", module.contentStorage);
+    const { Platforms, contentScripts, addedScripts, togglesEnabledWith, ACCESS_GROUP_ORIGINS } = module;
     const entrypoints = path.join(upstream, "entrypoints");
     checkScripts("page/content-scripts.ts", Object.keys(contentScripts), scriptIds(await readdir(entrypoints)));
+    // Those the background adds to a page by their file's name.
+    const added = Array.from((await readFile(path.join(dist, "background.js"), "utf8")).matchAll(/"\/(\w+)\.js"/g), ([, id]) => id);
+    checkScripts("page/content-scripts.ts, addedScripts,", Object.keys(addedScripts), added);
     checkScripts(
         "page/frame.ts",
         scriptIds(frameInputs.map((file) => path.relative(entrypoints, path.resolve(file)).split(path.sep)[0])),
@@ -212,6 +270,8 @@ async function writeUpstreamValues(frameInputs) {
         id,
         platform,
         login_url: module.storeLoginUrl(platform, null),
+        // Where "Open store" leads, if not to the sign-in page, which sends a signed-in user on to the store.
+        page_url: platform === Platforms.Fab ? module.FAB_FREE_PAGE_URL : null,
         login_key: module.LOGIN_STATE_KEYS[platform],
         toggles: [toggle, ...togglesEnabledWith(toggle, {}, granted)],
         // The same once GOG is on too: Prime Gaming then also claims its GOG codes.
@@ -236,15 +296,20 @@ async function writeUpstreamValues(frameInputs) {
         health_detail_keys: module.HEALTH_DETAIL_KEYS,
         stores: [
             store("epic", Platforms.Epic, "epicCheck"),
+            store("fab", Platforms.Fab, "fabCheck"),
             store("steam", Platforms.Steam, "steamCheck"),
             store("gog", Platforms.GOG, "gogCheck"),
             store("indiegala", Platforms.IndieGala, "indieGalaCheck"),
             store("prime", Platforms.PrimeGaming, "primeGamingCheck"),
         ],
-        scripts: Object.entries(contentScripts).map(([id, { matches, allFrames = false, runAt = "document_idle", registration }]) => {
-            if (runAt !== "document_idle") throw new Error(`page/run-scripts.ts cannot run ${id} at ${runAt}`);
-            return { id, platform: platformOf[id], matches, allFrames, isRuntime: registration === "runtime" };
-        }),
+        scripts: [
+            ...Object.entries(contentScripts).map(([id, { matches, allFrames = false, runAt = "document_idle", registration }]) => {
+                if (runAt !== "document_idle") throw new Error(`page/run-scripts.ts cannot run ${id} at ${runAt}`);
+                return { id, platform: platformOf[id], matches, allFrames, isRuntime: registration === "runtime" };
+            }),
+            // Never registered, so it runs only where the background adds it.
+            { id: "fabCheckoutTab", platform: Platforms.Fab, matches: ACCESS_GROUP_ORIGINS.fab, allFrames: false, isRuntime: true },
+        ],
         // The hosts the extension has access to: its two install-time ones and every optional group's.
         hosts: [...new Set([module.EPIC_API_URL, module.STEAM_GAMES_URL, ...Object.values(ACCESS_GROUP_ORIGINS).flat()]
             .map((origin) => new URL(origin.replace(/\*/g, "")).host))],
@@ -269,13 +334,15 @@ await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);
 const windowOptions = {
-    plugins: [...popup.plugins, windowHeader, startAtLogin, problemReport],
+    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, problemReport],
     alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
     jsx: "automatic",
     jsxImportSource: "preact",
     minify: true,
 };
 await bundle("window.ts", "window.js", WINDOW_STAND_INS, "production", windowOptions);
+const readable = await bundle("window.ts", "window.js", WINDOW_STAND_INS, "production", { ...windowOptions, minify: false, write: false });
+await checkWindowCalls(readable.outputFiles.find(({ path: file }) => file.endsWith(".js")).text);
 await bundle("web.ts", "web.js", WINDOW_STAND_INS, "production", { ...windowOptions, plugins: [webMenu, ...windowOptions.plugins] });
 const icon = path.join(root, "icons", "icon.svg");
 await writeFile(

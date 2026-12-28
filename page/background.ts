@@ -1,7 +1,7 @@
 // Lootnap's own hidden page: runs upstream's background.ts, hands it the events a browser would, and tells Rust when it
 // has nothing left to do.
 import { browser } from "./background-browser";
-import { call, hasCallsWaiting, sayAlive, storeFetch } from "./host";
+import { call, hasCallsWaiting, lastCallAt, sayAlive, storeFetch } from "./host";
 import { dropGift, keepCode } from "./kept-codes";
 import definition, { background } from "@/entrypoints/background.ts";
 
@@ -11,6 +11,9 @@ const IDLE_CHECK_MS = 500;
 const IDLE_AFTER_MS = 6_000;
 // Far less than what Rust takes for a page that hangs (src/claim/background.rs).
 const ALIVE_MS = 20_000;
+// Upstream makes the same check when the browser starts, as it does with every scheduled run of Lootnap's.
+const SAME_AS_STARTUP = ["checkFreeGames", "retryAfterOffline"];
+const UNLOCK_ALARM = "epicUnlock";
 
 type Start = { installed?: object; message?: object; alarms: { name: string }[]; startup: boolean };
 type Incoming = { key: number; message: unknown; sender: { url?: string } };
@@ -50,15 +53,25 @@ function storageChanged(changes: object): void {
     void browser.storage.onChanged.emit(changes, "local");
 }
 
+// Called by Rust once for each of the background's tabs, whoever closed it or whatever became of its page.
+function tabRemoved(tabId: number): void {
+    noteReceived();
+    void browser.tabs.onRemoved.emit(tabId);
+}
+
 // Called by Rust when a page is about to hand a code on (src/claim/codes.rs).
 function codeHandedOn(code: Parameters<typeof keepCode>[0]): void {
     noteReceived();
     void keepCode(code);
 }
 
-Object.assign(globalThis, { __lootnap: { receive, storageChanged, codeHandedOn } });
+Object.assign(globalThis, { __lootnap: { receive, storageChanged, tabRemoved, codeHandedOn } });
 
 function reportWhenIdle(): void {
+    // A short call may begin and end between two looks. Upstream makes one every few seconds while a game picked on its card
+    // waits for its turn, which is no run to it.
+    busyAt = Math.max(busyAt, lastCallAt());
+    if (Date.now() - busyAt < IDLE_AFTER_MS) isIdleReported = false;
     if (background.isRunInProgress || messagesOpen > 0 || hasCallsWaiting()) {
         busyAt = Date.now();
         isIdleReported = false;
@@ -77,8 +90,12 @@ async function start(): Promise<void> {
         await call("installed");
     }
     if (message) await browser.runtime.onMessage.emit(message, {});
-    for (const alarm of alarms) await browser.alarms.onAlarm.emit(alarm);
+    const isUnlock = ({ name }: { name: string }) => name === UNLOCK_ALARM;
+    for (const alarm of alarms.filter((alarm) => !isUnlock(alarm) && !SAME_AS_STARTUP.includes(alarm.name))) await browser.alarms.onAlarm.emit(alarm);
     if (startup) await browser.runtime.onStartup.emit();
+    // Last, and not after a run: it blocks the ordinary check even when it finds its game no longer new, as after a night asleep.
+    if (background.storeChecksThisRun > 0) return;
+    for (const alarm of alarms.filter(isUnlock)) await browser.alarms.onAlarm.emit(alarm);
 }
 
 setInterval(sayAlive, ALIVE_MS);

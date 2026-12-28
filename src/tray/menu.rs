@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 
+use crate::attempts::{self, now_ms};
 use crate::claim::link;
 use crate::flow::Pending;
 use crate::schedule;
@@ -51,16 +52,24 @@ pub struct View {
     pub codes: Vec<(String, String)>,
     pub automatic: bool,
     pub start_at_login: Option<bool>,
+    /// Fab's switch sits under Epic's: signing in to Fab would switch nothing on.
+    pub is_epic_off: bool,
 }
 
 impl View {
     /// Whether that click, which came from the container's page, is one on an item the menu has.
     pub fn offers(&self, id: &str) -> bool {
         match id.split_once('-') {
-            Some(("signin" | "visit", store)) => UPSTREAM.stores.iter().any(|known| known.id == store),
+            Some(("signin", store)) => UPSTREAM.stores.iter().any(|known| known.id == store && !self.needs_epic(known)),
+            Some(("visit", store)) => UPSTREAM.stores.iter().any(|known| known.id == store),
             Some(("claim", page)) => self.waiting.iter().any(|(_, known)| known == page),
             _ => id == "link-epic" && self.needs_link || id == "start-anew" && self.is_damaged,
         }
+    }
+
+    /// Whether Epic has to be switched on before that store can be.
+    pub fn needs_epic(&self, store: &Store) -> bool {
+        store.id == "fab" && self.is_epic_off
     }
 }
 
@@ -70,9 +79,19 @@ pub fn unreadable_view(is_claiming: bool, is_damaged: bool) -> View {
     View { status, is_unreadable: true, is_damaged, needs_user: true, is_claiming, ..View::default() }
 }
 
-/// The stores that are on and signed out, as upstream last recorded it.
+/// The stores that are on and signed out, as upstream last recorded it. While games are only listed, no store needs a sign-in, but
+/// for a day after a game was claimed from its card: upstream's `isSignOutShown` (utils/listOnly.ts).
 pub fn signed_out(storage: &Storage) -> Vec<&'static str> {
-    let is_signed_out = |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == false && store.is_switched_on(storage);
+    signed_out_at(storage, now_ms())
+}
+
+fn signed_out_at(storage: &Storage, now: u64) -> Vec<&'static str> {
+    const CARD_CLAIM_MS: u64 = 24 * 60 * 60_000;
+    let is_list_only = *storage.get("local:listOnly") == true;
+    let claimed_at = |store: &Store| storage.get("local:cardClaimAt")[&store.platform].as_str().and_then(attempts::parse_utc);
+    let is_shown = |store: &Store| !is_list_only || claimed_at(store).is_some_and(|at| at <= now && now - at <= CARD_CLAIM_MS);
+    let is_signed_out =
+        |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == false && store.is_switched_on(storage) && is_shown(store);
     UPSTREAM.stores.iter().filter(is_signed_out).map(|store| store.platform.as_str()).collect()
 }
 
@@ -165,6 +184,7 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         codes,
         automatic: own.automatic,
         start_at_login: own.start_at_login,
+        is_epic_off: *storage.get("local:epicCheck") == false,
     }
 }
 
@@ -196,6 +216,19 @@ fn shorten(text: &str) -> String {
     format!("{}…", text.chars().take(MAX_STATUS_CHARS).collect::<String>())
 }
 
+/// Its text under "Sign in", and whether it can be chosen.
+fn sign_in_item(store: &Store, signed_in: Option<bool>, view: &View) -> (String, bool) {
+    if view.needs_epic(store) {
+        return (format!("{} (switch on Epic Games first)", store.platform), false);
+    }
+    let state = match signed_in {
+        Some(true) => " (signed in)",
+        Some(false) => " (signed out)",
+        None => "",
+    };
+    (format!("{}{state}", store.platform), !view.is_busy)
+}
+
 pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
     let mut menu = MenuBuilder::new(app);
     for line in &view.status {
@@ -213,13 +246,8 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
     let mut sign_in = SubmenuBuilder::new(app, "Sign in");
     let mut visit = SubmenuBuilder::new(app, "Open store");
     for (store, signed_in) in UPSTREAM.stores.iter().zip(&view.signed_in) {
-        let state = match signed_in {
-            Some(true) => " (signed in)",
-            Some(false) => " (signed out)",
-            None => "",
-        };
-        let id = format!("signin-{}", store.id);
-        sign_in = sign_in.item(&MenuItemBuilder::with_id(id, format!("{}{state}", store.platform)).enabled(!view.is_busy).build(app)?);
+        let (text, is_enabled) = sign_in_item(store, *signed_in, view);
+        sign_in = sign_in.item(&MenuItemBuilder::with_id(format!("signin-{}", store.id), text).enabled(is_enabled).build(app)?);
         let id = format!("visit-{}", store.id);
         visit = visit.item(&MenuItemBuilder::with_id(id, &store.platform).enabled(!view.is_busy).build(app)?);
     }
@@ -281,7 +309,7 @@ mod tests {
         ]);
         let idle = view(&storage, None, &[], &OWN);
         assert_eq!(idle.status, ["Last run, 2 hours ago: claimed: A", NEXT]);
-        assert_eq!(idle.signed_in, [Some(true), None, Some(false), None, None]);
+        assert_eq!(idle.signed_in, [Some(true), None, None, Some(false), None, None]);
         assert!(!idle.needs_user && !idle.is_busy);
         let busy = view(&storage, Some("Claiming"), &[("p/b", "B")], &OWN);
         assert_eq!(busy.status, ["Claiming…", "Needs you: B"]);
@@ -303,7 +331,21 @@ mod tests {
             assert!(!view.offers(id), "{id}");
         }
         assert!(!View::default().offers("link-epic"));
+        assert!(view.offers("signin-fab"));
+        let view = View { is_epic_off: true, ..View::default() };
+        assert!(!view.offers("signin-fab") && view.offers("visit-fab") && view.offers("signin-epic"));
         assert!(unreadable_view(false, true).offers("start-anew"));
+    }
+
+    #[test]
+    fn fab_asks_for_epic_first_while_that_is_off() {
+        let menu = |epic: Value| {
+            let view = view(&storage(&[("local:epicCheck", epic), ("local:fabLoggedIn", json!(true))]), None, &[], &OWN);
+            let items = UPSTREAM.stores.iter().zip(&view.signed_in).map(|(store, signed_in)| sign_in_item(store, *signed_in, &view));
+            items.filter(|(text, is_enabled)| text.starts_with("Fab") || !is_enabled).collect::<Vec<_>>()
+        };
+        assert_eq!(menu(Value::Null), [("Fab (signed in)".to_string(), true)]);
+        assert_eq!(menu(json!(false)), [("Fab (switch on Epic Games first)".to_string(), false)]);
     }
 
     #[test]
@@ -376,6 +418,19 @@ mod tests {
         storage.set(link::LINK_PAGE_KEY, Value::Null).unwrap();
         let linked = view(&storage, None, &[], &OWN);
         assert!(!linked.needs_link && !linked.needs_user);
+    }
+
+    #[test]
+    fn while_games_are_only_listed_a_store_needs_a_sign_in_only_for_a_claim_from_its_card() {
+        const DAY_MS: u64 = 24 * 60 * 60_000;
+        let at = attempts::parse_utc("2026-12-28T10:00:00.000Z").unwrap();
+        let mut storage = storage(&[("local:epicLoggedIn", json!(false)), ("local:steamLoggedIn", json!(false)), ("local:listOnly", json!(true))]);
+        assert_eq!(signed_out_at(&storage, at), [""; 0]);
+        storage.set("local:cardClaimAt", json!({ "Steam": "2026-12-28T09:00:00.000Z", "Epic Games": "yesterday" })).unwrap();
+        assert_eq!(signed_out_at(&storage, at), ["Steam"]);
+        assert_eq!(signed_out_at(&storage, at + DAY_MS), [""; 0], "that was a day ago");
+        storage.set("local:listOnly", json!(false)).unwrap();
+        assert_eq!(signed_out_at(&storage, at), ["Epic Games", "Steam"]);
     }
 
     #[test]

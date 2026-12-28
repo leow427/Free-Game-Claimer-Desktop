@@ -4,12 +4,22 @@ Written Dec 20 2026 from a read of upstream at `75e32ba` (v4.3.3). The design se
 test; "First test" and "Where it stands" say what has been tried live since. What is left to do, the open questions and
 the traps already found are in [todo.md](todo.md).
 
+## The main rule: Lootnap follows the extension (Dec 28 2026)
+
+The owner's decision, above all others here: **every new feature of the extension is adopted, and every change and improvement of its
+interface is mimicked**, in the window, the menu, the notifications and the container's page. Nothing of it is held back or waits for a
+decision of its own. What stays: the rules in [AGENTS.md](../AGENTS.md) that are never broken, and what the owner has decided to have
+otherwise, such as the name, the look and no donation card ("Main window" below).
+
+It came up with the extension's 4.4.0, which added a store, Fab. The first plan was to leave Fab out until the owner had decided on it.
+That was wrong: the extension's author decides what the extension can do, and Lootnap can do the same.
+
 ## What upstream is
 
 [spin311/epic-free-games-claim](https://github.com/spin311/epic-free-games-claim): a WebExtension
 built with WXT, React 19 and TypeScript, GPL-3.0. It ships for Chrome (MV3) and Firefox (MV2,
 including Firefox for Android). Stores: Epic, Steam, GOG, IndieGala and Prime Gaming, with Prime
-codes redeemed on GOG, Microsoft and Legacy Games.
+codes redeemed on GOG, Microsoft and Legacy Games, and since 4.4.0 [Fab](#the-extensions-440-dec-28-2026).
 
 About 13,300 lines of source without tests, all under `upstream/wxt-dev-wxt/entrypoints/`:
 
@@ -71,7 +81,7 @@ It is under active development: Epic checkout fixes went in on Dec 16, 17 and 18
   after every change. The main window is upstream's popup too (changed Dec 22 2026, see "Main window").
 - **Claim runs are a process of their own** (`lootnap claim`) that exits when done, so upstream's
   code and the webview use memory only while a claim runs.
-- **Stores:** all five that upstream has (Epic, Steam, GOG, IndieGala, Prime Gaming). Epic first,
+- **Stores:** all that upstream has (then Epic, Steam, GOG, IndieGala and Prime Gaming; since 4.4.0 Fab too). Epic first,
   then Steam. Each store needs its own sign-in and its own test in the webview. Prime Gaming
   relies on rewriting a request header, which a webview may not offer.
 - **App identifier:** `io.github.leow427.lootnap`. It decides where sessions are stored, so a change
@@ -539,7 +549,7 @@ The owner asked for a window that looks like the extension, as light and fast as
   icon addresses answer with Lootnap's icon (`dist/logo.svg`, cut from `icons/icon.svg`). Tried in WebKit at 360 and 1100 px.
   Not seen on Windows and Linux, where the title may need two lines beside Donate; the owner would then drop "Desktop".
 - **No donation card** (Dec 23 2026, the owner's decision: donating should never feel forced). Upstream shows one from 20
-  claimed games on; `page/window-no-asking.ts` has it count as answered. The header's Donate button stays.
+  claimed games on; `noAsking` in `scripts/bundle.mjs` has it count as answered. The header's Donate button stays.
 - **It is a process of its own** (`lootnap window`, `src/window.rs`), so the tray still has no webview and the window
   uses memory only while open. The two talk over stdin and stdout: clicks go to the tray, busy and claiming come back.
 - **It opens when the user starts Lootnap and from the tray's "Open Lootnap".** Start at login passes `--login` and opens
@@ -548,7 +558,7 @@ The owner asked for a window that looks like the extension, as light and fast as
   window starts a scheduled run, in which upstream decides whether one is due. While something else runs, that check waits. Switched
   on in the menu, the next check comes when it is due.
 - **A schedule change runs upstream's own `initializeAlarms`** in the window (`schedule.js`, loaded only then), and
-  "Notify about new games" its `handleNotifySwitch`. A chosen hour counts only under "Once a day"; it stays stored
+  "Notify about new games" its `handleNotifySwitch`. A chosen hour counts only under "Every day"; it stays stored
   under the others, where it once made Lootnap's checks early and upstream skip them.
 - **`storage.json` has several writers now:** each write takes `storage.lock`, re-reads the file and changes one key,
   starting from what is in the file (`Storage::update`). A claim run passes the window's changes on to upstream's
@@ -558,6 +568,13 @@ The owner asked for a window that looks like the extension, as light and fast as
   overwritten, so going back to an older Lootnap claims nothing instead of spoiling the file. A release that changes the format
   raises `FORMAT` in `src/storage.rs` and converts older files there.
 - **Before the first run** the page is given the welcome card and "Every 6 hours" without storing them.
+- **The time of the next check is upstream's own** since the extension's 4.4.0 ("Checked at 22:40, next at 04:40"), worked out by its code
+  from the alarms Lootnap keeps. Lootnap adds a line only for what the extension cannot know: that a check waits for the internet. The
+  icon's menu, which the extension does not have, keeps saying "in about 4 hours", beside how long ago the last run was.
+- **A store's warning goes when it is dismissed or its switch goes off** (4.4.0). Upstream's background does that, and none runs beside the
+  window, so `page/window-storage.ts` and `page/window-browser.ts` do it with upstream's rule.
+- **While games are only listed, being signed out is no problem** (4.4.0, upstream's `isSignOutShown`), except for a day after a claim
+  from a game's card. The menu, the notification and the container's page follow the same rule.
 - **"Signed out" and the "!" in the tray come from the login keys of the stores that are on,** not from the badge, which
   upstream's popup clears when it opens. The badge still stands for other problems. Prime Gaming's state is unknown after its
   sign-in window closes, unless its page said "signed in".
@@ -952,7 +969,7 @@ and what it cannot show.
 
 - No switch for a test store in the app, since that would weaken a check for everyone. The fake store answers at the stores' real
   addresses, and its pages follow the real ones as closely as possible, without saved copies of them in the public repository.
-- It runs on GitHub for every pull request, on all three systems and for all five stores.
+- It runs on GitHub for every pull request, on all three systems and for all stores.
 - What has to hold: a free game of each store is claimed and the store's own orders agree; nothing that costs money is ordered and
   nothing twice; with a captcha the user is told, its window is in front, and solving it finishes the claim; a sign-in copes with a
   wrong password and a captcha, closes by itself, and the claim then works.
@@ -1095,6 +1112,54 @@ they reach a state nobody meant, and says what became of each. What was decided 
 
 Tested without a window only, but for two things on GitHub's machines: a code whose page never comes, as a new case of the fake
 store, and on Windows a damaged `lootnap.exe` that the old program puts right, as a part of `updates.yml`.
+
+## The extension's 4.4.0 (Dec 28 2026)
+
+The first version that changed store code since the plan was written: 147 files and 18,000 new lines, tests included. The pin went from 00fe1b4 to
+0fd6574. Built in one night while the owner slept, by [the main rule](#the-main-rule-lootnap-follows-the-extension-dec-28-2026).
+
+**What came with it,** and is in Lootnap now:
+
+- **Fab, a sixth store,** with its switch and the choice of license under Epic Games. Off until the user switches it on, as in the extension.
+- **Games can be hidden** from the lists. They are still claimed.
+- **A store's warning can be dismissed,** and goes with the store's switch. "Prime Gaming needs your Epic account linked" is such a warning now.
+- **The time of the next check** under the list, "Every day" in place of "Once a day", a hint when Epic signs the user out again and again, and
+  the "What's new" card. The menu, the notifications and the container's page follow where they say the same ("Main window").
+- **A run at the moment an announced Epic game becomes free,** set days ahead as an alarm of its own (`epicUnlock`). Lootnap took an alarm that
+  far ahead for one from before the clock was set back, and would have run every 15 minutes.
+- **Epic's claims are paced by upstream too:** 15 s between two checkouts and three orders in any five minutes. Its author found, in the reports of
+  its users, that captchas follow the number of recent orders and not the time between two.
+- **A game behind an age or PIN gate no longer holds up the others,** and a page that leaves Epic's checkout says so
+  ([state-machines.md](state-machines.md#with-the-extensions-440-dec-28-2026)).
+
+**Fab.** All its assets are claimed in one hidden tab. Fab itself adds one that is free; one on sale for nothing goes through Epic's checkout, on
+the asset's own page.
+
+- **Upstream accepts Fab's license agreement for the account,** once, right before the first asset is added. Lootnap leaves that as it is, and
+  the README says so.
+- **A dry run opens only Epic's product pages.** Fab's claims need no script that could stop before the order.
+- **Fab and Epic go together.** Epic's switch turns Fab off as well. So while Epic is off, the menu and the container's page offer no sign-in to
+  Fab and say why.
+- **A captcha in Fab's checkout** in a scheduled run counts as a problem with the store. It gives no "Claim ..." item, since upstream has no way
+  to claim one asset again but Claim now or the asset's card.
+- Fab's own bot check gets no window: upstream waits for it, then says that it needs the user.
+
+**The 3 hours between Epic checkouts stay** for scheduled runs, on top of upstream's pacing, and Fab's checkouts count like Epic's. Each asset waits
+or goes by its own end, and one that needs no checkout never waits. Upstream's finding speaks against the 3 hours as the reason for fewer captchas.
+Whether Lootnap still needs them is the owner's to decide, once its log has more checkouts.
+
+For an asset that waits, Lootnap refuses to open its page and leaves upstream's next question, whether it is in the library, without an answer.
+Upstream then goes on to the next asset. With an honest "no" it would count as a checkout that failed and show a warning; with the tab closed, as
+it was at first, the assets after it would be lost for this run.
+
+**Found by two reviews and fixed before anyone used it:** an asset that was already dealt with was held along with a later one; one that ends soon
+freed all the others from the 3 hours; an Epic game that had been ordered still waited for the user over the captcha before it; and after signing in
+from the menu, Fab stayed hidden in a list whose stores had been chosen before.
+
+**Not verified**
+
+- Anything at a real store: a dry run and a claim with 4.4.0, and all of Fab, whose real pages were not seen. The fake store plays both.
+- The new parts of the window in Lootnap itself. They were looked at in a browser, at four widths.
 
 ## Renamed to Lootnap (Dec 27 2026)
 

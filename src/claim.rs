@@ -14,6 +14,7 @@
 mod background;
 mod calls;
 mod codes;
+mod fab;
 mod game;
 pub mod link;
 mod listed;
@@ -42,6 +43,7 @@ use crate::storage::{LAST_RUN_KEY, Storage};
 use crate::store_window::{self, Handle, PageEvent, SCHEME};
 use background::BackgroundState;
 use calls::OpenCall;
+use fab::Fab;
 pub use options::parse_args;
 use options::{ClaimOptions, Trigger};
 use renewal::Renewal;
@@ -64,8 +66,9 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(65);
 /// page shown to the user stays longer.
 const TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const SHOWN_TAB_LEFT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-/// More than any honest run: an Epic tab takes at most 15 minutes and there are a few, and any other tab holds up the next
-/// for at most a minute.
+/// More than any honest run: an Epic tab takes at most 15 minutes and there are a few, upstream lets three of their orders
+/// through in 5 minutes, one at Epic's gate waits for the user beside them for half an hour, and any other tab holds up the
+/// next for at most a minute.
 const RUN_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// What a browser says when a page has no listener for a message; upstream then sends it again.
@@ -209,6 +212,7 @@ struct Host {
     asked_hosts: HashMap<String, bool>,
     /// Messages handed to the background: the tab and entry each answer goes to.
     open_messages: HashMap<u64, (u64, String, u64)>,
+    fab: Fab,
     renewal: Option<Renewal>,
     /// Once per run. Also set when there is nothing to renew.
     is_renewal_tried: bool,
@@ -216,6 +220,8 @@ struct Host {
     /// The list of codes as the background last read it.
     codes_read: Value,
     fired: Vec<Alarm>,
+    /// Epic was recorded as signed out when the run began.
+    was_signed_out: bool,
     /// Upstream's time of the last run it counts, as it was before this one.
     last_opened: Value,
     /// The wheel's last prize, as it was before this run.
@@ -239,6 +245,7 @@ impl Host {
         let last_opened = storage.get(LAST_OPENED_KEY).clone();
         let last_prize = storage.get(WHEEL_PRIZE_KEY).clone();
         let was_signed_in = renewal::was_signed_in(&storage);
+        let was_signed_out = *storage.get(renewal::EPIC_LOGIN_KEY) == false;
         let mut host = Host {
             app,
             background,
@@ -249,6 +256,7 @@ impl Host {
             data_dir,
             log,
             storage,
+            was_signed_out,
             last_opened,
             last_prize,
             events,
@@ -260,6 +268,7 @@ impl Host {
             open_calls: HashMap::new(),
             asked_hosts: HashMap::new(),
             open_messages: HashMap::new(),
+            fab: Fab::default(),
             renewal: None,
             is_renewal_tried: !was_signed_in,
             registered: Vec::new(),
@@ -354,13 +363,26 @@ impl Host {
         let open: Vec<u64> = self.tabs.keys().copied().collect();
         open.into_iter().for_each(|id| self.close_tab(id));
         self.forget_unopened();
+        if let Some(page) = link::warned_of(&self.storage, self.started_at) {
+            self.store(link::LINK_PAGE_KEY, page);
+        }
+        let fab = std::mem::take(&mut self.fab).end(&self.storage, self.started_at);
+        fab.events.iter().for_each(|event| self.log.record(event));
+        self.results.extend(fab.results);
+        if fab.attempts != *self.storage.get(fab::ATTEMPTS_KEY) {
+            self.save_attempts(fab::ATTEMPTS_KEY, fab.attempts);
+        }
+        if renewal::is_still_signed_out(self.was_signed_out, self.storage.get(renewal::EPIC_LOGIN_KEY), &self.opened) {
+            self.store(renewal::EPIC_LOGIN_KEY, json!(false));
+            self.store(renewal::SIGN_IN_RECHECK_KEY, Value::Null);
+        }
         // The first run counts for upstream's interval even when the user started it, as one its alarms start does.
         let is_counted = *self.storage.get(LAST_OPENED_KEY) != self.last_opened;
         let fired = std::mem::take(&mut self.fired);
         let after = if self.failure.is_some() && !is_counted { schedule::after_failed_run } else { schedule::after_run };
         self.update_alarms(|storage| {
             let alarms = schedule::alarms(storage.get(ALARMS_KEY));
-            let fired = if is_counted { alarms.clone() } else { fired };
+            let fired = schedule::used_up(&alarms, fired, is_counted);
             json!(after(alarms, &fired, schedule::is_on_the_hour(storage), now_ms()))
         });
         let prize = summary::won_prize(&self.last_prize, self.storage.get(WHEEL_PRIZE_KEY));
@@ -484,8 +506,9 @@ impl Host {
         let Some((tab, page, id)) = call["key"].as_u64().and_then(|key| self.open_messages.remove(&key)) else {
             return;
         };
-        // Upstream has noted what the page said. Its window is closed, so it can no longer ask to close its tab.
-        if self.tabs.get(&tab).is_some_and(|tab| tab.page.is_over_with(&page, id)) {
+        // Upstream has noted what the page said, which is gone and can no longer ask to close its tab.
+        let is_last = |tab: &Tab| tab.page.is_over_with(&page, id) || tab.last_word.as_ref().is_some_and(|(last, n)| *last == page && *n == id);
+        if self.tabs.get(&tab).is_some_and(is_last) {
             return self.close_tab(tab);
         }
         let answer = match call["error"].as_str() {

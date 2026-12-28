@@ -116,9 +116,8 @@ button {
 .health-status,
 .app-title p,
 .game-meta,
-.game-reason,
 .game-claimed,
-.game-description,
+.game-skipped,
 .section-heading {
   font-size: 13px;
 }
@@ -282,9 +281,13 @@ button {
 
 /* The state has it, on every tab. */
 .tab-content .claim-now,
-.tab-content .pending-redemptions,
+.App > .pending-redemptions,
 .group .last-check {
   display: none;
+}
+
+.web-menu .pending-redemptions {
+  margin: 0;
 }
 
 /* ---------- Games ---------- */
@@ -309,8 +312,11 @@ button {
   height: 47px;
 }
 
-.game-side {
-  width: 84px;
+/* A finger's size, in the space of the smaller one. */
+.game-hide {
+  width: 36px;
+  height: 36px;
+  margin: -8px -8px -6px 0;
 }
 
 @media (max-width: 959px) {
@@ -345,10 +351,6 @@ button {
     border: none;
   }
 
-  .game-card:not(.claimed-card) .game-link {
-    flex-direction: column;
-  }
-
   .game-card:not(.claimed-card) img {
     width: 100%;
     height: auto;
@@ -358,13 +360,6 @@ button {
 
   .game-card:not(.claimed-card) .game-title {
     font-size: 16px;
-  }
-
-  .game-card:not(.claimed-card) .game-side {
-    flex-direction: row;
-    align-items: center;
-    width: auto;
-    text-align: start;
   }
 
   .game-card:not(.claimed-card) .game-action {
@@ -444,13 +439,14 @@ button {
     display: grid !important;
   }
 
-  .claimed-month .game-list {
+  .claimed-month .game-list,
+  .folded-section ul.game-list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
     column-gap: 32px;
   }
 
-  .claimed-month .game-card + .game-card {
+  .claimed-card + .claimed-card {
     border-top: none;
   }
 
@@ -462,13 +458,8 @@ button {
 @media (min-width: 1180px) {
   .tab-content:has(> .group) {
     display: grid;
-    grid-template: auto 1fr / 1fr 1fr;
+    grid-template-columns: 1fr 1fr;
     align-items: start;
-  }
-
-  /* The stores, beside the two others. */
-  .tab-content > .group:nth-child(2) {
-    grid-area: 1 / 2 / 3;
   }
 }
 

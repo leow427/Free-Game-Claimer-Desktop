@@ -2,6 +2,9 @@
 //! and read against the wall clock, so a time missed asleep or switched off is due at once. Upstream then decides
 //! whether there is anything to do. Times are Unix milliseconds.
 
+#[cfg(test)]
+mod acceptance;
+
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -15,8 +18,12 @@ const MINUTE_MS: u64 = 60_000;
 const MIN_GAP_MS: u64 = 15 * MINUTE_MS;
 /// When a check that failed comes again.
 const RETRY_AFTER_MS: u64 = 60 * MINUTE_MS;
-/// No alarm of upstream's that fires once is set further ahead.
+/// No alarm of upstream's that fires once is set further ahead, but for the one of an unlock: Epic announces a game a week or
+/// two before.
 const MAX_AHEAD_MS: u64 = 24 * 60 * MINUTE_MS;
+const MAX_UNLOCK_AHEAD_MS: u64 = 31 * MAX_AHEAD_MS;
+/// Upstream's, for the moment an announced Epic game is free.
+const UNLOCK_ALARM: &str = "epicUnlock";
 /// After a wake the network takes a while, and macOS may sleep again within seconds.
 const AWAKE_FOR: Duration = Duration::from_secs(60);
 /// In case macOS is wrong about the network.
@@ -37,10 +44,14 @@ impl Alarm {
         self.period_in_minutes.map(|minutes| (minutes * MINUTE_MS as f64) as u64)
     }
 
+    fn is_unlock(&self) -> bool {
+        self.name == UNLOCK_ALARM
+    }
+
     pub fn is_due(&self, now: u64) -> bool {
         let at = self.scheduled_time as u64;
         // Further ahead than it can have been set: the clock was set back.
-        at <= now || at - now > self.period_ms().unwrap_or(MAX_AHEAD_MS)
+        at <= now || at - now > self.period_ms().unwrap_or(if self.is_unlock() { MAX_UNLOCK_AHEAD_MS } else { MAX_AHEAD_MS })
     }
 }
 
@@ -67,7 +78,7 @@ fn others(storage: &Storage, name: &str) -> Vec<Alarm> {
     alarms(storage.get(ALARMS_KEY)).into_iter().filter(|alarm| alarm.name != name).collect()
 }
 
-/// "Once a day at": upstream looks every hour, on the hour. Its `hasClaimHour`: an hour chosen earlier stays stored
+/// "Every day at": upstream looks every hour, on the hour. Its `hasClaimHour`: an hour chosen earlier stays stored
 /// under the other schedules and means nothing there; no schedule stored is once a day.
 pub fn is_on_the_hour(storage: &Storage) -> bool {
     chosen_hour(storage).is_some()
@@ -80,7 +91,8 @@ fn chosen_hour(storage: &Storage) -> Option<u64> {
 
 /// After the run the due alarms started. Each of upstream's alarms makes the same check and its interval counts from
 /// the last one, so whichever fired, all that repeat are set from now: one that comes early is skipped, and the
-/// check waits for another whole interval. One that fired and does not repeat is gone. `is_on_the_hour`: a repeating
+/// check waits for another whole interval. Only an unlock's makes none once its game is no longer new, so by itself it
+/// moves none (`used_up` has the others when it did). One that fired and does not repeat is gone. `is_on_the_hour`: a repeating
 /// one keeps its minute.
 // shortcut: with an hour chosen a webview starts every hour only for upstream to say "not yet", compare the hour here
 // once Rust knows the local time.
@@ -89,7 +101,8 @@ pub fn after_run(mut alarms: Vec<Alarm>, fired: &[Alarm], is_on_the_hour: bool, 
         return alarms;
     }
     alarms.retain(|alarm| alarm.period_in_minutes.is_some() || !fired.contains(alarm));
-    for alarm in &mut alarms {
+    let was_check_due = fired.iter().any(|alarm| !alarm.is_unlock());
+    for alarm in alarms.iter_mut().filter(|_| was_check_due) {
         if let Some(period) = alarm.period_ms().filter(|period| *period > 0) {
             // Also when its time is still to come: another alarm, or a switch of Auto-claim, started this run.
             let past = if is_on_the_hour { (now as i64 - alarm.scheduled_time as i64).rem_euclid(period as i64) as u64 } else { 0 };
@@ -97,6 +110,15 @@ pub fn after_run(mut alarms: Vec<Alarm>, fired: &[Alarm], is_on_the_hour: bool, 
         }
     }
     alarms
+}
+
+/// Which of `alarms` a run used up, `fired` being those that were due at its start. `is_counted`: it made the check all of
+/// them ask for, but the one of an unlock still to come asks for another.
+pub fn used_up(alarms: &[Alarm], fired: Vec<Alarm>, is_counted: bool) -> Vec<Alarm> {
+    if !is_counted {
+        return fired;
+    }
+    alarms.iter().filter(|alarm| !alarm.is_unlock() || fired.contains(alarm)).cloned().collect()
 }
 
 /// The same after a run that failed before upstream was done: the check is still due, but comes soon, not at once.
@@ -213,22 +235,23 @@ fn is_reachable(flags: u32) -> bool {
 pub fn next_check_line(storage: &Storage, is_online: bool, now: u64) -> String {
     let alarms = if has_run(storage) { alarms(storage.get(ALARMS_KEY)) } else { Vec::new() };
     let line = next_check(&alarms, is_at_start_only(storage), chosen_hour(storage), now);
-    if line == SOON && !is_online { "The next check waits for the internet".into() } else { line }
+    if line == SOON && !is_online { OFFLINE.into() } else { line }
 }
 
 const SOON: &str = "Next check within the hour";
+pub const OFFLINE: &str = "The next check waits for the internet";
 
 pub fn is_at_start_only(storage: &Storage) -> bool {
     *storage.get("local:claimFrequency") == "browser_start"
 }
 
 /// In whole hours, so that the menu is rarely built again. `chosen_hour`: with one, the alarm that repeats only looks
-/// whether it is that hour yet.
+/// whether it is that hour yet. An unlock's is left out then: Rust cannot tell whether it comes before that hour.
 fn next_check(alarms: &[Alarm], at_start_only: bool, chosen_hour: Option<u64>, now: u64) -> String {
     const HOUR_MS: u64 = 60 * MINUTE_MS;
     let next = alarms
         .iter()
-        .filter(|alarm| chosen_hour.is_none() || alarm.period_in_minutes.is_none())
+        .filter(|alarm| chosen_hour.is_none() || alarm.period_in_minutes.is_none() && !alarm.is_unlock())
         .map(|alarm| if alarm.is_due(now) { 0 } else { alarm.scheduled_time as u64 - now })
         .min();
     match (next, chosen_hour) {
@@ -367,6 +390,50 @@ mod tests {
             assert_eq!(left, [alarm("checkFreeGames", NOW + MINUTE_MS + 6 * HOUR, Some(360.0))]);
         }
         assert_eq!(after_run(vec![check.clone()], &[], false, NOW), [check], "no alarm started it");
+    }
+
+    #[test]
+    fn a_check_leaves_the_alarm_of_the_next_unlock() {
+        let check = alarm("checkFreeGames", NOW + 5 * HOUR, Some(360.0));
+        let first = alarm("firstClaim", NOW + HOUR, None);
+        let [fired, next] = [NOW, NOW + 6 * 24 * HOUR].map(|at| alarm(UNLOCK_ALARM, at, None));
+        let set = [check.clone(), first.clone(), next.clone()];
+        assert_eq!(used_up(&set, vec![], true), [check.clone(), first], "one the user started, and it counts");
+        assert_eq!(used_up(&set, vec![fired.clone()], false), vec![fired.clone()], "it made no check");
+        // Upstream sets no other when that game was the last one announced and its list lags.
+        let set = [check.clone(), fired.clone()];
+        assert_eq!(used_up(&set, vec![fired.clone()], true), [check, fired]);
+    }
+
+    #[test]
+    fn an_unlock_that_led_to_no_check_does_not_put_off_the_ordinary_one() {
+        let check = alarm("checkFreeGames", NOW + HOUR, Some(360.0));
+        let unlock = alarm(UNLOCK_ALARM, NOW, None);
+        assert_eq!(after_run(vec![check.clone(), unlock.clone()], &[unlock], false, NOW + MINUTE_MS), [check]);
+    }
+
+    /// Rust does not know the local time, so not which of the two comes first. That one comes for sure.
+    #[test]
+    fn a_chosen_hour_is_told_whatever_is_announced() {
+        let look = alarm("checkFreeGames", NOW + HOUR / 2, Some(60.0));
+        let unlock = alarm(UNLOCK_ALARM, NOW + 6 * 24 * HOUR, None);
+        assert_eq!(next_check(&[look, unlock], false, Some(18), NOW), "Next check at 18:00");
+    }
+
+    #[test]
+    fn upstream_still_names_its_alarms_so() {
+        let source = include_str!("../upstream/wxt-dev-wxt/entrypoints/utils/scheduling.ts");
+        assert!(source.contains(&format!("EPIC_UNLOCK_ALARM = \"{UNLOCK_ALARM}\"")));
+        // page/background.ts leaves these two to the browser's start, which makes the same check.
+        for code in ["ALARM_NAME = \"checkFreeGames\"", "OFFLINE_RETRY_ALARM = \"retryAfterOffline\""] {
+            assert!(source.contains(code), "{code}");
+        }
+        // Git gives Windows other line ends.
+        let background = include_str!("../upstream/wxt-dev-wxt/entrypoints/background.ts").replace('\r', "");
+        let same = "if (alarm.name === ALARM_NAME || alarm.name === OFFLINE_RETRY_ALARM) {\n        void this.checkIfActiveAndDue();";
+        assert!(background.contains(same));
+        let start = background.split_once("async handleStartup() {").unwrap().1.split_once("\n  },").unwrap().0;
+        assert!(start.contains("return this.checkIfActiveAndDue();"));
     }
 
     #[test]

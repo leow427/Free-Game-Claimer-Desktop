@@ -7,7 +7,7 @@ import { openProblemReport } from "./window-report";
 import { storageChanged } from "./window-storage";
 // Upstream's full-screen layout, which it has for Firefox on Android: as wide as the window, with no 600 px limit.
 import "./window-layout";
-import "./window-no-asking";
+import "./window-new-user";
 import "@/entrypoints/popup/main.tsx";
 // After upstream's stylesheet, which it changes.
 import "./window.css";
@@ -18,7 +18,8 @@ const nextCheck = (text: string) => document.documentElement.style.setProperty("
 // What Rust calls. The container's page adds to it (page/web.ts).
 Object.assign(globalThis, { __lootnap: { storageChanged, notice, nextCheck, runEnded, report: () => openProblemReport() } });
 
-// Every link leaves the window.
+// Every link leaves the window. `true`: before upstream's own listener on an Android phone, which would open the link a second time and
+// close the page, but leaves alone what is taken care of.
 document.addEventListener("click", async (event) => {
     const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
     // The Claimed tab's CSV is the popup's one download, which a browser can do by itself.
@@ -26,4 +27,4 @@ document.addEventListener("click", async (event) => {
     event.preventDefault();
     if (link.download) await call("saveCsv", { text: await (await fetch(link.href)).text() });
     else await openLink(link.href);
-});
+}, true);

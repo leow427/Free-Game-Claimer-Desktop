@@ -87,7 +87,8 @@ function lunaPage(store, offer) {
 function listed(store, offer) {
     const isSignedIn = store.signedIn.has("prime");
     const isClaimed = offer.isClaimed === true;
-    const eligibility = isSignedIn ? { offerState: "LIVE", isClaimed, canClaim: !isClaimed && !store.hasNoPrime } : null;
+    const missingRequiredAccountLink = offer.slug.endsWith("-epic") && !store.isEpicLinked;
+    const eligibility = isSignedIn ? { offerState: "LIVE", isClaimed, canClaim: !isClaimed && !store.hasNoPrime, missingRequiredAccountLink } : null;
     return {
         id: offer.id, isFGWP: true, isDirectEntitlement: false,
         assets: {

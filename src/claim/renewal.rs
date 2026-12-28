@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use tauri::Url;
 
 use super::game::Claim;
 use super::page::Page;
@@ -13,9 +14,11 @@ use crate::attempts::{self, Event, Tracker, now_ms};
 use crate::pages::{self, Entry};
 use crate::signin;
 use crate::storage::Storage;
-use crate::upstream::UPSTREAM;
+use crate::upstream::{UPSTREAM, epic_product_key};
 
 pub const EPIC_LOGIN_KEY: &str = "local:epicLoggedIn";
+/// When upstream last had a claim tab find out whether Epic is signed in after all.
+pub const SIGN_IN_RECHECK_KEY: &str = "local:epicSignInRecheckAt";
 /// Whether a run ever started with Epic signed in. Before that a renewal would only keep a new user waiting for a minute.
 pub const WAS_SIGNED_IN_KEY: &str = "lootnap:epicWasSignedIn";
 /// Epic's sign-in page signs the user in within seconds when it does so by itself.
@@ -102,6 +105,8 @@ impl Host {
         match (window, self.tabs.get_mut(&id)) {
             (Ok(window), Some(tab)) => {
                 tab.window = window;
+                tab.is_raised = false;
+                tab.last_word = None;
                 tab.page = Page::awaited(url);
             }
             _ => self.close_tab(id),
@@ -143,6 +148,12 @@ pub fn was_signed_in(storage: &Storage) -> bool {
     let claims = storage.get("local:claimHistory").as_array();
     let has_claimed = claims.is_some_and(|claims| claims.iter().any(|claim| claim["platform"] == attempts::EPIC));
     has_claimed || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY].iter().any(|key| *storage.get(key) == true)
+}
+
+/// Whether Epic is to be recorded as signed out again after a run. Upstream forgets that right before it asks for the tab that
+/// is to find out, which Lootnap may not have opened. `opened`: the pages it did.
+pub fn is_still_signed_out(was_signed_out: bool, recorded: &Value, opened: &[Url]) -> bool {
+    was_signed_out && recorded.is_null() && !opened.iter().any(|url| epic_product_key(url.as_str()).is_some())
 }
 
 /// What a page in the renewal's window may say: whether Epic shows the user as signed in.
@@ -188,5 +199,14 @@ mod tests {
         assert_eq!(report(epic, "storageSet", "local:counter", json!(1)), None);
         assert_eq!(report(epic, "message", EPIC_LOGIN_KEY, json!(true)), None);
         assert_eq!(report("www.gog.com", "storageSet", EPIC_LOGIN_KEY, json!(true)), None);
+    }
+
+    #[test]
+    fn a_tab_lootnap_did_not_open_leaves_epic_signed_out() {
+        let opened = |addresses: &[&str]| -> Vec<Url> { addresses.iter().map(|address| address.parse().unwrap()).collect() };
+        assert!(is_still_signed_out(true, &Value::Null, &opened(&["https://www.gog.com/"])), "nobody asked Epic");
+        assert!(!is_still_signed_out(true, &Value::Null, &opened(&["https://store.epicgames.com/p/a"])), "its page may say so later");
+        assert!(!is_still_signed_out(true, &json!(true), &[]), "signed in meanwhile");
+        assert!(!is_still_signed_out(false, &Value::Null, &[]), "not known before either");
     }
 }

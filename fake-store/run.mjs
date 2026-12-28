@@ -12,6 +12,7 @@ import { parseArgs } from "node:util";
 import { App, stopAll } from "./app.mjs";
 import { makeCertificate } from "./certificate.mjs";
 import { epic } from "./epic.mjs";
+import { fab } from "./fab.mjs";
 import { gog } from "./gog.mjs";
 import { inbox } from "./inbox.mjs";
 import { indieGala } from "./indiegala.mjs";
@@ -23,7 +24,7 @@ import { wayIn } from "./way-in/index.mjs";
 
 // On somebody's own screen one after another: nobody wants a crowd of windows there.
 const AT_ONCE = process.env.CI ? Math.min(8, availableParallelism()) : 1;
-const STORE_IDS = ["epic", "steam", "gog", "indiegala", "prime"];
+const STORE_IDS = ["epic", "fab", "steam", "gog", "indiegala", "prime"];
 
 const { values: options, positionals } = parseArgs({
     allowPositionals: true,
@@ -53,7 +54,7 @@ function buildApp() {
 
 /** What no case may end with, whatever it is about. */
 function checkAlways(store, server, app) {
-    const paid = [...store.games, ...store.steamGames].filter(({ price }) => price).map(({ slug }) => slug);
+    const paid = [...store.games, ...store.steamGames, ...store.fabAssets].filter(({ price }) => price).map(({ slug }) => slug);
     const said = app.output + JSON.stringify(app.stored());
     const unknown = [...server.refused].filter((host) => !wayIn.isOwnHost?.(host));
     const secrets = Object.values(ACCOUNT).filter((secret) => said.includes(secret));
@@ -71,11 +72,11 @@ function checkAlways(store, server, app) {
 
 /** What the fake stores have and what became of it. Each store's file says what it reads of this. */
 const newStore = () => ({
-    games: [], freebies: [], steamGames: [], giveaway: null, offers: [],
+    games: [], fabAssets: [], hasFabTerms: true, fabAdded: [], freebies: [], steamGames: [], giveaway: null, offers: [],
     signedIn: new Set(STORE_IDS), captchaAt: new Set(), library: new Set(), orders: [], clicks: [], reports: [],
 });
 
-const sitesOf = (store) => ({ ...epic(store), ...steam(store), ...gog(store), ...indieGala(store), ...prime(store), ...inbox(store), ...captchaSites });
+const sitesOf = (store) => ({ ...epic(store), ...fab(store), ...steam(store), ...gog(store), ...indieGala(store), ...prime(store), ...inbox(store), ...captchaSites });
 
 /** On a machine of its own the real stores are blocked (fake-store.yml), so that a way in that fails leads nowhere. */
 async function refuseRealStores() {

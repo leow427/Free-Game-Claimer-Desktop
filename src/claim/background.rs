@@ -58,6 +58,20 @@ impl BackgroundState {
 mod tests {
     use super::*;
 
+    /// A name the page does not have would only be an error in a page nobody sees.
+    #[test]
+    fn the_page_has_all_that_rust_calls() {
+        let page = include_str!("../../page/background.ts");
+        let known = page.split_once("{ __lootnap: {").unwrap().1.split_once('}').unwrap().0;
+        let known: Vec<&str> = known.split(',').map(str::trim).collect();
+        for source in [include_str!("../claim.rs"), include_str!("store_pages.rs"), include_str!("tabs.rs")] {
+            for call in source.split("(&format!(\"__lootnap.").skip(1) {
+                let name = call.split('(').next().unwrap();
+                assert!(known.contains(&name), "{name}");
+            }
+        }
+    }
+
     #[test]
     fn a_setting_changed_before_the_page_is_there_does_not_keep_the_run_from_ending() {
         let mut state = BackgroundState::default();

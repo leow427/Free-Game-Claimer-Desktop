@@ -159,10 +159,11 @@ mod tests {
     /// What the page's side of the socket reads, up to the end of the answer or to `until`.
     fn ask(events: &Sender<WindowEvent>, request: &str, until: Option<&str>) -> String {
         let (mut browser, server) = UnixStream::pair().unwrap();
+        // Before there is an answer: macOS takes no limit for a socket whose other side has closed.
+        browser.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let events = events.clone();
         std::thread::spawn(move || answer(&server, &events));
         browser.write_all(request.as_bytes()).unwrap();
-        browser.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let (mut read, mut byte) = (Vec::new(), [0]);
         while browser.read(&mut byte).unwrap() == 1 {
             read.push(byte[0]);
@@ -223,7 +224,8 @@ mod tests {
             assert!(page.tell("notice", &[json!("a\nb")]));
             page
         });
-        let heard = ask(&events, "GET /events?7f HTTP/1.0\r\n\r\n", Some("b\"]\n\n"));
+        // With more than its last letter, which the number of the build may end with too.
+        let heard = ask(&events, "GET /events?7f HTTP/1.0\r\n\r\n", Some("\\nb\"]\n\n"));
         assert!(heard.contains(&format!("data: [\"hello\",\"{}\"]\n\n", build())), "{heard}");
         assert!(heard.ends_with("data: [\"notice\",\"a\\nb\"]\n\n"), "{heard}");
         let page = told.join().unwrap();

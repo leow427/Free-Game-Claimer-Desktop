@@ -3,11 +3,16 @@ import { toJson } from "./json";
 
 const nativeFetch = globalThis.fetch.bind(globalThis);
 let callsWaiting = 0;
+let calledAt = 0;
 
 export const hasCallsWaiting = (): boolean => callsWaiting > 0;
 
+// The last call that was work to do: saying that there is none is not.
+export const lastCallAt = (): number => calledAt;
+
 export async function call<T = any>(op: string, args: Record<string, unknown> = {}): Promise<T> {
     callsWaiting++;
+    if (op !== "idle") calledAt = Date.now();
     try {
         const response = await nativeFetch("/call", { method: "POST", headers: { "Content-Type": "application/json" }, body: toJson({ op, ...args }) });
         // To the login: the one for the container's page is over. The page asks for it when it loads.

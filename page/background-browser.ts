@@ -4,9 +4,12 @@ import { i18n } from "./i18n";
 import { keepGift } from "./kept-codes";
 
 function createEvent() {
-    const listeners: ((...args: any[]) => unknown)[] = [];
+    type Listener = (...args: any[]) => unknown;
+    // A new list each time: upstream takes a listener away while it runs.
+    let listeners: Listener[] = [];
     return {
-        addListener: (listener: (...args: any[]) => unknown) => void listeners.push(listener),
+        addListener: (listener: Listener) => void (listeners = [...listeners, listener]),
+        removeListener: (listener: Listener) => void (listeners = listeners.filter((other) => other !== listener)),
         emit: (...args: unknown[]) => Promise.all(listeners.map(async (listener) => listener(...args))),
     };
 }
@@ -72,7 +75,8 @@ export const browser = {
         },
         get: (tabId: number) => call("tabGet", { tabId }),
         query: (query: { url?: string; active?: boolean; windowId?: number }) => call("tabQuery", query),
-        update: (tabId: number, { active }: { active?: boolean }) => call("tabUpdate", { tabId, active }),
+        update: (tabId: number, { active, url }: { active?: boolean; url?: string }) => call("tabUpdate", { tabId, active, url }),
+        onRemoved: createEvent(),
         remove: (tabId: number) => call("tabRemove", { tabId }),
         sendMessage: (tabId: number, message: unknown) => call("tabMessage", { tabId, message }),
     },

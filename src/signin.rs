@@ -75,7 +75,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
         forget_sign_in(store, &mut storage);
     }
     let link_page = if !is_sign_in && store.id == "prime" { link::page(&storage) } else { None };
-    let url = link_page.clone().unwrap_or_else(|| sign_in_url(store, &storage));
+    let url = link_page.clone().unwrap_or_else(|| if is_sign_in { sign_in_url(store, &storage) } else { page_url(store, &storage) });
     let data_dir = data_dir.to_path_buf();
     let (events, received) = mpsc::channel();
     let closed = events.clone();
@@ -106,7 +106,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
                 url,
                 is_visible: true,
                 is_dry_run: false,
-                asks_sign_in: store.id == "prime",
+                asks_sign_in: ["prime", "fab"].contains(&store.id.as_str()),
                 handle: &handle,
                 scripts: &scripts,
             };
@@ -185,6 +185,7 @@ fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
             "gog" => "Choose Sign in on GOG's page, then use your email and password".into(),
             "indiegala" => "Sign in to IndieGala with your email and password".into(),
             "prime" => "Choose Sign in on Amazon's page, use your email and password, and tick \"Keep me signed in\"".into(),
+            "fab" => "Sign in to Fab with your Epic Games account, and tick \"Remember me\"".into(),
             _ => format!("Sign in to {name} with your email and password, and tick \"Remember me\""),
         },
         Showing::SignedIn => return format!("Signed in to {name}. This window closes by itself."),
@@ -219,9 +220,30 @@ fn turn_on(store: &Store, storage: &mut Storage) {
         let is_open = storage.get(&format!("local:{toggle}")).is_null() && !(is_epic_off && *toggle == "primeGamingClaimEpic");
         **toggle == toggles[0] || is_open
     };
+    let is_new = store.id == "fab" && *storage.get("local:fabCheck") != true;
     for toggle in toggles.iter().filter(is_wanted).collect::<Vec<_>>() {
         if let Err(error) = storage.set(&format!("local:{toggle}"), json!(true)) {
             eprintln!("lootnap: could not switch {} on: {error}", store.platform);
+        }
+    }
+    if is_new {
+        show_in_lists(&store.platform, storage);
+    }
+}
+
+/// A choice of stores made in the main window before this one was there would hide its games: upstream's `handleFabSwitchOn`, whose
+/// background does not run here.
+fn show_in_lists(platform: &str, storage: &mut Storage) {
+    for list in ["local:visiblePlatforms", "local:claimedVisiblePlatforms"] {
+        let shown = storage.update(list, |storage| {
+            let mut shown = storage.get(list).clone();
+            if let Some(stores) = shown.as_array_mut().filter(|stores| !stores.iter().any(|store| store == platform)) {
+                stores.push(json!(platform));
+            }
+            shown
+        });
+        if let Err(error) = shown {
+            eprintln!("lootnap: could not show {platform} in {list}: {error}");
         }
     }
 }
@@ -286,6 +308,12 @@ pub fn sign_in_url(store: &Store, storage: &Storage) -> Url {
     let regional = storage.get("local:primeGamingRegionalHost").as_str().map(|host| format!("https://{host}/claims/home"));
     let address = regional.filter(|address| store.id == "prime" && store_host(address).is_some());
     address.as_ref().unwrap_or(&store.login_url).parse().expect("upstream's sign-in addresses are valid")
+}
+
+/// Where a window to look around in begins.
+fn page_url(store: &Store, storage: &Storage) -> Url {
+    let page = store.page_url.as_ref().map(|page| page.parse().expect("upstream's addresses are valid"));
+    page.unwrap_or_else(|| sign_in_url(store, storage))
 }
 
 struct Signin {
@@ -475,6 +503,10 @@ mod tests {
         turn_on(store("prime"), &mut storage);
         assert_eq!(storage.get("local:primeGamingClaimGog"), true);
         assert_eq!(storage.get("local:indieGalaCheck"), &Value::Null);
+        turn_on(store("epic"), &mut storage);
+        assert_eq!(storage.get("local:fabCheck"), &Value::Null, "Fab's own switch only");
+        turn_on(store("fab"), &mut storage);
+        assert_eq!(storage.get("local:fabCheck"), true);
     }
 
     #[test]
@@ -488,6 +520,31 @@ mod tests {
             assert_eq!(storage.get(&format!("local:{own}")), true);
             assert_eq!(storage.get(&format!("local:{unticked}")), false, "{unticked}");
         }
+    }
+
+    #[test]
+    fn fab_shows_up_in_a_choice_of_stores_from_before_it() {
+        let lists = ["local:visiblePlatforms", "local:claimedVisiblePlatforms"];
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        turn_on(store("fab"), &mut storage);
+        assert!(lists.iter().all(|list| storage.get(list).is_null()), "nothing chosen: all are shown");
+
+        storage.set("local:fabCheck", json!(false)).unwrap();
+        storage.set(lists[0], json!(["Epic Games", "Steam"])).unwrap();
+        storage.set(lists[1], json!(["GOG", "Fab"])).unwrap();
+        turn_on(store("fab"), &mut storage);
+        assert_eq!(storage.get(lists[0]), &json!(["Epic Games", "Steam", "Fab"]));
+        assert_eq!(storage.get(lists[1]), &json!(["GOG", "Fab"]));
+
+        storage.set(lists[0], json!(["Steam"])).unwrap();
+        turn_on(store("fab"), &mut storage);
+        assert_eq!(storage.get(lists[0]), &json!(["Steam"]), "it was on, and the user has hidden it since");
+        turn_on(store("gog"), &mut storage);
+        assert_eq!(storage.get(lists[0]), &json!(["Steam"]), "the older stores were there to choose");
+
+        let source = include_str!("../upstream/wxt-dev-wxt/entrypoints/utils/platformFilter.ts");
+        assert!(lists.iter().all(|list| source.contains(&format!("\"{}\"", &list["local:".len()..]))));
     }
 
     #[test]
@@ -546,6 +603,7 @@ mod tests {
         let of = |id: &str, showing| title(store(id), showing, None);
         let sign_in = |id: &str| of(id, Showing::SignIn);
         assert_eq!(sign_in("epic"), "Sign in to Epic Games with your email and password, and tick \"Remember me\"");
+        assert_eq!(sign_in("fab"), "Sign in to Fab with your Epic Games account, and tick \"Remember me\"");
         assert_eq!(sign_in("steam"), "Sign in to Steam with your account name and password, and tick \"Remember me\"");
         assert_eq!(sign_in("gog"), "Choose Sign in on GOG's page, then use your email and password");
         assert_eq!(sign_in("indiegala"), "Sign in to IndieGala with your email and password");
@@ -664,6 +722,9 @@ mod tests {
         storage.set("local:primeGamingRegionalHost", json!("luna.amazon.de")).unwrap();
         assert_eq!(sign_in_url(store("prime"), &storage).as_str(), "https://luna.amazon.de/claims/home");
         assert_eq!(sign_in_url(store("gog"), &storage).as_str(), store("gog").login_url);
+        assert_eq!(page_url(store("gog"), &storage), sign_in_url(store("gog"), &storage));
+        assert_eq!(sign_in_url(store("fab"), &storage).as_str(), "https://www.fab.com/login");
+        assert_eq!(page_url(store("fab"), &storage).as_str(), "https://www.fab.com/limited-time-free");
         storage.set("local:primeGamingRegionalHost", json!("evil.example")).unwrap();
         assert_eq!(sign_in_url(store("prime"), &storage).as_str(), store("prime").login_url);
     }

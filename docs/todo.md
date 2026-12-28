@@ -15,6 +15,7 @@ A finished item is deleted. An answered question is crossed out and keeps its an
 | IndieGala | 16 freebies in runs started by hand, eight of them in one run; two spins of the wheel, one of them in a scheduled run | see that the new sign-in lasts; a freebie in a scheduled run |
 | Prime Gaming | 8: one for Amazon Games and six for Epic, in runs started by hand; a code for GOG in a scheduled run, on Windows | Amazon Games or Epic in a scheduled run |
 | GOG | 1: a giveaway in a scheduled run, on macOS | see the game in the GOG library (**owner**) |
+| Fab | none yet: new with the extension's 4.4.0, off until it is switched on | a first asset, signed in (**owner**) |
 
 **Lootnap is finished when** a stranger can download it, open it without a warning, sign in to their stores and then hear from
 it only when a captcha or a store needs them; and when updates reach them. What the first release has and leaves out is in
@@ -41,6 +42,9 @@ it only when a captcha or a store needs them; and when updates reach them. What 
 One claim at a time, in this order; the sign-ins (**owner**) can all be made at once. A sign-in turns its store on, so
 Claim now and scheduled runs include it from then on.
 
+- [ ] **Fab** (**owner** signs in): switch it on under Epic Games, or sign in to it from the menu, and see a first asset arrive in the library.
+  With that asset upstream accepts Fab's license agreement for the account. Not seen yet: whether Fab's own bot check lets a hidden
+  window through, and what its pages look like signed in ([plan.md](plan.md#the-extensions-440-dec-28-2026)).
 - [ ] **IndieGala's freebies in a scheduled run.** Eight were claimed on Dec 22 2026 in runs started by hand, one game each, and eight
   on Dec 26 in one Claim now.
 - [ ] **Prime Gaming's games for Amazon Games and Epic in a scheduled run.** They work in runs started by hand (Dec 23 2026).
@@ -75,8 +79,10 @@ Claim now and scheduled runs include it from then on.
   has met the real pages. `link_needed` in the log shows that Lootnap saw it.
 - [ ] **See a claim at a real store with 0.1.1,** above all a Prime Gaming code ([plan.md](plan.md#011-is-out-dec-26-2026)).
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` ([claiming.md](claiming.md)), at the latest when a store
-  stops claiming or the nightly check on GitHub fails. It has not taken an update that changes store code yet; that one also
-  needs a dry run.
+  stops claiming or the nightly check on GitHub fails. Everything new in them comes along ([the main
+  rule](../AGENTS.md#the-main-rule-lootnap-follows-the-extension)).
+- [ ] **A dry run and a first real claim with the extension's 4.4.0,** the first update that changed store code
+  ([plan.md](plan.md#the-extensions-440-dec-28-2026)). The fake store is all that has seen it so far.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
   `spike/*` branches are merged and can go.
@@ -208,6 +214,10 @@ Solved, but each cost time and could again.
 - `dist/` is built into the program: after a change in `page/` or `upstream/`, bundle and then build.
 - Quit Lootnap before editing `storage.json` by hand; the tray, the window and a claim run all write to it.
 - Stay out of `upstream/` in the shell: git and worktree commands run there act on the submodule, not on Lootnap.
+- The rule in `.claude/settings.json` that protects `**/upstream/**` holds for `src/upstream/` as well, and for moving the submodule. The
+  4.4.0 was therefore fitted in a clone of the repository outside the project's folder and fetched from there as a finished commit.
+- The number of a build is made of hex digits, so a test that waits for `b"]` can meet that at the number's end: one in `src/web.rs` failed
+  for 1 build in 16.
 - WebKit's private `_killWebContentProcessAndResetState`, called on one's own webview in a throwaway build, crashes the page
   without stopping a process from outside.
 - GitHub's Linux check can hang in `apt-get` for as long as it may run, instead of half a minute. Stop the run and start the

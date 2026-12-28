@@ -36,6 +36,8 @@
 
 .app-header {
   top: 0;
+  /* The tip in it (upstream's wait before the next Epic game) hangs over the tabs. */
+  z-index: 21;
   height: var(--header-height);
   padding-inline: calc(12px + var(--side));
 }
@@ -109,6 +111,13 @@
   }
 }
 
+/* "Next Epic game in 2:31" and its tip are longer. */
+@media (max-width: 459px) {
+  .header-claimed:has(+ .app-claiming .info-tip) {
+    display: none;
+  }
+}
+
 .app-footer {
   align-items: center;
 }
@@ -129,6 +138,16 @@
 
 .report-dialog {
   max-width: 480px;
+}
+
+/* It has no row with a button to close beside it, as upstream's dialog does. */
+.report-dialog .health-dialog__title {
+  margin-bottom: 8px;
+}
+
+/* Of three buttons, the one for GitHub has the first row. */
+.report-dialog .health-dialog__actions .btn:nth-last-child(3) {
+  grid-column: 1 / -1;
 }
 
 .report-dialog fieldset {
@@ -227,8 +246,6 @@
 /* From page/window.ts. */
 .group .last-check::after {
   display: block;
-  /* Also while there is none, or all below moves. */
-  min-height: 1lh;
   content: var(--lootnap-next-check, "");
 }
 

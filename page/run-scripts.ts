@@ -15,9 +15,9 @@ function whenDocumentIdle(run: () => void): void {
     else run();
 }
 
-export function runContentScripts(contentScripts: Record<string, ContentScript>): void {
+export function runContentScripts(contentScripts: Record<string, ContentScript>, addedScripts: Record<string, ContentScript> = {}): void {
     // Also runs a script the background adds by hand; each script ignores a second copy of itself.
-    installHandle((id) => contentScripts[id]?.main(undefined));
+    installHandle((id) => (addedScripts[id] ?? contentScripts[id])?.main(undefined));
     const url = location.href.split("#")[0];
     for (const { id, matches, allFrames } of scripts()) {
         if (window !== window.top && !allFrames) continue;

@@ -1,6 +1,9 @@
 // Stands in for `wxt/browser` in the main window: the part of the extension API upstream's popup uses.
 import catalog from "@/public/_locales/en/messages.json";
-import { withoutPendingRedemption } from "@/entrypoints/utils/pendingRedemptions.ts";
+import type { Platforms } from "@/entrypoints/enums/platforms.ts";
+import { healthKey, setAsideProblem, unresolvedProblem, type HealthSetAsideReason, type PlatformHealth } from "@/entrypoints/utils/health.ts";
+import { withoutPendingRedemption, type PendingRedemption } from "@/entrypoints/utils/pendingRedemptions.ts";
+import { ALARM_NAME, EPIC_UNLOCK_ALARM, OFFLINE_RETRY_ALARM } from "@/entrypoints/utils/scheduling.ts";
 import { call } from "./host";
 import { createI18n } from "./i18n";
 import { openLink } from "./window-links";
@@ -38,6 +41,27 @@ const claims: (() => void)[] = [];
 // Called by Rust.
 export const runEnded = (): void => claims.splice(0).forEach((free) => free());
 
+// A claim run may change the value between the two calls. The second then changes nothing, and it starts anew.
+async function change<T>(key: string, update: (old: T | null) => T | null): Promise<void> {
+    for (;;) {
+        const old = await call<T | null>("storageGet", { key });
+        const next = update(old);
+        if (next === old || (await call("storageSwap", { key, old, new: next }))) return;
+    }
+}
+
+// Upstream's `setAsideHealth`, which would write over what a claim run has just stored. Both stages, since the popup shows the newer of
+// the two. A problem from after `shownAt` is news to the user.
+export async function setWarningsAside(platform: Platforms, why: HealthSetAsideReason, shownAt = new Date().toISOString()): Promise<void> {
+    for (const stage of ["check", "claim"] as const) {
+        await change<PlatformHealth>(`local:${healthKey(platform, stage)}`, (health) => {
+            const error = unresolvedProblem(health);
+            if (!health || !error || setAsideProblem(health) || error.at > shownAt) return health;
+            return { ...health, dismissedAt: new Date().toISOString(), dismissedWhy: why };
+        });
+    }
+}
+
 // The messages the popup sends its background. None runs in this window: Rust has the tray start a claim run where upstream
 // would start one. A claim run that is going on has a background of its own, which hears none of them.
 async function sendMessage({ action, data }: Message): Promise<unknown> {
@@ -57,14 +81,13 @@ async function sendMessage({ action, data }: Message): Promise<unknown> {
             await (await import(schedule)).initializeAlarms();
             return call(action);
         }
-        case "pendingRedemption": {
-            // A claim run may add a code between the two calls. The second then changes nothing, and it starts anew.
-            const key = "local:pendingRedemptions";
-            for (;;) {
-                const old = await call("storageGet", { key });
-                if (await call("storageSwap", { key, old, new: withoutPendingRedemption(old ?? [], data.remove) })) return true;
-            }
-        }
+        case "pendingRedemption":
+            await change<PendingRedemption[]>("local:pendingRedemptions", (old) => old && withoutPendingRedemption(old, data.remove));
+            return true;
+        case "dismissHealthWarning":
+            await setWarningsAside(data.platform, "dismissed", data.at);
+            // The tray's "!", as when this window opens. A claim run that is going on sets it at its end.
+            return (await call("isChecking")) ? undefined : call("badge", { text: "" });
         // It would need a page of each store, so a webview per store each time the window opens. The sign-in window
         // and every claim run record the sign-ins, and a claim run whether the account has Prime.
         case "recheckLogins":
@@ -76,7 +99,14 @@ async function sendMessage({ action, data }: Message): Promise<unknown> {
 
 export const browser = {
     action: { setBadgeText: ({ text }: { text: string }) => call("badge", { text }) },
-    alarms: { get: async (name: string) => (await call("alarmGet", { name })) ?? undefined },
+    alarms: {
+        get: async (name: string) => (await call("alarmGet", { name })) ?? undefined,
+        // Those upstream's time of the next check looks for.
+        async getAll() {
+            const names = [ALARM_NAME, OFFLINE_RETRY_ALARM, EPIC_UNLOCK_ALARM];
+            return (await Promise.all(names.map((name) => call("alarmGet", { name })))).filter(Boolean);
+        },
+    },
     // English, with the 12 or 24 hours of the user's system.
     i18n: { ...createI18n(withWindowTexts(catalog, __lootnapGiftBox, __lootnapStartsAtLogin)), getUILanguage: () => `en-u-hc-${hourCycle}` },
     // Upstream asks only for its own stores' sites, which Lootnap all has, and for notifications.
