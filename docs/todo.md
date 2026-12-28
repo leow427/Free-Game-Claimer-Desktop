@@ -225,7 +225,7 @@ Solved, but each cost time and could again.
 - macOS loads a library from outside (`DYLD_INSERT_LIBRARIES`) into a `cargo` build, not into a signed release. A program that ignores
   it says nothing, so `fake-store/run.mjs` looks for the library's own line before the first case.
 - Since the extension's 4.4.0 all stores are asked at the same time, so a run's summary names the games of two stores in either order. A
-  case that expects one of them passes nearly always: "a page that never answers" failed once in ten runs, on Windows.
+  case that expects one of them mostly passes: "a page that never answers" did before the merge and failed on `main`, with the same code.
 - On GitHub's Windows everything has an administrator's rights, the desktop too, and its taskbar then takes no icon from a program
   without them. `fake-store/as-user.ps1` closes the desktop, and the test user stands in for the taskbar.
 - Windows has no command line yet for a process that just started, and soon gives an ended one's id to another.
