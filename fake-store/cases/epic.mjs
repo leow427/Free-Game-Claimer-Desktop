@@ -26,10 +26,21 @@ export const cases = [
         async play({ store, app, server }) {
             store.games = [epicGame("Lantern Keeper"), epicGame("Moss and Iron")];
             const { summary } = await app.run({ when: ({ claimed }) => claimed === 1, then: server.leave });
-            equal(summary, "claimed: Lantern Keeper; not tried, its page did not load or answer: Moss and Iron; could not reach IndieGala");
+            // Upstream asks the other stores while it claims at Epic, so they had answered.
+            equal(summary, "claimed: Lantern Keeper; not tried, its page did not load or answer: Moss and Iron");
             server.comeBack();
             deepEqual((await app.run()).claimed, ["Moss and Iron"]);
             deepEqual(store.orders, ["lantern-keeper", "moss-and-iron"]);
+        },
+    },
+    {
+        name: "no store to be reached",
+        async play({ store, app, server }) {
+            store.games = [epicGame("Lantern Keeper")];
+            server.leave();
+            equal((await app.run()).summary, "could not reach Epic Games, IndieGala");
+            server.comeBack();
+            deepEqual((await app.run()).claimed, ["Lantern Keeper"]);
         },
     },
     {
