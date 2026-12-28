@@ -60,29 +60,26 @@ impl Fab {
         self.asked_at.get_or_insert(now);
     }
 
-    /// The assets still to come in the tab.
-    fn left<'a>(&'a self, storage: &'a Storage) -> impl Iterator<Item = &'a Value> {
-        let games = storage.get("local:fabGames").as_array().into_iter().flatten();
-        games.filter(|game| {
-            let link = game["link"].as_str().unwrap_or_default();
-            let is_done = self.checkouts.iter().any(|claim| link.ends_with(&claim.path));
-            self.tried.contains(link) && !is_done && !is_claimed(storage, link)
+    /// Whether a scheduled run leaves the asset whose own page is to be opened for a later one: Fab's checkout is Epic's, with its
+    /// account and its captcha, so it keeps the same distance. Gives its product for the log.
+    pub fn hold(&mut self, storage: &Storage, asset: &Url, now: u64) -> Option<String> {
+        let last_checkout = storage.get(LAST_EPIC_CHECKOUT_KEY).as_u64();
+        let ends_at = listed::find_game(storage, asset).and_then(listed::end_of);
+        let claim_frequency = storage.get("local:claimFrequency").as_str().unwrap_or_default();
+        flow::is_held(last_checkout, ends_at, claim_frequency, now).then(|| {
+            self.held.insert(asset.to_string());
+            asset.as_str().trim_start_matches("https://").to_string()
         })
     }
 
-    /// Whether a scheduled run leaves the assets still to come for a later one: Fab's checkout is Epic's, with its account and its
-    /// captcha, so it keeps the same distance. Gives their products for the log, none if it goes on: one that ends soon does not
-    /// wait. One that Fab adds without a checkout waits along.
-    pub fn hold(&mut self, storage: &Storage, now: u64) -> Vec<String> {
-        let last_checkout = storage.get(LAST_EPIC_CHECKOUT_KEY).as_u64();
-        let claim_frequency = storage.get("local:claimFrequency").as_str().unwrap_or_default();
-        let is_held = |game: &Value| flow::is_held(last_checkout, listed::end_of(game), claim_frequency, now);
-        let left: Vec<String> = self.left(storage).filter_map(|game| game["link"].as_str()).map(String::from).collect();
-        if !self.left(storage).all(is_held) {
-            return Vec::new();
-        }
-        self.held.extend(left.iter().cloned());
-        left.iter().map(|link| link.trim_start_matches("https://").to_string()).collect()
+    /// Whether a request with these arguments asks Fab if an asset that is held is in the library, as upstream does after each
+    /// checkout. With no answer it leaves it at that and goes on to the next one. "No" would be a checkout that failed, and a warning.
+    pub fn is_about_held(&self, args: &Value) -> bool {
+        let request = &args[0];
+        let [Some(uid)] = request["uids"].as_array().into_iter().flatten().map(Value::as_str).collect::<Vec<_>>()[..] else {
+            return false;
+        };
+        request["kind"] == "states" && self.held.iter().any(|link| link.rsplit('/').next() == Some(uid))
     }
 
     /// At the end of the run, which began at `since`.
@@ -245,25 +242,69 @@ mod tests {
     #[test]
     fn fabs_checkout_keeps_the_distance_epics_do() {
         let now = START + 60_000;
-        let held = |changes: &[(&str, Value)]| {
+        let is_held = |changes: &[(&str, Value)]| {
             let storage = storage(changes);
-            asked(&storage).hold(&storage, now)
+            asked(&storage).hold(&storage, &A.parse().unwrap(), now).is_some()
         };
-        assert!(held(&[]).is_empty(), "no checkout yet");
-        let recent = (LAST_EPIC_CHECKOUT_KEY, json!(now - HOUR));
-        assert_eq!(held(std::slice::from_ref(&recent)), [&A[8..], &B[8..]]);
-        assert!(held(&[(LAST_EPIC_CHECKOUT_KEY, json!(now - 3 * HOUR))]).is_empty());
-        let ends_soon = json!([{ "title": "A", "link": A, "endDate": at(now + 5 * HOUR) }, { "title": "B", "link": B, "endDate": at(now + 72 * HOUR) }]);
-        assert!(held(&[recent.clone(), ("local:fabGames", ends_soon)]).is_empty(), "a last chance is worth a captcha");
+        assert!(!is_held(&[]), "no checkout yet");
+        assert!(is_held(&[(LAST_EPIC_CHECKOUT_KEY, json!(now - HOUR))]));
+        assert!(!is_held(&[(LAST_EPIC_CHECKOUT_KEY, json!(now - 3 * HOUR))]));
 
         // The checkout this very run just had counts too.
-        let storage = storage(&[recent]);
+        let storage = storage(&[(LAST_EPIC_CHECKOUT_KEY, json!(now - HOUR))]);
         let mut fab = asked(&storage);
         fab.checkouts.push(checkout(&storage, A, "unfinished"));
-        assert_eq!(fab.hold(&storage, now), [&B[8..]]);
+        assert_eq!(fab.hold(&storage, &B.parse().unwrap(), now).as_deref(), Some(&B[8..]));
         let end = fab.end(&storage, START);
         assert_eq!(results(&end), [("A", "the checkout did not finish in time"), ("B", HELD)]);
         assert_eq!(end.attempts, json!({ A: at(START + 1000) }), "the held one is due in the next run");
+    }
+
+    #[test]
+    fn each_asset_waits_or_goes_by_its_own_end() {
+        let now = START + 60_000;
+        let ends = |a: u64, b: u64| {
+            let game = |title: &str, link: &str, hours: u64| json!({ "title": title, "link": link, "endDate": at(now + hours * HOUR) });
+            storage(&[(LAST_EPIC_CHECKOUT_KEY, json!(now - HOUR)), ("local:fabGames", json!([game("A", A, a), game("B", B, b)]))])
+        };
+        for (storage, held) in [(ends(5, 72), B), (ends(72, 5), A)] {
+            let mut fab = asked(&storage);
+            let both: Vec<String> = [A, B].iter().filter_map(|link| fab.hold(&storage, &link.parse().unwrap(), now)).collect();
+            assert_eq!(both, [&held[8..]], "a last chance is worth a captcha, but only its own");
+        }
+    }
+
+    /// Upstream keeps what became of an asset to itself until it is through with all of them.
+    #[test]
+    fn an_asset_that_was_dealt_with_is_not_held_with_a_later_one() {
+        let now = START + 60_000;
+        let storage = storage(&[(LAST_EPIC_CHECKOUT_KEY, json!(now - HOUR))]);
+        let mut fab = asked(&storage);
+        assert!(fab.hold(&storage, &B.parse().unwrap(), now).is_some());
+        let end = fab.end(&storage, START);
+        assert_eq!(results(&end), [("A", "Fab did not add it"), ("B", HELD)]);
+        assert_eq!(end.attempts, json!({ A: at(START + 1000) }), "it was tried, so it waits its day");
+    }
+
+    /// The tab stays for the assets after it. Upstream then looks once whether the held one arrived. No answer leaves it at that, while
+    /// "not there" would make it a checkout that failed, with a warning for the user.
+    #[test]
+    fn upstreams_look_for_a_held_asset_gets_no_answer() {
+        let now = START + 60_000;
+        let storage = storage(&[(LAST_EPIC_CHECKOUT_KEY, json!(now - HOUR))]);
+        let mut fab = asked(&storage);
+        let [a, b] = [&A[29..], &B[29..]];
+        let look = |uids: Value| json!([{ "kind": "states", "uids": uids }]);
+        assert!(!fab.is_about_held(&look(json!([a]))));
+        fab.hold(&storage, &A.parse().unwrap(), now);
+        assert!(fab.is_about_held(&look(json!([a]))));
+        for other in [look(json!([b])), look(json!([a, b])), look(json!([])), json!([{ "kind": "add", "uid": b }]), json!([]), Value::Null] {
+            assert!(!fab.is_about_held(&other), "{other}");
+        }
+        let source = include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/fabClaim.ts");
+        assert!(source.contains(r#"request({ kind: "states", uids: [asset.uid] })"#));
+        assert!(source.contains(r#"{ ...asset, outcome: "failed", step: "confirm", status: confirm.status }"#));
+        assert!(source.contains("const answeredWrong = (status: number) => status > 0"));
     }
 
     #[test]

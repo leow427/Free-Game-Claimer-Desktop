@@ -83,8 +83,9 @@ function State({ news, stores }: { news: News; stores: Listed[] }) {
     );
 }
 
-function stateOf({ isOn, signedIn, isSigningIn }: Store): string {
+function stateOf({ isOn, signedIn, isSigningIn, needsEpic }: Store): string {
     if (isSigningIn) return "Signing in…";
+    if (needsEpic) return "Switch on Epic Games first";
     if (!isOn) return signedIn ? "Signed in, switched off" : "Switched off";
     return signedIn === null ? "Not signed in yet" : signedIn ? "Signed in" : "Signed out";
 }
@@ -103,7 +104,7 @@ function Stores({ stores, isBusy }: { stores: Listed[]; isBusy: boolean }) {
                     <li key={store.id} className={store.needsSignIn ? "needs-user" : store.isOn ? "" : "is-off"}>
                         <span className="web-store-name">{store.name}</span>
                         <span className="web-store-state">{stateOf(store)}</span>
-                        <button type="button" className="btn btn-secondary" disabled={isBusy} onClick={click(`signin-${store.id}`)}>
+                        <button type="button" className="btn btn-secondary" disabled={isBusy || store.needsEpic} onClick={click(`signin-${store.id}`)}>
                             {store.signedIn ? "Sign in again" : "Sign in"}
                         </button>
                         <button

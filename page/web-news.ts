@@ -13,7 +13,7 @@ export type Menu = {
     codes: unknown[];
     automatic: boolean;
 };
-export type Store = { id: string; name: string; signedIn: boolean | null; isOn: boolean; isSigningIn: boolean };
+export type Store = { id: string; name: string; signedIn: boolean | null; isOn: boolean; isSigningIn: boolean; needsEpic: boolean };
 export type StoreWindow = { id: string; title: string; needs_user: boolean };
 
 const news = {

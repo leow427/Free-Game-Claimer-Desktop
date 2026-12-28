@@ -145,14 +145,12 @@ impl Host {
         let url = next_address(&tab.opened_url, address).ok_or("Lootnap sends a tab only on within its store")?;
         if fab::is_listing(&url) {
             self.fab.checkouts.extend(tab.claim.take());
-            if self.trigger == Trigger::Scheduled {
-                let held = self.fab.hold(&self.storage, now_ms());
-                if !held.is_empty() {
-                    held.into_iter().for_each(|product| self.log.record(&Event::HeldForNextRun { product }));
-                    // To upstream the rest then got no answer, which is no problem to tell the user of.
-                    self.close_tab(id);
-                    return Err("held for the next run".into());
-                }
+            if self.trigger == Trigger::Scheduled
+                && let Some(product) = self.fab.hold(&self.storage, &url, now_ms())
+            {
+                self.log.record(&Event::HeldForNextRun { product });
+                // The tab stays, for the assets after it.
+                return Err("held for the next run".into());
             }
             let tab = self.tabs.get_mut(&id).expect("the tab is open");
             let mut claim = Claim::new(&self.storage, &url);

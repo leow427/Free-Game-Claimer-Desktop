@@ -396,7 +396,7 @@ impl Host {
         if let Some(key) = &claim.key {
             if claim.has_game() {
                 self.pending.settle(key);
-            } else if claim.needs_user && !is_dry_run {
+            } else if claim.waits_for_user(result) && !is_dry_run {
                 let is_quiet = self.trigger == Trigger::Scheduled;
                 self.pending.needs_user(key, &claim.title, claim.ends_at, is_quiet, claim.opened_at);
                 self.log.record(&Event::NeedsUser { product: key.clone(), quiet: is_quiet });

@@ -52,16 +52,24 @@ pub struct View {
     pub codes: Vec<(String, String)>,
     pub automatic: bool,
     pub start_at_login: Option<bool>,
+    /// Fab's switch sits under Epic's: signing in to Fab would switch nothing on.
+    pub is_epic_off: bool,
 }
 
 impl View {
     /// Whether that click, which came from the container's page, is one on an item the menu has.
     pub fn offers(&self, id: &str) -> bool {
         match id.split_once('-') {
-            Some(("signin" | "visit", store)) => UPSTREAM.stores.iter().any(|known| known.id == store),
+            Some(("signin", store)) => UPSTREAM.stores.iter().any(|known| known.id == store && !self.needs_epic(known)),
+            Some(("visit", store)) => UPSTREAM.stores.iter().any(|known| known.id == store),
             Some(("claim", page)) => self.waiting.iter().any(|(_, known)| known == page),
             _ => id == "link-epic" && self.needs_link || id == "start-anew" && self.is_damaged,
         }
+    }
+
+    /// Whether Epic has to be switched on before that store can be.
+    pub fn needs_epic(&self, store: &Store) -> bool {
+        store.id == "fab" && self.is_epic_off
     }
 }
 
@@ -176,6 +184,7 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         codes,
         automatic: own.automatic,
         start_at_login: own.start_at_login,
+        is_epic_off: *storage.get("local:epicCheck") == false,
     }
 }
 
@@ -207,6 +216,19 @@ fn shorten(text: &str) -> String {
     format!("{}…", text.chars().take(MAX_STATUS_CHARS).collect::<String>())
 }
 
+/// Its text under "Sign in", and whether it can be chosen.
+fn sign_in_item(store: &Store, signed_in: Option<bool>, view: &View) -> (String, bool) {
+    if view.needs_epic(store) {
+        return (format!("{} (switch on Epic Games first)", store.platform), false);
+    }
+    let state = match signed_in {
+        Some(true) => " (signed in)",
+        Some(false) => " (signed out)",
+        None => "",
+    };
+    (format!("{}{state}", store.platform), !view.is_busy)
+}
+
 pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
     let mut menu = MenuBuilder::new(app);
     for line in &view.status {
@@ -224,13 +246,8 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
     let mut sign_in = SubmenuBuilder::new(app, "Sign in");
     let mut visit = SubmenuBuilder::new(app, "Open store");
     for (store, signed_in) in UPSTREAM.stores.iter().zip(&view.signed_in) {
-        let state = match signed_in {
-            Some(true) => " (signed in)",
-            Some(false) => " (signed out)",
-            None => "",
-        };
-        let id = format!("signin-{}", store.id);
-        sign_in = sign_in.item(&MenuItemBuilder::with_id(id, format!("{}{state}", store.platform)).enabled(!view.is_busy).build(app)?);
+        let (text, is_enabled) = sign_in_item(store, *signed_in, view);
+        sign_in = sign_in.item(&MenuItemBuilder::with_id(format!("signin-{}", store.id), text).enabled(is_enabled).build(app)?);
         let id = format!("visit-{}", store.id);
         visit = visit.item(&MenuItemBuilder::with_id(id, &store.platform).enabled(!view.is_busy).build(app)?);
     }
@@ -314,7 +331,21 @@ mod tests {
             assert!(!view.offers(id), "{id}");
         }
         assert!(!View::default().offers("link-epic"));
+        assert!(view.offers("signin-fab"));
+        let view = View { is_epic_off: true, ..View::default() };
+        assert!(!view.offers("signin-fab") && view.offers("visit-fab") && view.offers("signin-epic"));
         assert!(unreadable_view(false, true).offers("start-anew"));
+    }
+
+    #[test]
+    fn fab_asks_for_epic_first_while_that_is_off() {
+        let menu = |epic: Value| {
+            let view = view(&storage(&[("local:epicCheck", epic), ("local:fabLoggedIn", json!(true))]), None, &[], &OWN);
+            let items = UPSTREAM.stores.iter().zip(&view.signed_in).map(|(store, signed_in)| sign_in_item(store, *signed_in, &view));
+            items.filter(|(text, is_enabled)| text.starts_with("Fab") || !is_enabled).collect::<Vec<_>>()
+        };
+        assert_eq!(menu(Value::Null), [("Fab (signed in)".to_string(), true)]);
+        assert_eq!(menu(json!(false)), [("Fab (switch on Epic Games first)".to_string(), false)]);
     }
 
     #[test]

@@ -528,7 +528,7 @@ impl MainWindow {
                 let is_signing_in = self.state.signing_in.as_ref() == Some(&store.id);
                 json!({
                     "id": store.id, "name": store.platform, "signedIn": signed_in, "isOn": store.is_switched_on(&self.storage),
-                    "isSigningIn": is_signing_in,
+                    "isSigningIn": is_signing_in, "needsEpic": self.menu.needs_epic(store),
                 })
             })
             .collect();

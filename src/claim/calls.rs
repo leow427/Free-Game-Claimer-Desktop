@@ -238,6 +238,9 @@ impl Host {
                 return respond(responder, Err("Cannot access contents of the page".into()));
             }
             if self.tabs[&id].is_fabs() {
+                if self.fab.is_about_held(&call["args"]) {
+                    return respond(responder, Err("held for the next run".into()));
+                }
                 self.fab.note_request(&self.storage, self.started_at, now_ms());
             }
             let n = self.open_call(id, responder, None);

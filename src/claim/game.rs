@@ -224,7 +224,7 @@ impl Claim {
             "epicClaimSignedOut" | "wheelSignedOut" => self.report = Some(SIGNED_OUT),
             "epicClaimPageLeft" => {
                 self.has_left = true;
-                self.needs_user = self.captcha;
+                self.needs_user = self.captcha && !self.captcha_passed;
                 self.report = Some(UNFINISHED);
             }
             "epicClaimNoProductPage" => self.report = Some("Epic showed no product page"),
@@ -259,14 +259,15 @@ impl Claim {
         let detail_key = report.detail_key.as_deref();
         if problem == "captcha" {
             self.captcha = true;
+            self.captcha_passed = false;
         }
         // A captcha that is gone may have expired; only what comes after it says that it was passed.
         let is_free_order = report.steps.iter().any(|step| step.starts_with(DRY_RUN_STOP));
-        self.captcha_passed = self.captcha && is_free_order;
+        self.captcha_passed |= self.captcha && is_free_order;
         self.report = Some(report_text(problem, detail_key, is_free_order));
         let shows_check = problem == "captcha" || problem == "action" && detail_key != Some(LINK_DETAIL_KEY);
         // A captcha takes from upstream's two minutes for the checkout, and may leave too little of them.
-        let ran_out = self.captcha && !is_free_order && ["unfinished", "changed"].contains(&problem);
+        let ran_out = self.captcha && !self.captcha_passed && ["unfinished", "changed"].contains(&problem);
         self.needs_user = ran_out;
         shows_check.then(|| self.ask(problem, detail_key))?
     }
@@ -322,6 +323,11 @@ impl Claim {
         } else {
             "its page ended without a report"
         }
+    }
+
+    /// Whether it is left for the user, now that it ended with `result`. Signed out, the store is what needs them.
+    pub fn waits_for_user(&self, result: &str) -> bool {
+        self.needs_user && !self.has_game() && result != SIGNED_OUT
     }
 
     /// The log's line for the end of the attempt, if there was one.
@@ -789,6 +795,23 @@ mod tests {
         after_captcha.follow(&health("captcha", "", ""));
         after_captcha.follow(&report("epicClaimPageLeft", json!({ "note": "Get 0s > captcha 4s > page left 12s" })));
         assert!(after_captcha.needs_user, "as when a captcha used the checkout up");
+        assert!(after_captcha.waits_for_user("the checkout did not finish in time"));
+        assert!(!after_captcha.waits_for_user(SIGNED_OUT), "a sign-in is what it needs, and the menu says that");
+    }
+
+    #[test]
+    fn a_game_that_was_ordered_does_not_wait_for_the_user_over_the_captcha_before_it() {
+        let ends = [report("epicClaimPageLeft", json!({ "note": "" })), health("unfinished", "healthEpicCheckoutUnfinished", ""), health("changed", "", "")];
+        for end in ends {
+            let mut ordered = epic();
+            for said in [health("captcha", "", ""), report("epicOrderPlaced", Value::Null)] {
+                ordered.follow(&said);
+            }
+            ordered.follow(&end);
+            assert!(!ordered.needs_user && ordered.captcha_passed, "{end:?}");
+            ordered.follow(&health("captcha", "", ""));
+            assert!(ordered.needs_user && !ordered.captcha_passed, "another one, not passed");
+        }
     }
 
     /// What a page says as it goes to another host is lost (page/handle.ts).

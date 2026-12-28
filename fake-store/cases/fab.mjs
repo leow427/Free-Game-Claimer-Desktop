@@ -67,9 +67,10 @@ export const cases = [
         name: "scheduled runs with two checkouts of Fab's",
         isSlow: true,
         async play({ store, app }) {
-            store.fabAssets = [fabAsset("Old Bridge"), fabAsset("Stone Well")];
+            // The one after the asset that waits needs no checkout.
+            store.fabAssets = [fabAsset("Old Bridge"), fabAsset("Stone Well"), fabAsset("Mossy Rocks", { isFree: true })];
             const first = await app.run({ args: ["--scheduled"], storage: { ...due(), ...ON } });
-            deepEqual(first.claimed, ["Old Bridge"]);
+            deepEqual(first.claimed, ["Mossy Rocks", "Old Bridge"]);
             ok(first.summary.includes("saved for a later check: Stone Well"), first.summary);
             ok(app.stored()["lootnap:badge"] !== "!", "nothing for the user to look at");
             const later = { ...due(), "lootnap:lastEpicCheckout": Date.now() - 7 * HOUR };

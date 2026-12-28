@@ -220,9 +220,30 @@ fn turn_on(store: &Store, storage: &mut Storage) {
         let is_open = storage.get(&format!("local:{toggle}")).is_null() && !(is_epic_off && *toggle == "primeGamingClaimEpic");
         **toggle == toggles[0] || is_open
     };
+    let is_new = store.id == "fab" && *storage.get("local:fabCheck") != true;
     for toggle in toggles.iter().filter(is_wanted).collect::<Vec<_>>() {
         if let Err(error) = storage.set(&format!("local:{toggle}"), json!(true)) {
             eprintln!("lootnap: could not switch {} on: {error}", store.platform);
+        }
+    }
+    if is_new {
+        show_in_lists(&store.platform, storage);
+    }
+}
+
+/// A choice of stores made in the main window before this one was there would hide its games: upstream's `handleFabSwitchOn`, whose
+/// background does not run here.
+fn show_in_lists(platform: &str, storage: &mut Storage) {
+    for list in ["local:visiblePlatforms", "local:claimedVisiblePlatforms"] {
+        let shown = storage.update(list, |storage| {
+            let mut shown = storage.get(list).clone();
+            if let Some(stores) = shown.as_array_mut().filter(|stores| !stores.iter().any(|store| store == platform)) {
+                stores.push(json!(platform));
+            }
+            shown
+        });
+        if let Err(error) = shown {
+            eprintln!("lootnap: could not show {platform} in {list}: {error}");
         }
     }
 }
@@ -499,6 +520,31 @@ mod tests {
             assert_eq!(storage.get(&format!("local:{own}")), true);
             assert_eq!(storage.get(&format!("local:{unticked}")), false, "{unticked}");
         }
+    }
+
+    #[test]
+    fn fab_shows_up_in_a_choice_of_stores_from_before_it() {
+        let lists = ["local:visiblePlatforms", "local:claimedVisiblePlatforms"];
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        turn_on(store("fab"), &mut storage);
+        assert!(lists.iter().all(|list| storage.get(list).is_null()), "nothing chosen: all are shown");
+
+        storage.set("local:fabCheck", json!(false)).unwrap();
+        storage.set(lists[0], json!(["Epic Games", "Steam"])).unwrap();
+        storage.set(lists[1], json!(["GOG", "Fab"])).unwrap();
+        turn_on(store("fab"), &mut storage);
+        assert_eq!(storage.get(lists[0]), &json!(["Epic Games", "Steam", "Fab"]));
+        assert_eq!(storage.get(lists[1]), &json!(["GOG", "Fab"]));
+
+        storage.set(lists[0], json!(["Steam"])).unwrap();
+        turn_on(store("fab"), &mut storage);
+        assert_eq!(storage.get(lists[0]), &json!(["Steam"]), "it was on, and the user has hidden it since");
+        turn_on(store("gog"), &mut storage);
+        assert_eq!(storage.get(lists[0]), &json!(["Steam"]), "the older stores were there to choose");
+
+        let source = include_str!("../upstream/wxt-dev-wxt/entrypoints/utils/platformFilter.ts");
+        assert!(lists.iter().all(|list| source.contains(&format!("\"{}\"", &list["local:".len()..]))));
     }
 
     #[test]
