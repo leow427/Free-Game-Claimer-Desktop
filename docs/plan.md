@@ -432,7 +432,7 @@ extension's stars on GitHub, because they give a stranger a reason to trust the 
 
 What it says about Lootnap has to be true:
 
-- All systems get the same five stores, so "Download the beta" says that the Mac is the most tested.
+- All systems get the same six stores, so "Download the beta" says that the Mac is the most tested.
 - The Docker card leads to `docker.html`, the steps to set it up, and says that it is new. That page says that no real game has been
   claimed with it yet. It repeats the README's Docker section and `container/compose.yaml` in fewer words, so a change to one of them,
   such as an image to pull, has to be made there too.
