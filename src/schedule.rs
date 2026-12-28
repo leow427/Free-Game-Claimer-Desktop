@@ -428,7 +428,8 @@ mod tests {
         for code in ["ALARM_NAME = \"checkFreeGames\"", "OFFLINE_RETRY_ALARM = \"retryAfterOffline\""] {
             assert!(source.contains(code), "{code}");
         }
-        let background = include_str!("../upstream/wxt-dev-wxt/entrypoints/background.ts");
+        // Git gives Windows other line ends.
+        let background = include_str!("../upstream/wxt-dev-wxt/entrypoints/background.ts").replace('\r', "");
         let same = "if (alarm.name === ALARM_NAME || alarm.name === OFFLINE_RETRY_ALARM) {\n        void this.checkIfActiveAndDue();";
         assert!(background.contains(same));
         let start = background.split_once("async handleStartup() {").unwrap().1.split_once("\n  },").unwrap().0;
