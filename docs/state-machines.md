@@ -50,6 +50,30 @@ menu (F1.6), the first question for notifications (F23.1) and closing a sign-in 
 
 Of F11.1 one part is left: a game claimed on another device, which Lootnap does not hear of before its next claim page.
 
+## With the extension's 4.4.0 (Dec 28 2026)
+
+Its 42 findings were read again in `upstream/` at 0fd6574. Nothing was run for this either, and the entries below keep the text and the
+line numbers of the old version.
+
+| | |
+|---|---|
+| **Gone** (7) | U1.2, U1.4, U5.3, U7.1, U8.1, U8.2, U18.1 |
+| **Smaller** | U3.1: only Steam and IndieGala still note every game before the first tab opens. U27.2: the next scheduled run says that a Prime Gaming try had no result. U14.2 and U19.1: a page that leaves the checkout now says so (`epicClaimPageLeft`) and its tab is closed, which Lootnap's guard counts on |
+| **As they were** | The other 31 |
+
+Lootnap's guards for U23.1, U27.1 and U30.1 to U30.3 still hold. The one for U14.1 has a gap, the new wait for a turn before "Get": a
+page that is replaced in it is not told again.
+
+New in 4.4.0:
+
+- **A sign-out that "Get" finds is heard by nobody.** Epic's page leads to its sign-in page, and the report comes from a page that is gone.
+- **Several games behind an age or PIN gate** each keep a window of their own in a run the user started, since no claim waits for those
+  tabs any more.
+- **A scheduled run opens no Prime Gaming offer whose account is not linked.** It reads that from Amazon's list and warns. *Guarded:*
+  Lootnap takes the offer's page from the warning, so the menu still leads there.
+- **"Signed out" is cleared before the tab that would prove it exists.** If the tab cannot be opened, the store counts as unknown.
+- **A run that is cut off forgets a try that had just ended,** since its result is noted at the end of the store's list.
+
 ## What to look at first
 
 Ordered by what it cost the user. All are fixed or guarded, but for U24.1 in number 2.

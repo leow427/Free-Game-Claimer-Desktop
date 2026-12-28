@@ -26,7 +26,7 @@ cargo build
 ```
 
 Sign in once to each store you want, from the tray (Sign in → store) or `lootnap signin <store>`
-(`epic`, `steam`, `gog`, `indiegala`, `prime`). Opening a store's sign-in turns that store on in
+(`epic`, `fab`, `steam`, `gog`, `indiegala`, `prime`). Opening a store's sign-in turns that store on in
 upstream's settings. Tick "Remember me", since a store may otherwise forget you within hours. Once the store shows your
 account, wait a few seconds and close the window; the claim runs use the same session. "Sign in with Google"
 opens as well ([plan.md](plan.md#the-first-webview-test-dec-20-2026)).
@@ -58,7 +58,8 @@ lootnap claim --dry-run                          # Epic only, stops before each 
   try), and tells you once a day while you are at the computer, sooner when the giveaway ends within 48 hours. A
   captcha or Epic's security check gets upstream's 10 minutes to go away by itself first. For 3 hours after an Epic
   checkout, whichever run made it, the other Epic games wait for a later run, except those with no known end and those
-  that end before two more checks (within 12 hours at the default 6, or at hourly checks).
+  that end before two more checks (within 12 hours at the default 6, or at hourly checks). Fab's checkout is Epic's, so an asset
+  of Fab's that needs one waits in the same way.
 - **Dry run** uses upstream's capture mode: the script clicks "Get", goes through Epic's real
   checkout and stops before the order button. Nothing is ordered, nothing from the run is
   saved and no new games are announced, but a captcha can still show. A game that worked reads "reached the free order, not ordered".
@@ -150,7 +151,7 @@ npm run fake-store -- --on-this-screen 5 "a captcha"                  # only the
 **never start it on somebody's computer without asking them first.** A click in one of the windows can spoil its case.
 
 It builds the ordinary app into `target/fake-store/` and runs copies of it, with upstream's scripts unchanged, against a small server
-on the same computer (`fake-store/`). That plays Epic, Steam, GOG, IndieGala and Prime Gaming with made-up games and one made-up
+on the same computer (`fake-store/`). That plays Epic, Fab, Steam, GOG, IndieGala and Prime Gaming with made-up games and one made-up
 account. For each case it says whether Lootnap did what it should and, if not, why; at the end how many passed. A failed one leaves the
 app's output, every request, the windows with their text and, on GitHub, a picture of the screen in `target/fake-store-failed/`. GitHub keeps
 that with the run, and also pictures of a captcha, a sign-in and the main window as the user saw them. They show the whole screen, so
@@ -178,8 +179,9 @@ otherwise: a copy that misses the fake store finds none. Each case has its own c
 afterwards, also when you stop it with Ctrl+C.
 
 **The pages** are written after the real ones as they were on Dec 24 2026, with the same elements, labels, addresses, redirects and
-order of steps, and about the same delays. Epic's checkout is the page upstream captured during a real claim, read from `upstream/` as
-it runs. When a store changes its pages, its file in `fake-store/` has to follow, or the cases go on testing the old ones.
+order of steps, and about the same delays. Fab's are the exception: its real pages were not seen, so these are written after what
+upstream's scripts and tests expect. Epic's checkout is the page upstream captured during a real claim, read from `upstream/` as it
+runs. When a store changes its pages, its file in `fake-store/` has to follow, or the cases go on testing the old ones.
 
 **What it cannot show:**
 

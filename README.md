@@ -1,6 +1,6 @@
 # Lootnap
 
-Lootnap claims free games for you from Epic Games, Steam, GOG, IndieGala and Prime Gaming. It sits
+Lootnap claims free games for you from Epic Games, Steam, GOG, IndieGala and Prime Gaming, and free assets from Fab. It sits
 in the menu bar of your Mac, or beside the clock on Windows and Linux, and works in the background. It needs no browser
 extension and no open browser, so it's also for people who use Safari.
 
@@ -97,6 +97,10 @@ store, which lets you look around in a store with Lootnap's sign-in. If you quit
 
 - **Epic Games:** Lootnap usually claims one game at a check, because Epic asks for more captchas when claims come close
   together. Claim now takes them all.
+- **Fab** is Epic's store for things to build games with, such as 3D models and sounds. Lootnap claims the ones that are free for a limited
+  time. It's off at first: turn it on under Epic Games in the window, where you also choose the license. Fab wants its license agreement
+  accepted once, and **Lootnap accepts it for you** if you haven't yet. Fab uses your Epic account, but you sign in to it separately.
+  It's new in Lootnap and hasn't been tried with a real account yet.
 - **Prime Gaming** needs Amazon Prime. No Epic account? Untick Epic under Prime Gaming in the window.
 - **IndieGala:** sign in with your email and password. Its Google button brought us back to the home page, signed out. It may email
   you a code when your internet address changes, as when a VPN goes on or off. If it refuses you in an ordinary browser too, Lootnap
