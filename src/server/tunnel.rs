@@ -66,7 +66,8 @@ impl Tunnel {
         let path = request.target.strip_prefix(&format!("/{}", self.word));
         if let Some(path) = path.filter(|path| ["", "/store"].contains(path)) {
             let path = if path.is_empty() { "/" } else { path };
-            let head = format!("Location: {path}\r\nSet-Cookie: {COOKIE}={}; HttpOnly; SameSite=Strict; Path=/\r\n", self.word);
+            // Not `Strict`: the window may come from this computer's own page (src/window.rs), and macOS then goes on to `path` without it.
+            let head = format!("Location: {path}\r\nSet-Cookie: {COOKIE}={}; HttpOnly; SameSite=Lax; Path=/\r\n", self.word);
             return say(&mut page, "302 Found", "text/plain", &head, b"").await;
         }
         if !request.has_cookie(&self.word) {

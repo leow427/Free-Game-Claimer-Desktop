@@ -5,6 +5,7 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use tauri::async_runtime::JoinHandle;
@@ -18,6 +19,8 @@ use crate::window::{BACKGROUND, CLOCK, PROFILE, Page, STARTS_AT_LOGIN_KEY, WINDO
 use crate::{notify, secret, store_window};
 
 const STORE: &str = "store";
+/// How long a window the user has closed may take to be gone on the server as well: longer than the call for it (src/server/client.rs).
+const CLOSING: Duration = Duration::from_secs(30);
 
 pub struct ServerPage {
     app: AppHandle,
@@ -27,6 +30,8 @@ pub struct ServerPage {
     word: String,
     tunnel: JoinHandle<()>,
     starts_at_login: Arc<Mutex<Option<bool>>>,
+    /// See `in_turn`.
+    is_over: Arc<Mutex<bool>>,
     /// None until it has loaded.
     page: Option<Page>,
     /// What came until then: a function of the page's, and what it gets.
@@ -40,26 +45,39 @@ struct Desktop {
     needed: Vec<String>,
     /// Those the user has closed here, until they are gone there too.
     closed: Vec<String>,
+    closed_at: Option<Instant>,
 }
 
 impl Desktop {
     /// Gives the title of the one to show.
-    fn hear(&mut self, windows: &[StoreWindow]) -> Option<String> {
+    fn hear(&mut self, windows: &[StoreWindow], now: Instant) -> Option<String> {
         let needed = || windows.iter().filter(|window| window.needs_user);
         self.needed = needed().map(|window| window.id.clone()).collect();
         self.closed.retain(|id| self.needed.contains(id));
+        // The id may be another window's by now: the desktop gives it to the next one, and the list without it may have reached nobody.
+        if self.closed_at.is_some_and(|at| now.duration_since(at) >= CLOSING) {
+            self.closed.clear();
+        }
         needed().rfind(|window| !self.closed.contains(&window.id)).map(|window| window.title.clone())
     }
 
     /// The user has closed the window that shows them. Gives those for the server to close, a popup before the window it belongs to.
-    fn close(&mut self) -> Vec<String> {
+    fn close(&mut self, now: Instant) -> Vec<String> {
         self.closed.clone_from(&self.needed);
+        self.closed_at = Some(now);
         self.needed.iter().rev().cloned().collect()
     }
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().expect("no thread ends with it")
+}
+
+/// One at a time, or two calls would each open a window for the store. And none once the connection is over. Not for the main thread, which
+/// `show` waits for.
+fn in_turn<T>(is_over: &Mutex<bool>, show: impl FnOnce() -> T) -> Option<T> {
+    let is_over = lock(is_over);
+    (!*is_over).then(show)
 }
 
 /// Whether that is a page of the tunnel at `port`.
@@ -81,9 +99,9 @@ impl ServerPage {
         listener.set_nonblocking(true).expect("a listener need not block");
         let port = listener.local_addr().expect("the port is known").port();
         let word = secret::random();
-        let starts_at_login = Arc::new(Mutex::new(starts_at_login));
+        let (starts_at_login, is_over) = (Arc::new(Mutex::new(starts_at_login)), Arc::new(Mutex::new(false)));
         let own = {
-            let (app, server, starts_at_login) = (app.clone(), server.clone(), starts_at_login.clone());
+            let (app, server, starts_at_login, is_over) = (app.clone(), server.clone(), starts_at_login.clone(), is_over.clone());
             let name = server.as_ref().map(|server| server.name());
             let (store, desktop) = (address(port, &word, "/store"), Arc::new(Mutex::new(Desktop::default())));
             move |call: &Value| {
@@ -99,10 +117,13 @@ impl ServerPage {
                     "startAtLogin" => tell_tray(if call["on"] == true { "login-on" } else { "login-off" }),
                     "desktop" => {
                         let windows: Vec<StoreWindow> = serde_json::from_value(call["windows"].clone()).map_err(|error| error.to_string())?;
-                        // Not locked any more while the main thread is asked for a window: a click on its cross waits for this there.
-                        let title = lock(&desktop).hear(&windows);
                         let client = server.clone().map(Client::new).ok_or("no server")?;
-                        show_store(&app, title, &store, client, &desktop).map(|()| Value::Null).map_err(|error| error.to_string())
+                        let shown = in_turn(&is_over, || {
+                            // Not locked any more while the main thread is asked for a window: a click on its cross waits for this there.
+                            let title = lock(&desktop).hear(&windows, Instant::now());
+                            show_store(&app, title, &store, client, &desktop)
+                        });
+                        shown.unwrap_or(Ok(())).map(|()| Value::Null).map_err(|error| error.to_string())
                     }
                     op => Err(format!("unknown call {op}")),
                 }
@@ -112,7 +133,7 @@ impl ServerPage {
         let tunnel = tauri::async_runtime::spawn(async move {
             tunnel.serve(tokio::net::TcpListener::from_std(listener).expect("it does not block")).await;
         });
-        ServerPage { app: app.clone(), connection, port, word, tunnel, starts_at_login, page: None, untold: Vec::new() }
+        ServerPage { app: app.clone(), connection, port, word, tunnel, starts_at_login, is_over, page: None, untold: Vec::new() }
     }
 
     pub fn address(&self) -> Url {
@@ -142,6 +163,8 @@ impl ServerPage {
             }
         }
         self.tunnel.abort();
+        // A call may still be at work. Its window is there after this, and none comes any more.
+        *lock(&self.is_over) = true;
         if let Some(store) = self.app.get_webview_window(STORE) {
             let _ = store.destroy();
             end_if_closed(&self.app);
@@ -201,7 +224,7 @@ fn show_store(app: &AppHandle, title: Option<String>, address: &Url, client: Cli
     window.on_window_event(move |event| {
         // Only the user's: `destroy` asks nobody.
         if let SystemEvent::CloseRequested { .. } = event {
-            let ids = lock(&desktop).close();
+            let ids = lock(&desktop).close(Instant::now());
             let (app, client, desktop) = (app.clone(), client.clone(), desktop.clone());
             std::thread::spawn(move || {
                 let is_told = ids.iter().all(|id| client.call(&json!({ "op": "closeWindow", "id": id })).is_ok());
@@ -228,26 +251,54 @@ mod tests {
 
     #[test]
     fn a_stores_window_shows_while_one_needs_the_user() {
-        let mut desktop = Desktop::default();
-        assert_eq!(desktop.hear(&[]), None);
-        assert_eq!(desktop.hear(&[window("a", false)]), None, "a claim at work");
-        assert_eq!(desktop.hear(&[window("a", true)]).as_deref(), Some("Window a"));
-        assert_eq!(desktop.hear(&[window("a", true), window("b", true)]).as_deref(), Some("Window b"), "the one in front");
-        assert_eq!(desktop.hear(&[window("a", true), window("c", false)]).as_deref(), Some("Window a"));
-        assert_eq!(desktop.hear(&[window("a", false)]), None, "the captcha is solved");
+        let (mut desktop, now) = (Desktop::default(), Instant::now());
+        assert_eq!(desktop.hear(&[], now), None);
+        assert_eq!(desktop.hear(&[window("a", false)], now), None, "a claim at work");
+        assert_eq!(desktop.hear(&[window("a", true)], now).as_deref(), Some("Window a"));
+        assert_eq!(desktop.hear(&[window("a", true), window("b", true)], now).as_deref(), Some("Window b"), "the one in front");
+        assert_eq!(desktop.hear(&[window("a", true), window("c", false)], now).as_deref(), Some("Window a"));
+        assert_eq!(desktop.hear(&[window("a", false)], now), None, "the captcha is solved");
     }
 
     #[test]
     fn a_window_the_user_closed_does_not_come_back() {
-        let mut desktop = Desktop::default();
+        let (mut desktop, now) = (Desktop::default(), Instant::now());
         let (page, popup) = (window("a", true), window("b", true));
-        desktop.hear(&[page.clone(), popup.clone()]);
-        assert_eq!(desktop.close(), ["b", "a"]);
-        assert_eq!(desktop.hear(&[page.clone(), popup]), None, "the server is still closing them");
-        assert_eq!(desktop.hear(std::slice::from_ref(&page)), None);
-        assert_eq!(desktop.hear(&[page.clone(), window("c", true)]).as_deref(), Some("Window c"), "another one");
-        desktop.hear(&[]);
-        assert!(desktop.hear(&[page]).is_some(), "asked for again");
+        desktop.hear(&[page.clone(), popup.clone()], now);
+        assert_eq!(desktop.close(now), ["b", "a"]);
+        assert_eq!(desktop.hear(&[page.clone(), popup], now), None, "the server is still closing them");
+        assert_eq!(desktop.hear(std::slice::from_ref(&page), now), None);
+        assert_eq!(desktop.hear(&[page.clone(), window("c", true)], now).as_deref(), Some("Window c"), "another one");
+        desktop.hear(&[], now);
+        assert!(desktop.hear(&[page], now).is_some(), "asked for again");
+    }
+
+    /// The next store's window can have the id of the last one. Nobody may have heard that this one was gone: the page listens only while
+    /// it can be seen.
+    #[test]
+    fn a_closed_windows_id_counts_again_once_the_server_had_time_to_close_it() {
+        let (mut desktop, now) = (Desktop::default(), Instant::now());
+        desktop.hear(&[window("a", true)], now);
+        desktop.close(now);
+        assert_eq!(desktop.hear(&[window("a", true)], now + CLOSING / 2), None);
+        assert_eq!(desktop.hear(&[window("a", true)], now + CLOSING).as_deref(), Some("Window a"), "a captcha hours later");
+    }
+
+    #[test]
+    fn a_stores_window_is_shown_by_one_call_at_a_time_and_by_none_after_the_end() {
+        let (is_over, at_work) = (Mutex::new(false), Mutex::new(()));
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    in_turn(&is_over, || {
+                        let _alone = at_work.try_lock().expect("another call is at it");
+                        std::thread::sleep(Duration::from_millis(20));
+                    })
+                });
+            }
+        });
+        *lock(&is_over) = true;
+        assert_eq!(in_turn(&is_over, || "a window"), None);
     }
 
     #[test]

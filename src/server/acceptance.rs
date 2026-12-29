@@ -214,7 +214,7 @@ fn the_window_and_nobody_else_sees_the_servers_page() {
     assert!(browse(port, &own(2, "{}").replace("word\n", "x\n"), "").starts_with("HTTP/1.1 403 "));
 
     let first = browse(port, "GET /word HTTP/1.1\nHost: x\n\n", "");
-    assert!(first.starts_with("HTTP/1.1 302 ") && first.contains("Location: /\r\nSet-Cookie: lootnap=word; HttpOnly; SameSite=Strict"), "{first}");
+    assert!(first.starts_with("HTTP/1.1 302 ") && first.contains("Location: /\r\nSet-Cookie: lootnap=word; HttpOnly; SameSite=Lax"), "{first}");
     let store = browse(port, "GET /word/store HTTP/1.1\nHost: x\n\n", "");
     assert!(store.starts_with("HTTP/1.1 302 ") && store.contains("Location: /store\r\n"), "{store}");
     let get = |path: &str, until: &str| browse(port, &format!("GET {path} HTTP/1.1\nHost: 127.0.0.1\nCookie: lootnap=word\n\n"), until);

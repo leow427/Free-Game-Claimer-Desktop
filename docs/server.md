@@ -123,7 +123,9 @@ two orders close together are what makes Epic ask for a captcha.
 - **On a Mac, without a window:** the page's own process in the role of the container, behind a stand-in for its web server, and a second Lootnap as the
   computer. A link connected it, once. Another certificate, none at all, a used link and an `http` link connected nothing. `lootnap claim` then refused, and
   also when `server.json` was damaged. The icon's part heard the server, and counted the first miss once it was gone.
-- **The browser engine of macOS,** without a window: it sends the tunnel's cookie with the page, its scripts, calls, events and web socket.
+- **The browser engine of macOS,** without a window: it sends the tunnel's cookie with the page, its scripts, calls, events and web socket. Also when it comes
+  from Lootnap's own page, as on connecting, and back and there again. For that the cookie has to be `SameSite=Lax`: with `Strict` it was missing right after
+  the redirect, and the window would have stayed empty.
 
 On GitHub, with every pull request:
 
