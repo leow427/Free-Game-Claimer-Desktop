@@ -218,8 +218,12 @@ fn in_the_middle(area: &PhysicalRect<i32, u32>, frame: PhysicalSize<u32>, wanted
 }
 
 /// For another page than the one it was made for. A window that fills the screen stays as it is.
+/// shortcut: to macOS that is also one made wide on a screen no wider than that, keep the user's own choice if somebody has such a screen.
 fn resize(window: &WebviewWindow, size: LogicalSize<f64>) -> tauri::Result<()> {
-    let Some(screen) = window.current_monitor()?.filter(|_| !window.is_fullscreen().unwrap_or(false)) else { return Ok(()) };
+    if window.is_fullscreen()? || window.is_maximized()? {
+        return Ok(());
+    }
+    let Some(screen) = window.current_monitor()? else { return Ok(()) };
     let (outer, inner) = (window.outer_size()?, window.inner_size()?);
     let frame = PhysicalSize::new(outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
     let (position, size) = in_the_middle(screen.work_area(), frame, size.to_physical(screen.scale_factor()));
