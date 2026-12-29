@@ -6,11 +6,21 @@ const line = document.createElement("p");
 line.className = "lootnap-notice";
 line.setAttribute("role", "status");
 document.body.append(line);
-let timer: ReturnType<typeof setTimeout>;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let lasting = "";
 
 // Called by Rust.
 export function notice(text: string): void {
     line.textContent = text;
-    clearTimeout(timer);
-    timer = setTimeout(() => (line.textContent = ""), SHOWN_MS);
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+        timer = null;
+        line.textContent = lasting;
+    }, SHOWN_MS);
+}
+
+// There whenever nothing else is, until it is called with another one, or with none.
+export function stay(text: string): void {
+    lasting = text;
+    if (!timer) line.textContent = text;
 }

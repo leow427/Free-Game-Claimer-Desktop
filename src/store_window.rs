@@ -290,7 +290,7 @@ pub fn show_with_popups(window: &WebviewWindow) {
 
 pub const SCHEME: &str = "lootnap";
 
-fn is_own_page(url: &Url) -> bool {
+pub fn is_own_page(url: &Url) -> bool {
     // Windows serves a custom scheme as http://<scheme>.localhost.
     url.scheme() == SCHEME || url.host_str() == Some("lootnap.localhost")
 }

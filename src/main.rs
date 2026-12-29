@@ -96,9 +96,9 @@ fn main() {
     update::hand_over(&data_dir);
     let log_path = data_dir.join("attempts.jsonl");
     let open_log = || Log::open(&log_path).unwrap_or_else(|error| fail(&format!("cannot open {}: {error}", log_path.display())));
-    let open_storage = || {
-        let path = data_dir.join("storage.json");
-        Storage::open(path.clone()).unwrap_or_else(|error| fail(&format!("cannot read {}: {error}", path.display())))
+    let storage_path = data_dir.join("storage.json");
+    let open_storage = move || {
+        Storage::open(storage_path.clone()).unwrap_or_else(|error| fail(&format!("cannot read {}: {error}", storage_path.display())))
     };
 
     if container::is_inside() {
@@ -148,10 +148,7 @@ fn main() {
         // The tray's, which it talks to over its standard input and output.
         #[cfg(unix)]
         Some("window") if args.len() == 1 && container::is_inside() => window::serve(Storage::open_or_wait(data_dir.join("storage.json")), log_path),
-        Some("window") if args.len() == 1 => match server {
-            Some(connection) => server::window::run(context, connection),
-            None => window::run(context, open_storage(), log_path),
-        },
+        Some("window") if args.len() == 1 => window::run(context, open_storage, log_path),
         Some("connect") if server.is_some() => fail("this computer is connected to a server. Disconnect it first, in the menu of Lootnap's icon"),
         Some("connect") if args.len() == 2 && !container::is_inside() => match server::connect(&args[1], &data_dir) {
             Ok(server) => println!("Connected to {}. It does the claiming from now on.", server.name()),

@@ -1118,7 +1118,8 @@ container and nothing else, a computer finds it by its address, and a link that 
 one. How it works, why, what was tested and the questions for the owner are in [server.md](server.md).
 
 - `lootnap claim` itself refuses while a computer is connected, also when nobody knows any more to what. So nothing on it can claim beside the server.
-- The window is the server's own page. So what the extension gets reaches it with the server's Lootnap, and nothing has to be built twice.
+- The window stays the one it was and looks as before (**decided** the same day, after the first version had opened a wide one). What it shows comes from the
+  server. So what the extension gets reaches it with the server's Lootnap, and nothing has to be built twice.
 - The libraries for the connection were all in Lootnap already, for its updates.
 
 ## Less memory while games are claimed (Dec 27 2026)

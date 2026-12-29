@@ -1,6 +1,6 @@
 // Where a link of the popup's leads: Rust opens a store's sign-in page, and Fab's free assets, in Lootnap's own window and the rest in the user's browser.
 // The container's page is in that browser. It opens the tab itself, at once: a browser lets a page do that only in answer to a click.
-// The window of a connected computer (docs/server.md) shows that page too, and has the computer open the address.
+// The window of a connected computer (docs/server.md) is a page of the container's too, and has the computer open the address.
 import { call } from "./host";
 import { notice } from "./window-notice";
 
@@ -12,7 +12,7 @@ declare const __lootnapIsComputer: boolean | undefined;
 export const isWebPage = __lootnapStoreLinks !== null;
 export const isComputer = typeof __lootnapIsComputer !== "undefined" && __lootnapIsComputer;
 
-/** What the connected computer does, and not its server. */
+/** What the connected computer does, and not its server (src/server/window.rs). */
 export const own = <T>(op: string, args: Record<string, unknown>): Promise<T> => call<T>(op, args, "/own");
 
 // `url`: a promise if it takes a moment to make, since the tab cannot wait for it.

@@ -62,23 +62,30 @@ impl Tunnel {
         let Some(request) = timeout(SILENCE, Request::read(&mut page)).await?? else {
             return say(&mut page, "400 Bad Request", "text/plain", "", b"").await;
         };
-        if request.target == format!("/{}", self.word) {
-            let head = format!("Location: /\r\nSet-Cookie: {COOKIE}={}; HttpOnly; SameSite=Strict; Path=/\r\n", self.word);
+        // Of the two pages: `/word` leads to the main window's, `/word/store` to that of a store's window.
+        let path = request.target.strip_prefix(&format!("/{}", self.word));
+        if let Some(path) = path.filter(|path| ["", "/store"].contains(path)) {
+            let path = if path.is_empty() { "/" } else { path };
+            let head = format!("Location: {path}\r\nSet-Cookie: {COOKIE}={}; HttpOnly; SameSite=Strict; Path=/\r\n", self.word);
             return say(&mut page, "302 Found", "text/plain", &head, b"").await;
         }
         if !request.has_cookie(&self.word) {
             return say(&mut page, "403 Forbidden", "text/plain", "", b"").await;
         }
         match request.target.as_str() {
-            "/" => match self.front_page().await {
+            path @ ("/" | "/store") => match self.whole_page(path).await {
                 Ok(answer) => page.write_all(&answer).await,
                 Err(why) => say(&mut page, "200 OK", "text/html", OWN_POLICY, own_page(&why).as_bytes()).await,
             },
+            "/own.js" => {
+                let script = self.ask_own(json!({ "op": "start" })).await?.unwrap_or_default();
+                say(&mut page, "200 OK", "text/javascript", "", script.as_str().unwrap_or_default().as_bytes()).await
+            }
             "/own" => {
                 let Some(call) = request.own_call(&mut page).await? else {
                     return say(&mut page, "400 Bad Request", "text/plain", "", b"").await;
                 };
-                let result = tauri::async_runtime::spawn_blocking(move || (self.own)(&call)).await.map_err(io::Error::other)?;
+                let result = self.ask_own(call).await?;
                 let body = result.map_or_else(|error| json!({ "error": error }), |value| json!({ "value": value }));
                 say(&mut page, "200 OK", "application/json", "", body.to_string().as_bytes()).await
             }
@@ -89,10 +96,14 @@ impl Tunnel {
         }
     }
 
+    async fn ask_own(self: Arc<Self>, call: Value) -> io::Result<Result<Value, String>> {
+        tauri::async_runtime::spawn_blocking(move || (self.own)(&call)).await.map_err(io::Error::other)
+    }
+
     /// As the server sent it, or why there is none.
-    async fn front_page(&self) -> Result<Vec<u8>, String> {
+    async fn whole_page(&self, path: &str) -> Result<Vec<u8>, String> {
         let client = self.client.as_ref().ok_or("The connection to your server is damaged")?;
-        let answer = client.request("GET", "", "", "").await.map_err(|trouble| trouble.to_string())?;
+        let answer = client.request("GET", path.trim_start_matches('/'), "", "").await.map_err(|trouble| trouble.to_string())?;
         if answer.status == 200 {
             return Ok(answer.whole);
         }
@@ -213,7 +224,7 @@ fn own_page(why: &str) -> String {
     format!(
         "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Lootnap</title><meta http-equiv=\"refresh\" content=\"5\">\
          <style>body{{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:8px;padding:24px;box-sizing:border-box;\
-         background:#17181b;color:#fff;font:15px/1.45 system-ui,sans-serif;text-align:center}}h1{{margin:0;font-size:22px}}\
+         background:#1f2023;color:#fff;font:15px/1.45 system-ui,sans-serif;text-align:center}}h1{{margin:0;font-size:22px}}\
          p{{margin:0;max-width:52ch;color:#a9abb3}}</style><h1>No connection to your server</h1><p role=\"status\">{why}.</p>\
          <p>This computer claims nothing meanwhile. To have it claim by itself again, choose Disconnect in the menu of Lootnap's icon.</p></html>"
     )

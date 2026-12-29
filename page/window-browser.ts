@@ -6,7 +6,7 @@ import { withoutPendingRedemption, type PendingRedemption } from "@/entrypoints/
 import { ALARM_NAME, EPIC_UNLOCK_ALARM, OFFLINE_RETRY_ALARM } from "@/entrypoints/utils/scheduling.ts";
 import { call } from "./host";
 import { createI18n } from "./i18n";
-import { openLink } from "./window-links";
+import { isComputer, openLink } from "./window-links";
 import { withWindowTexts } from "./window-texts";
 
 // From Rust, like the page's first values.
@@ -108,7 +108,7 @@ export const browser = {
         },
     },
     // English, with the 12 or 24 hours of the user's system.
-    i18n: { ...createI18n(withWindowTexts(catalog, __lootnapGiftBox, __lootnapStartsAtLogin)), getUILanguage: () => `en-u-hc-${hourCycle}` },
+    i18n: { ...createI18n(withWindowTexts(catalog, __lootnapGiftBox, __lootnapStartsAtLogin, isComputer)), getUILanguage: () => `en-u-hc-${hourCycle}` },
     // Upstream asks only for its own stores' sites, which Lootnap all has, and for notifications.
     permissions: { contains: isGranted, request, onAdded: onReturn, onRemoved: never },
     runtime: {

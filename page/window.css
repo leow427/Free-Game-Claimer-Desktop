@@ -220,11 +220,6 @@
   margin-bottom: 0;
 }
 
-/* A computer that is connected to a server has nothing in the one for servers. */
-.group:empty {
-  display: none;
-}
-
 /* The welcome text is a list of steps. */
 .welcome-card p {
   white-space: pre-line;

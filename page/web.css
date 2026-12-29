@@ -565,11 +565,20 @@ button {
   visibility: visible;
 }
 
+/* On a connected computer, in a window of its own. */
+.web-store {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
 html:has(.web-panel.is-open) {
   overflow: hidden;
 }
 
-.web-panel header {
+.web-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -577,18 +586,18 @@ html:has(.web-panel.is-open) {
   padding: 12px 14px;
 }
 
-.web-panel header p {
+.web-head p {
   flex: 1 1 260px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.web-panel header strong {
+.web-head strong {
   display: block;
   font-size: 16px;
 }
 
-.web-panel header span {
+.web-head span {
   color: var(--muted);
 }
 
@@ -657,7 +666,7 @@ html:has(.web-panel.is-open) {
     transform: translateX(calc(100% + 16px));
   }
 
-  .web-panel header {
+  .web-head {
     padding: 14px 16px 14px 20px;
   }
 }
@@ -683,11 +692,11 @@ html:has(.web-panel.is-open) {
     font-size: 0;
   }
 
-  .web-panel header p {
+  .web-head p {
     flex-basis: 100%;
   }
 
-  .web-panel header .btn {
+  .web-head .btn {
     flex: 1 1 auto;
     padding-inline: 8px;
   }

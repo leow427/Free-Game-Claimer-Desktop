@@ -2,9 +2,9 @@
 import { call } from "./host";
 import { runEnded } from "./window-browser";
 import { isComputer, isWebPage, openLink, own } from "./window-links";
-import { notice } from "./window-notice";
+import { notice, stay } from "./window-notice";
 import { openProblemReport } from "./window-report";
-import { storageChanged } from "./window-storage";
+import { forgetWrites, storageChanged } from "./window-storage";
 // Upstream's full-screen layout, which it has for Firefox on Android: as wide as the window, with no 600 px limit.
 import "./window-layout";
 import "./window-new-user";
@@ -15,8 +15,8 @@ import "./window.css";
 // A line under upstream's "Checked at …", which window.css adds.
 const nextCheck = (text: string) => document.documentElement.style.setProperty("--lootnap-next-check", JSON.stringify(text));
 
-// What Rust calls. The container's page adds to it (page/web.ts).
-Object.assign(globalThis, { __lootnap: { storageChanged, notice, nextCheck, runEnded, report: () => openProblemReport() } });
+// What Rust calls. The container's page adds to it (page/web.ts), and a connected computer's window (page/computer.ts).
+Object.assign(globalThis, { __lootnap: { storageChanged, forgetWrites, notice, stay, nextCheck, runEnded, report: () => openProblemReport() } });
 
 async function saveCsv(text: string): Promise<void> {
     if (!isComputer) return call("saveCsv", { text });

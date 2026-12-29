@@ -222,28 +222,41 @@ export const cases = [
             await computer.show("connect to a server");
             await user.click(own, "Connect");
 
-            const window = await user.window("Lootnap on 127.0.0.1:5800", 60_000);
-            await until("its own window to make way", async () => (await user.windows()).length === 1);
+            // The very window that was open before, with the same page in it: only its last setting is another.
+            const window = own;
+            await user.reads(window, "Your server 127.0.0.1:5800 does the claiming", 60_000);
             await user.reads(window, "Free Games");
-            ok(!(await user.read(window)).includes("Add a computer"), "a computer can add another");
+            await user.reads(window, "Start at login");
+            const isTheSame = async () => {
+                const windows = await user.windows();
+                equal(windows.length, 1);
+                deepEqual([windows[0].id, windows[0].title, windows[0].process === own.process], [own.id, "Lootnap", true]);
+            };
+            await isTheSame();
+            const page = await user.read(window);
+            // The last two are in the menu that only a browser's page has.
+            for (const other of ["Add a computer", "Use a Lootnap server", "Not signed in yet", "Sign in again"]) ok(!page.includes(other), other);
+            await computer.show("the window of a connected computer");
             await visitor.button("Add a computer").waitFor();
             await visitor.page.getByRole("button", { name: /^Remove / }).waitFor();
 
-            // The way of the desktop's picture to a computer. The button is grey until the picture is there.
-            await user.click(window, "Open Epic Games");
-            await user.click(window, "Paste", 60_000);
+            const menuSays = (text) => until(`"${text}" in the menu`, async () => (await user.menu()).some(({ label }) => label.includes(text)), 60_000, 1000);
+            await menuSays("Connected to 127.0.0.1:5800");
+            // A store's window is one of its own, as without a server. The button is grey until the desktop's picture is there.
+            await user.choose("Open store", "Epic Games");
+            const shop = await user.window("Epic Games", 60_000);
+            await user.click(shop, "Paste", 60_000);
             await computer.show("a store's window on a connected computer");
-            await user.click(window, "Close window");
+            await user.close(shop);
+            await user.gone("Epic Games");
             await visitor.panel(false);
+            await isTheSame();
             // The window is gone before its process is, and Lootnap refuses a claim until then. The page says this only afterwards.
             await user.reads(window, "No run yet");
 
             await user.click(window, "Claim now");
             await user.reads(window, "Last run, less than an hour ago: claimed: Lantern Keeper", RUN_MS);
-            await computer.show("the window of a connected computer");
             deepEqual(store.orders, ["lantern-keeper"]);
-            const menuSays = (text) => until(`"${text}" in the menu`, async () => (await user.menu()).some(({ label }) => label.includes(text)), 60_000, 1000);
-            await menuSays("Connected to 127.0.0.1:5800");
             await menuSays("claimed: Lantern Keeper");
             ok(![...user.processes].some(({ name }) => name === "claim"), "the computer claimed too");
             await user.click(window, "GitHub");
@@ -253,8 +266,8 @@ export const cases = [
             await user.reads(window, "This computer was removed on the server's page.");
             await menuSays("This computer was removed on the server's page");
             await user.choose("Disconnect from 127.0.0.1:5800", "Disconnect, and claim on this computer again");
-            await user.gone("Lootnap on");
-            await user.reads(await user.window("Lootnap"), "Use a Lootnap server");
+            await user.reads(window, "Use a Lootnap server", 60_000);
+            await isTheSame();
             await user.choose("Quit");
             equal(await run.ended, 0);
         } catch (error) {

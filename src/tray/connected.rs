@@ -4,13 +4,14 @@
 use std::io::{self, ErrorKind};
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::menu::{View, ago};
+use super::menu::{self, View, ago};
 use super::queue::Queue;
-use super::{TITLE, Tray};
+use super::{ACTIVE_KEY, TITLE, Tray, open_in_browser};
 use crate::notify::{self, Notice};
 use crate::server::{self, Client, Connection, Status, Trouble, Watch};
+use crate::upstream::store_host;
 use crate::window::Word;
 
 /// Questions without an answer, one every half a minute (INTERVAL in src/server/watch.rs), until the menu says that the server is away.
@@ -49,8 +50,9 @@ impl Memory {
             return Vec::new();
         };
         let is_new = |at: u64| at > seen && at + NEWS_MS > status.now;
-        let new: Vec<Notice> = status.news.iter().filter(|news| is_new(news.at)).map(|news| Notice::new(&news.title, &news.body)).collect();
-        new[new.len().saturating_sub(MAX_NEWS)..].iter().map(|news| Notice::new(&news.title, &news.body)).collect()
+        let new: Vec<Notice> =
+            status.news.iter().filter(|news| is_new(news.at)).map(|news| Notice::new(&news.title, notify::on_a_computer(&news.body))).collect();
+        new.into_iter().rev().take(MAX_NEWS).rev().collect()
     }
 
     fn miss(&mut self) {
@@ -105,7 +107,7 @@ impl Connected {
             Connection::Damaged => "your server".into(),
         };
         let nothing_claimed = "This computer claims nothing meanwhile";
-        let own = View { start_at_login, is_muted, server: Some(name.clone()), ..View::default() };
+        let own = View { start_at_login, is_muted, server: Some(name.clone()), is_unreadable: true, ..View::default() };
         let mut view = match (&self.connection, &self.trouble, &self.status) {
             (Connection::Damaged, ..) => {
                 let status = vec!["The connection to your server is damaged. Disconnect, then connect again".into(), nothing_claimed.into()];
@@ -122,10 +124,10 @@ impl Connected {
             }
             (.., Some(Status { menu, .. })) => View {
                 status: [format!("Connected to {name}")].into_iter().chain(menu.status.iter().cloned()).collect(),
-                needs_user: menu.needs_user,
-                is_busy: menu.is_busy,
-                is_reachable: !menu.is_unreadable,
-                ..own
+                start_at_login,
+                is_muted,
+                server: own.server,
+                ..menu.clone()
             },
             (.., None) => View { status: vec![format!("Connecting to {name}…")], ..own },
         };
@@ -196,20 +198,11 @@ impl Tray {
         }
         self.connected = connection.map(Connected::new);
         self.shown = None;
-        // It shows the other Lootnap.
-        if self.close_window() {
-            self.open_window(Word::Show);
+        if let Some(window) = &mut self.window {
+            window.tell(&Word::Connection);
+            // What it was told is forgotten with the page it had.
+            window.told = None;
         }
-    }
-
-    /// Whether there was one.
-    fn close_window(&mut self) -> bool {
-        self.window.take().is_some_and(|mut window| {
-            // The end of its input closes it.
-            drop(window.process.stdin.take());
-            std::thread::spawn(move || window.process.wait());
-            true
-        })
     }
 
     /// A click in the menu that means something else here. False: it does not.
@@ -217,17 +210,22 @@ impl Tray {
         let Some(connected) = &self.connected else {
             return false;
         };
+        let menu = connected.status.as_ref().map(|status| &status.menu);
         match (id, &connected.connection) {
-            ("claim", Connection::To(server)) => {
+            (_, Connection::To(server)) if let Some(calls) = calls_for(id, menu) => {
                 let (client, clicks) = (Client::new(server.clone()), self.clicks.clone());
                 std::thread::spawn(move || {
-                    let said = match client.call(&json!({ "op": "claim" })) {
-                        Ok(_) => String::new(),
+                    let said = match calls.iter().try_for_each(|call| client.call(call).map(drop)) {
+                        Ok(()) => String::new(),
                         Err(Trouble::Refused(_)) => "Your server is busy. Try again in a few minutes.".into(),
                         Err(trouble) => format!("{trouble}."),
                     };
                     let _ = clicks.send(format!("{SERVER_SAID}{said}"));
                 });
+                if opens_a_store(id) {
+                    // The store's window comes up beside it.
+                    self.open_window(Word::Show);
+                }
             }
             ("disconnect", connection) => match server::disconnect(connection, &self.data_dir) {
                 Err(error) if error.kind() != ErrorKind::NotFound => self.answer(&disconnect_failed(&error)),
@@ -237,7 +235,11 @@ impl Tray {
             (id, _) => match id.strip_prefix(SERVER_SAID) {
                 Some("") => connected.watch.iter().for_each(Watch::ask_again),
                 Some(text) => self.answer(text),
-                None => return !["open", "shown", "login", "notifications", super::MARK_AGAIN].contains(&id),
+                None => match id.strip_prefix("code-") {
+                    Some(page) if store_host(page).is_some() => open_in_browser(page),
+                    Some(_) => {}
+                    None => return !OWN_CLICKS.contains(&id),
+                },
             },
         }
         self.shown = None;
@@ -245,7 +247,28 @@ impl Tray {
     }
 }
 
-/// What became of "Claim now", from the thread that asked the server. Empty: it claims.
+/// Those that mean the same here as without a server.
+const OWN_CLICKS: [&str; 8] = ["open", "shown", menu::REPORT, "login", "login-on", "login-off", "notifications", super::MARK_AGAIN];
+
+/// What the server is asked to do for a click in the menu. `menu`: its own, as last heard of. None: that click is about something else.
+fn calls_for(id: &str, menu: Option<&View>) -> Option<Vec<Value>> {
+    Some(match id {
+        "claim" => vec![json!({ "op": "claim" })],
+        "automatic" => {
+            let is_on = !menu?.automatic;
+            // The second has a check that is due start at once, as the page's switch does.
+            vec![json!({ "op": "storageSet", "key": ACTIVE_KEY, "value": is_on }), json!({ "op": "updateActive" })]
+        }
+        id if menu?.offers(id) => vec![json!({ "op": "click", "id": id })],
+        _ => return None,
+    })
+}
+
+fn opens_a_store(id: &str) -> bool {
+    id == "link-epic" || ["signin-", "visit-", "claim-"].iter().any(|start| id.starts_with(start))
+}
+
+/// What became of a click, from the thread that asked the server. Empty: it does it.
 const SERVER_SAID: &str = "server-said ";
 
 fn disconnect_failed(error: &io::Error) -> String {
@@ -335,7 +358,7 @@ mod tests {
         let view = |connected: Connected, memory: &Memory| connected.view(memory, Some(true), false, NOW);
         let well = view(connected(Some(status(&[])), None), &Memory::default());
         assert_eq!(well.status, ["Connected to nas:5800", "Last run"]);
-        assert!(well.is_reachable && !well.needs_user);
+        assert!(!well.is_unreadable && !well.needs_user);
         assert_eq!(view(connected(None, None), &Memory::default()).status, ["Connecting to nas:5800…"]);
 
         let away = || Some(Trouble::Away("x".into()));
@@ -344,13 +367,50 @@ mod tests {
         let gone = view(connected(Some(status(&[])), away()), &lost);
         let expected = ["No connection to nas:5800", "The server does not answer (x)", "Last heard from it 2 hours ago", "This computer claims nothing meanwhile"];
         assert_eq!(gone.status, expected);
-        assert!(gone.needs_user && !gone.is_reachable);
+        assert!(gone.needs_user && gone.is_unreadable);
 
         let offline = view(connected(None, Some(Trouble::Offline)), &lost);
         assert!(!offline.needs_user && offline.status == ["This computer is offline"]);
         assert!(view(connected(None, Some(Trouble::Removed)), &Memory::default()).needs_user);
         let damaged = Connected { connection: Connection::Damaged, watch: None, status: None, trouble: None };
         assert!(damaged.view(&Memory::default(), None, true, NOW).status.len() == 3);
+    }
+
+    #[test]
+    fn the_menu_is_the_servers_but_for_what_is_of_this_computer() {
+        let server = View { automatic: true, is_claiming: true, start_at_login: Some(false), is_muted: true, status: vec!["Last run".into()], ..View::default() };
+        let heard = Status { menu: server.clone(), ..status(&[]) };
+        let shown = connected(Some(heard), None).view(&Memory::default(), Some(true), false, NOW);
+        let own = View { start_at_login: Some(true), is_muted: false, server: Some("nas:5800".into()), status: shown.status.clone(), ..server };
+        assert_eq!(shown, own);
+    }
+
+    #[test]
+    fn a_servers_notification_says_where_to_do_it_on_this_computer() {
+        let said = notify::on_a_computer("Choose \"Claim A\" on Lootnap's page. The store wants to see that you're human.");
+        assert!(said.starts_with("Choose \"Claim A\" in Lootnap's menu: ") && said.ends_with(". The store wants to see that you're human."), "{said}");
+        assert_eq!(notify::on_a_computer("A: the store shows a captcha. Do it on Lootnap's page."), "A: the store shows a captcha. Open Lootnap to do it.");
+        assert_eq!(notify::on_a_computer("Claimed: A."), "Claimed: A.");
+    }
+
+    #[test]
+    fn the_server_does_what_its_menu_offers_and_nothing_else() {
+        let page = "https://store.epicgames.com/p/a";
+        let menu = View { automatic: true, waiting: vec![("A".into(), page.into())], ..View::default() };
+        let calls = |id: &str| calls_for(id, Some(&menu));
+        let click = |id: &str| Some(vec![json!({ "op": "click", "id": id })]);
+        for id in ["signin-epic", "visit-steam", &format!("claim-{page}")] {
+            assert_eq!(calls(id), click(id));
+            assert!(opens_a_store(id));
+        }
+        assert_eq!(calls("claim"), Some(vec![json!({ "op": "claim" })]));
+        assert!(!opens_a_store("claim") && !opens_a_store("automatic"));
+        assert_eq!(calls("automatic").unwrap()[0], json!({ "op": "storageSet", "key": "local:active", "value": false }));
+        for id in ["claim-https://store.epicgames.com/p/b", "link-epic", "start-anew", "retry-epic", "check", "code-x", "disconnect"].iter().chain(&OWN_CLICKS) {
+            assert_eq!(calls(id), None, "{id}");
+        }
+        assert!(calls_for("signin-epic", None).is_none() && calls_for("automatic", None).is_none(), "nothing heard of it yet");
+        assert!(calls_for("claim", None).is_some());
     }
 
     #[test]

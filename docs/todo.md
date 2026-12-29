@@ -99,8 +99,8 @@ Claim now and scheduled runs include it from then on.
   2026). Open: a claim, which a scheduled run can make with Epic's next free game, and the other stores. It is a Linux test machine too, so it can answer the items around this one.
 - [ ] **The container's page on a real phone** (**owner**): the keyboard, scrolling with two fingers and the edges of the screen in a store's window.
   The fake store plays a phone's size and its taps, not its keyboard.
-- [ ] **A computer connected to a real server** ([server.md](server.md)): the owner's Mac and their server, which needs its image built anew once
-  (**owner** decides when). Then Windows, a tailnet's address, and a captcha solved in the computer's window.
+- [ ] **A computer connected to a real server** ([server.md](server.md)): the owner's Mac is, since Dec 29 2026. Open: a claim and a captcha solved from it.
+  Then Windows, and a tailnet's address.
 - [ ] **Publish the container's image** (**owner** decides), built anew every week for the browser engine's fixes. Until then the compose
   file builds it on the user's server. Lootnap itself is updated without it.
 - [ ] **See a container update itself from a real release** ([container.md](container.md#7-lootnap-updates-itself)): the first after 0.3.0. The owner's own

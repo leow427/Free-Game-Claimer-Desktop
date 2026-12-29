@@ -3,7 +3,7 @@
 
 use std::process::Command;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Which of the image's own files (container/) this Lootnap needs: the web server's rules, the services, the libraries. Lootnap updates
 /// itself in an image that stays as it is, so raise this and LOOTNAP_CONTAINER in container/Dockerfile together whenever Lootnap would
@@ -39,7 +39,7 @@ pub fn working_title(host: &str) -> String {
     format!("{WORKING}{host}")
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoreWindow {
     pub id: String,
     pub title: String,

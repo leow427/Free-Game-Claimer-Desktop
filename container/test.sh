@@ -132,7 +132,7 @@ connected_computer() {
     value() { inside a python3 -c 'import json, sys; print(eval(sys.argv[2], {"it": json.loads(sys.argv[1])}))' "$1" "$2"; }
     of_computer() { curl -sk -m 5 -H "x-lootnap-key: $key" "$@"; }
     local link key id looks began
-    for path in / /web.js /start.js /events /call /check; do
+    for path in / /window.js /computer.js /start.js /store /store.js /events /call /check; do
         is "/computer$path is closed without a key" "$(status "$page/computer$path")" 401
         is "/computer$path is closed with a login alone" "$(visit -o /dev/null -w '%{http_code}' "$page/computer$path")" 401
     done
@@ -149,7 +149,7 @@ connected_computer() {
     is "which then claims nothing itself" "$(as_computer claim)" "lootnap: this computer is connected to a server, which does the claiming"
     key=$(value "$(inside a cat /tmp/computer/server.json)" 'it["key"]')
     is "the link counts once" "$(curl -sk -m 5 -H "$json" -d "{\"word\":\"$(sed 's/.*=\(.*\)\..*/\1/' <<< "$link")\",\"name\":\"x\"}" "$page/computer/pair" | grep -c "used before")" 1
-    for path in / /web.js /start.js /check /core/rfb.js /core/input/keysymdef.js /vendor/pako/lib/zlib/inflate.js; do
+    for path in / /window.js /window.css /computer.js /start.js /store /store.js /web.css /check /core/rfb.js /core/input/keysymdef.js /vendor/pako/lib/zlib/inflate.js; do
         is "/computer$path is there for a computer" "$(of_computer -o /dev/null -w '%{http_code}' "$page/computer$path")" 200
     done
     is "a computer hears how the server is doing" "$(value "$(of_computer -H "$json" -d '{"op":"status"}' "$page/computer/call")" '"menu" in it["value"]')" True

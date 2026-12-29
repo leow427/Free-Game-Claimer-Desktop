@@ -2,14 +2,15 @@
 type Entry = { message: string; placeholders?: Record<string, { content: string }> };
 
 // `giftBox`: Lootnap's icon in the words of the user's system. null: this is the container's page, which has none, and a server starts
-// Lootnap.
-const welcome = (giftBox: string | null, startsAtLogin: boolean | null): string[] => {
+// Lootnap. `hasServer`: the window of a computer that is connected to one.
+const welcome = (giftBox: string | null, startsAtLogin: boolean | null, hasServer: boolean): string[] => {
     const steps = (where: string, isClosed: string, start: string) => [
         `1. Choose Sign in next to your stores ${where}, and tick "Remember me" if it's there. This app, Lootnap, never sees your password.`,
         `2. That's all. Lootnap claims free games by itself, also with this ${isClosed} closed. ${start}`,
     ];
-    if (giftBox === null) return steps("on this page", "page", "It runs whenever your server does.");
-    const start = startsAtLogin ? "It starts when you log in, which you can turn off below." : "Turn on Start at login below, or it stops when your computer restarts.";
+    const server = "It runs whenever your server does.";
+    if (giftBox === null) return steps("on this page", "page", server);
+    const start = hasServer ? server : startsAtLogin ? "It starts when you log in, which you can turn off below." : "Turn on Start at login below, or it stops when your computer restarts.";
     return [...steps("below", "window", start), `To open it again, click ${giftBox}.`];
 };
 
@@ -21,7 +22,7 @@ const fabCheck = (giftBox: string | null, button: string): string => {
 const fabTerms = (button: string): string =>
     `Fab wants you to accept its license agreement first. Press "Open fab.com", add one free asset to your library in the window that opens, accept the agreement Fab shows, then press ${button}.`;
 
-const texts = (giftBox: string | null, startsAtLogin: boolean | null): Record<string, string> => ({
+const texts = (giftBox: string | null, startsAtLogin: boolean | null, hasServer: boolean): Record<string, string> => ({
     accessRequestFailed: "Lootnap could not use $SITE$.",
     autoCheckSwitch: "Check automatically",
     autoClaimSwitch: "Claim automatically",
@@ -81,14 +82,16 @@ const texts = (giftBox: string | null, startsAtLogin: boolean | null): Record<st
     // Also shown during the look-up right after the install, which claims nothing.
     welcomeFirstClaimRunning: "Lootnap is checking the stores…",
     // window.css keeps the line breaks. Short, so that both stores' Sign in show under it without scrolling.
-    welcomeText: welcome(giftBox, startsAtLogin).join("\n"),
+    welcomeText: welcome(giftBox, startsAtLogin, hasServer).join("\n"),
     welcomeTitle: "First, sign in to your stores",
     // Upstream's has the extension's version, which is not Lootnap's.
     whatsNewTitle: "What's new",
 });
 
-export function withWindowTexts(catalog: Record<string, Entry>, giftBox: string | null, startsAtLogin: boolean | null): Record<string, Entry> {
-    const changed = Object.entries(texts(giftBox, startsAtLogin)).map(([key, message]) => {
+export function withWindowTexts(
+    catalog: Record<string, Entry>, giftBox: string | null, startsAtLogin: boolean | null, hasServer: boolean,
+): Record<string, Entry> {
+    const changed = Object.entries(texts(giftBox, startsAtLogin, hasServer)).map(([key, message]) => {
         if (!catalog[key]) throw new Error(`upstream has no text ${key} any more`);
         return [key, { ...catalog[key], message }];
     });

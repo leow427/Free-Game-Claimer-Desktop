@@ -17,10 +17,22 @@ pub const GIFT_BOX: &str = if cfg!(target_os = "macos") {
 /// What opens the icon's menu. On Windows a left click opens the window, as with other programs there.
 const MENU_CLICK: &str = if cfg!(target_os = "windows") { "right-click" } else { "click" };
 
+const ON_PAGE: &str = " on Lootnap's page.";
+
+/// What a server says to whoever looks at its page, for a computer that is connected to it.
+pub fn on_a_computer(body: &str) -> String {
+    match body.split_once(ON_PAGE) {
+        // src/claim/store_pages.rs: its window comes up by itself.
+        Some((before, "")) if before.ends_with("Do it") => format!("{} Open Lootnap to do it.", before.trim_end_matches(" Do it")),
+        Some((what, more)) => in_menu(what) + more,
+        None => body.into(),
+    }
+}
+
 /// `what` the user is to do in the menu, first: Windows and Ubuntu cut a notification after some words. The container's page has
 /// the same choices (page/web-menu.tsx).
 pub fn in_menu(what: &str) -> String {
-    if container::is_inside() { format!("{what} on Lootnap's page.") } else { format!("{what} in Lootnap's menu: {MENU_CLICK} {GIFT_BOX}.") }
+    if container::is_inside() { format!("{what}{ON_PAGE}") } else { format!("{what} in Lootnap's menu: {MENU_CLICK} {GIFT_BOX}.") }
 }
 
 /// Where a click on a notification goes. On macOS it opens Lootnap by itself.
