@@ -66,7 +66,10 @@ Telegram, email and [many more](https://github.com/caronc/apprise/wiki). When a 
 **Keep the page inside your home network.** Whoever gets in is signed in to your stores. The same goes for the folder `data`, so
 leave it out of backups that others can read.
 
-**To update,** run `docker compose build --pull --no-cache && docker compose up -d`. Your sign-ins stay. Lootnap doesn't update itself there.
+**Lootnap updates itself there too,** once a day if there is a new version, and your sign-ins stay. What it can't update is the image around it,
+with the browser engine that opens the stores. So build that anew every month or two, and when Lootnap says that it couldn't install a new
+version: `docker compose build --pull --no-cache && docker compose up -d`. If you set yours up before Dec 30 2026, do it once now: that one
+doesn't update itself yet.
 
 ## Use
 

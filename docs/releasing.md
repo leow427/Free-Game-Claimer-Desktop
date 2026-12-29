@@ -23,6 +23,8 @@ and Linux are built by GitHub. Every release needs the owner's word (AGENTS.md).
   - **Linux:** the package's files belong to root, and Lootnap never asks for a password. So the new `.deb` is unpacked into
     `versions/<version>` in Lootnap's data folder, and `/usr/bin/lootnap` hands over to the newest version there whenever it starts. A
     newer package installed by hand wins over it. `apt` goes on naming the version it installed itself.
+  - **In the container for servers** it is the same as on Linux, except that the container starts Lootnap again. The image around it stays
+    as it is, so a release that needs a newer one has to say so ([container.md](container.md#7-lootnap-updates-itself)).
   - The new version has to answer `lootnap version` within 30 s, or the old one stays. So every version has to know that command.
 - Only a file signed with the update key gets installed. The signature also holds the version, so that nobody who can answer in
   GitHub's place can pass off an old release as a new one.
@@ -37,8 +39,8 @@ and Linux are built by GitHub. Every release needs the owner's word (AGENTS.md).
   on Windows the installer renames the shortcuts. Without these an old copy takes no update, or its user is signed out. They can go once
   nobody has 0.1.1 any more ([plan.md](plan.md#renamed-to-lootnap-dec-27-2026)).
 - `.github/workflows/updates.yml` has an installed Lootnap update itself on all three systems (`scripts/try-update.mjs`), for pull
-  requests that change how it does so, and by hand. It uses a key and a server of its own, never the real ones. Half of its runs start
-  from 0.1.1, built from its tag.
+  requests that change how it does so, and by hand. It uses a key and a server of its own, never the real ones. Three of its runs start
+  from 0.1.1, built from its tag, and two update the container, on Intel and on ARM.
 
 ## The two keys, set up once by the owner
 
@@ -80,9 +82,9 @@ Both are set up since Dec 23 2026, and still have the app's name from then: nobo
 
    It gets the installers from that run, and refuses one of another commit or one that a pull request started. It asks for the
    update key's password, runs the checks, builds for Apple silicon and Intel, signs, has Apple notarize the disk image, and
-   puts the .dmg, the macOS update, both installers and `latest.json` into `target/release-files/`. It publishes nothing.
+   puts the .dmg, the macOS update, the three installers and `latest.json` into `target/release-files/`. It publishes nothing.
 4. Open the .dmg and try the app, and try both installers.
-5. Publish the five files. Installed copies find the release within a day, so this is the step that cannot be taken back.
+5. Publish the six files. Installed copies find the release within a day, so this is the step that cannot be taken back.
    A draft or a pre-release is not offered to them.
 
    ```bash
@@ -98,12 +100,12 @@ Installed copies read the release without signing in to GitHub, so updates work 
 
 ## The installers for Windows and Linux
 
-`.github/workflows/installers.yml` builds both on their own systems, for pull requests that change how they are packed and by
+`.github/workflows/installers.yml` builds them on their own systems, for pull requests that change how they are packed and by
 hand. It publishes nothing. To get them:
 
 ```bash
 gh workflow run installers.yml     # for the newest main; then wait for the run
-gh run download <run id>           # installer-Windows and installer-Linux, kept for 7 days
+gh run download <run id>           # installer-Windows, installer-Linux and installer-Linux-arm64, kept for 7 days
 ```
 
 - **Windows:** a `-setup.exe` made with NSIS. It installs for this user only, without an administrator, into
@@ -112,7 +114,8 @@ gh run download <run id>           # installer-Windows and installer-Linux, kept
   "Delete the application data".
 - **Linux:** a `.deb`, built on Ubuntu 22.04, since a program built on a newer system does not start on an older one. It is meant
   for Ubuntu 22.04 and newer and Debian 12 and newer, but only Ubuntu 24.04 was tried. `sudo apt remove lootnap`
-  removes it. The App Center installs it but does not list it: a metainfo file in the package did not change that. The settings, the
+  removes it. The one for ARM (`_arm64.deb`) is there for the updates of containers on ARM servers, and the website does not offer it: nobody has
+  tried it on a desktop. The App Center installs it but does not list it: a metainfo file in the package did not change that. The settings, the
   sign-ins, versions that came as an update and Start at login's file stay.
 - **Neither is signed for its system.** (The update key's signature is only for installed copies.) Windows shows "Windows protected your PC" for a program it does not know, and the user has to choose More
   info > Run anyway. Where Smart App Control is on, Windows 11 blocks a program without a certificate and allows no exception.

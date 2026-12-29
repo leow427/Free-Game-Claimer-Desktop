@@ -97,7 +97,9 @@ Claim now and scheduled runs include it from then on.
 - [ ] **The container's page on a real phone** (**owner**): the keyboard, scrolling with two fingers and the edges of the screen in a store's window.
   The fake store plays a phone's size and its taps, not its keyboard.
 - [ ] **Publish the container's image** (**owner** decides), built anew every week for the browser engine's fixes. Until then the compose
-  file builds it on the user's server.
+  file builds it on the user's server. Lootnap itself is updated without it.
+- [ ] **See a container update itself from a real release** ([container.md](container.md#7-lootnap-updates-itself)): the first after 0.3.0. The owner's own
+  has to be built anew once before that (**owner** decides when).
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in Lootnap's window and the form the other time. If
   it cannot be passed there, Epic does not work on Linux.
 - [ ] **A sign-in window behind the main window on Linux desktops other than GNOME.** Openbox leaves it there, seen in the fake store's
@@ -241,6 +243,8 @@ Solved, but each cost time and could again.
 - Tests that search source text must not count on `\n`: Windows checks files out with `\r\n`.
 - On a Linux test machine, start Lootnap as the desktop does (`systemd-run --user --scope`), not as a systemd service. When Lootnap restarts
   itself after an update, systemd ends the new one together with the service of the old one.
+- Lootnap in a container can be newer than its image. What it needs of the image's own files has a number, in `src/container.rs` and in the
+  `Dockerfile`: whoever changes such a file so that Lootnap depends on it raises both, or running containers break at their next update.
 - A `docker stop` in the first seconds of a start is not heard: the base's start scripts take no signal, so Docker kills the container after its
   grace period. Lootnap does not run by then, so nothing is lost.
 - Chrome sends no `Sec-Fetch-Site` when a page opens a web socket, only `Origin`. Cookies do not tell ports apart, so without a look at that one

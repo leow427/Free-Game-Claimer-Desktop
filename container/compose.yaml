@@ -3,6 +3,8 @@
 services:
   lootnap:
     # Built on your server from Lootnap's source, which takes a while the first time. A finished image to download is not out yet.
+    # Lootnap then updates itself. The browser engine around it needs a new image every month or two:
+    #   docker compose build --pull --no-cache && docker compose up -d
     build:
       context: https://github.com/leow427/Lootnap.git
       dockerfile: container/Dockerfile

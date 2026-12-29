@@ -5,6 +5,8 @@
 //
 // With --from-fgcd the older one is 0.1.1 from its tag, which was still called Free Game Claimer Desktop: the update gives all of
 // it the new name, and the user keeps their settings and sign-ins (src/old_name.rs).
+//
+// With --container the older one is in the image for servers, built from container/Dockerfile (docs/container.md).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -22,7 +24,10 @@ const UPDATED = 4; // src/update.rs
 const NOT_INSTALLED = 5;
 const BUSY = 3; // src/main.rs
 const made = path.join(tmpdir(), "lootnap-update");
-const serverUrl = `http://127.0.0.1:${PORT}`;
+const isContainer = process.argv[2] === "--container";
+/// This machine, as the Lootnap that is tried reaches it.
+const HOST = isContainer ? run("docker", ["network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}"]) : "127.0.0.1";
+const serverUrl = `http://${HOST}:${PORT}`;
 
 /** The app as it is called now, or was. `NAME`: `productName` in tauri.conf.json, and `PROGRAM` its `mainBinaryName`. */
 const app = ({ NAME, ID, PROGRAM }) => ({
@@ -58,8 +63,8 @@ const app = ({ NAME, ID, PROGRAM }) => ({
     },
     linux: {
         bundle: "deb",
-        target: "linux-x86_64",
-        file: (version) => `deb/${NAME}_${version}_amd64.deb`,
+        target: process.arch === "arm64" ? "linux-aarch64" : "linux-x86_64",
+        file: (version) => `deb/${NAME}_${version}_${process.arch === "arm64" ? "arm64" : "amd64"}.deb`,
         program: `/usr/bin/${PROGRAM}`,
         startsAtLogin: path.join(homedir(), `.config/autostart/${ID}.desktop`),
         data: path.join(homedir(), ".local/share", ID),
@@ -76,6 +81,11 @@ const app = ({ NAME, ID, PROGRAM }) => ({
 })[process.platform];
 const system = app({ NAME: "Lootnap", ID: "io.github.leow427.lootnap", PROGRAM: "lootnap" });
 const fgcd = app({ NAME: "Free Game Claimer Desktop", ID: "io.github.leow427.fgcd", PROGRAM: "fgcd" });
+/// The container's one folder.
+const config = path.join(made, "config");
+if (isContainer) {
+    system.data = path.join(config, "xdg/data", path.basename(system.data));
+}
 const log = path.join(system.data, "attempts.jsonl");
 
 function run(command, args, options = {}) {
@@ -119,20 +129,22 @@ const tauri = (args, env = {}, cwd = ".") =>
 const key = path.join(made, "key");
 const signingKey = { TAURI_SIGNING_PRIVATE_KEY_PATH: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "" };
 
+/// Has a build take updates from here.
+const plugins = () => ({
+    updater: {
+        pubkey: readFileSync(`${key}.pub`, "utf8"),
+        endpoints: [`${serverUrl}/latest.json`],
+        dangerousInsecureTransportProtocol: true,
+    },
+});
+
+const ownVersion = () => /^version = "(.*)"$/m.exec(readFileSync("Cargo.toml", "utf8"))[1];
+
 /// The file that installs `version`, as release-files.sh makes it, of the app whose code is in `folder`.
 function build(version, of = system, folder = ".") {
     const cargo = path.join(folder, "Cargo.toml");
     writeFileSync(cargo, readFileSync(cargo, "utf8").replace(/^version = ".*"$/m, `version = "${version}"`));
-    const config = {
-        bundle: { createUpdaterArtifacts: process.platform === "darwin" },
-        plugins: {
-            updater: {
-                pubkey: readFileSync(`${key}.pub`, "utf8"),
-                endpoints: [`${serverUrl}/latest.json`],
-                dangerousInsecureTransportProtocol: true,
-            },
-        },
-    };
+    const config = { bundle: { createUpdaterArtifacts: process.platform === "darwin" }, plugins: plugins() };
     const env = { TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "", CARGO_TARGET_DIR: path.resolve("target") };
     tauri(["build", "--ci", "--bundles", system.bundle, "--config", JSON.stringify(config)], env, folder);
     const file = path.join(made, `${version}${path.extname(of.file(version))}`);
@@ -187,34 +199,43 @@ async function refuse(what, offer, reason, old) {
     same(system.installedVersion(), old, "the old version is left");
 }
 
+/// A signed update to `version` that is no package. From GitHub, as real updates are: the rest here does without HTTPS and its
+/// certificates.
+async function junk(version) {
+    const url = `https://raw.githubusercontent.com/${process.env.GITHUB_REPOSITORY}/${process.env.GITHUB_SHA}/LICENSE`;
+    const license = await fetch(url);
+    check(license.ok, `${url}: ${license.status}`);
+    const file = path.join(made, "junk");
+    writeFileSync(file, Buffer.from(await license.arrayBuffer()));
+    return { version, signature: signature(file, version), url };
+}
+
+/// Claiming is switched off, so that no store is visited.
+function switchClaimingOff() {
+    mkdirSync(system.data, { recursive: true });
+    writeFileSync(path.join(system.data, "storage.json"), JSON.stringify({ "local:active": false }));
+}
+
 rmSync(made, { recursive: true, force: true });
 mkdirSync(made, { recursive: true });
 tauri(["signer", "generate", "--ci", "--password", "", "--write-keys", key]);
 
 /// Refused updates, a good one, and what one leaves that is cut off.
 async function tryUpdates() {
-    const old = /^version = "(.*)"$/m.exec(readFileSync("Cargo.toml", "utf8"))[1];
+    const old = ownVersion();
     const oldFile = build(old);
     const newFile = build(NEW);
     const good = { version: NEW, signature: signature(newFile, NEW), file: readFileSync(newFile) };
 
     system.install(oldFile);
     same(system.installedVersion(), old, "installed");
-    // Claiming is switched off, so that no store is visited.
-    mkdirSync(system.data, { recursive: true });
-    writeFileSync(path.join(system.data, "storage.json"), JSON.stringify({ "local:active": false }));
+    switchClaimingOff();
 
     const changed = Buffer.from(good.file);
     changed[changed.length >> 1] ^= 1;
     await refuse("an update with one bit changed", { ...good, file: changed }, "the new version is not signed as it should be", old);
     await refuse("an old version announced as a new one", { ...good, version: "100.0.0" }, "the new version is not signed as it should be", old);
-    // From GitHub, as real updates are: the rest here does without HTTPS and its certificates.
-    const url = `https://raw.githubusercontent.com/${process.env.GITHUB_REPOSITORY}/${process.env.GITHUB_SHA}/LICENSE`;
-    const license = await fetch(url);
-    check(license.ok, `${url}: ${license.status}`);
-    const junk = path.join(made, "junk");
-    writeFileSync(junk, Buffer.from(await license.arrayBuffer()));
-    await refuse("a signed file that does not install", { version: NEW, signature: signature(junk, NEW), url }, "the new version could not be put in place", old);
+    await refuse("a signed file that does not install", await junk(NEW), "the new version could not be put in place", old);
     same(events("update_failed").length, 3, "refusals in the log");
 
     offered = good;
@@ -406,9 +427,72 @@ async function tryNewName() {
     same(stored()["local:epicLoggedIn"], true, "the sign-in is still recorded");
 }
 
-server.listen(PORT, "127.0.0.1");
+/// The image stays as it is, and its Lootnap goes on as the newer one in the data folder.
+async function tryContainer() {
+    const [image, name] = ["lootnap-old", "lootnap-update"];
+    const old = ownVersion();
+    // Before `build`, which changes the version.
+    const setting = `TAURI_CONFIG=${JSON.stringify({ plugins: plugins() })}`;
+    execFileSync("docker", ["build", "-f", "container/Dockerfile", "--build-arg", setting, "-t", image, "."], { stdio: "inherit" });
+    const newFile = build(NEW);
+    const good = { version: NEW, signature: signature(newFile, NEW), file: readFileSync(newFile) };
+    switchClaimingOff();
+
+    const [user, group] = [process.getuid(), process.getgid()];
+    const settings = [`USER_ID=${user}`, `GROUP_ID=${group}`, "WEB_AUTHENTICATION_PASSWORD=nobody-looks-here"];
+    const start = (...more) =>
+        run("docker", ["run", "-d", "--name", name, "-v", `${config}:/config`, ...[...settings, ...more].flatMap((one) => ["-e", one]), image]);
+    const remove = () => {
+        const { stdout, stderr } = spawnSync("docker", ["logs", name], { encoding: "utf8" });
+        writeFileSync(path.join(made, "tray.log"), `${stdout}${stderr}`, { flag: "a" });
+        spawnSync("docker", ["rm", "-f", name]);
+    };
+    // `lootnap update` by hand.
+    const updateInside = () =>
+        ends("docker", "exec", "-u", `${user}:${group}`, "-e", "DISPLAY=:0", "-e", "XDG_DATA_HOME=/config/xdg/data", name, "lootnap", "update");
+    const processes = () => (spawnSync("docker", ["exec", name, "pgrep", "-xa", "lootnap"], { encoding: "utf8" }).stdout ?? "").split("\n").filter(Boolean);
+    const isPageOf = (line) => line.endsWith(" window");
+    /// The tray and its page, both of the new version, and nothing twice.
+    const isNewOne = () => {
+        const all = processes();
+        return all.length === 2 && all.filter(isPageOf).length === 1 && all.every((line) => line.includes(`/versions/${NEW}/`));
+    };
+    const started = () => events("app_started").map(({ version }) => version).join();
+
+    try {
+        offered = good;
+        start();
+        await until("the container's Lootnap updated itself", () => events("updated").some(({ version }) => version === NEW), 180);
+        await until("the new version and its page run", isNewOne);
+        // A second one beside it would be started over and over.
+        await new Promise((resolve) => setTimeout(resolve, 15_000));
+        same(started(), [old, NEW].join(), "started");
+        same(isNewOne(), true, "still one Lootnap and its page");
+        same(run("docker", ["inspect", "-f", "{{.State.Running}} {{.RestartCount}}", name]), "true 0", "the container went on");
+
+        offered = await junk(NEWEST);
+        same(await updateInside(), NOT_INSTALLED, "a signed file that does not install is refused");
+        same(events("update_failed").at(-1).reason, "the new version could not be put in place", "the reason");
+
+        // As `docker compose up -d` does after a change to compose.yaml.
+        remove();
+        start();
+        await until("a new container of the old image goes on as the new version", () => started() === [old, NEW, NEW].join());
+
+        // As if the new version needed an image that is newer than this one.
+        remove();
+        start("LOOTNAP_CONTAINER=0");
+        await until("an image that is too old keeps its own Lootnap", () => started() === [old, NEW, NEW, old].join());
+        offered = good;
+        same(await updateInside(), NOT_INSTALLED, "an image that is too old takes no update");
+    } finally {
+        remove();
+    }
+}
+
+server.listen(PORT, HOST);
 try {
-    await (process.argv[2] === "--from-fgcd" ? tryNewName() : tryUpdates());
+    await (isContainer ? tryContainer() : process.argv[2] === "--from-fgcd" ? tryNewName() : tryUpdates());
 } finally {
     server.close();
     for (const file of [log, path.join(made, "tray.log")]) {

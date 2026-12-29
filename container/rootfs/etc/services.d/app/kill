@@ -2,7 +2,7 @@
 # Runs as the container stops, before any other program in it is told to end. They all are right after this, the desktop too, and a
 # claim that is going on would lose its window. So it gets a minute to finish: webview.lock is held by whatever has a store page open.
 kill "$1"
-# Nobody is at a sign-in window any more.
-pkill -f '^/usr/bin/lootnap (signin|open) '
+# Nobody is at a sign-in window any more. After an update Lootnap runs from its data folder.
+pkill -f '^[^ ]*/usr/bin/lootnap (signin|open) '
 lock=$XDG_DATA_HOME/io.github.leow427.lootnap/webview.lock
 [ ! -e "$lock" ] || flock --timeout 60 "$lock" true

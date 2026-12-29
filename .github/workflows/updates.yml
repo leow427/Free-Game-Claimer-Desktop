@@ -1,5 +1,6 @@
 # An installed Lootnap updates itself, on each of the three systems (scripts/try-update.mjs). A version that cannot do so strands
-# everyone who has it. 0.1.1, which was still called Free Game Claimer Desktop, has to become Lootnap that way too.
+# everyone who has it. 0.1.1, which was still called Free Game Claimer Desktop, has to become Lootnap that way too. And the one in the
+# image for servers (docs/container.md), on both kinds of processor.
 name: Updates
 
 on:
@@ -10,6 +11,9 @@ on:
       - scripts/try-update.mjs
       - scripts/visit.m
       - scripts/windows-installer.nsh
+      - container/Dockerfile
+      - "container/rootfs/**"
+      - src/container.rs
       - "src/update/**"
       - src/update.rs
       - src/main.rs
@@ -36,6 +40,11 @@ jobs:
         # As in installers.yml.
         os: [windows-latest, ubuntu-22.04, macos-latest]
         from: ["", --from-fgcd]
+        include:
+          - os: ubuntu-22.04
+            from: --container
+          - os: ubuntu-22.04-arm
+            from: --container
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:

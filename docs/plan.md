@@ -1066,6 +1066,22 @@ store plays a person with nothing but a browser at it, wide and as on a phone (`
 - **Not tried:** a checkout and a claim in it; a rented server; a server with a graphics card passed on; Podman and the NAS makers' own
   programs.
 
+### Its updates (Dec 29 2026)
+
+The owner asked for automatic updates in Docker. **Lootnap in the container now updates itself like the one on Ubuntu,** from the same signed releases.
+Why it is not an image that is pulled, and what still needs a new image, is in [container.md](container.md#7-lootnap-updates-itself).
+
+Switching the updater on was not enough. Each of these would have broken it:
+
+- The tray looks for updates only while Lootnap's window is closed, and the container's page counts as one that never closes.
+- After an update the tray starts the new version, and the container starts Lootnap again too: two of them.
+- While Lootnap looks for an update it is busy, and the page takes that for a store's window that is about to open.
+- As the container stops, it ends an open sign-in window by the program's path, which is another one after an update. It would have waited a
+  minute for it.
+- Releases had no package for ARM, so a container there would have looked every hour and found nothing. From the next release on they have.
+
+**Two things to know:** a container from before this has to be built anew once, and an update reaches containers with the first release after 0.3.0.
+
 ## Less memory while games are claimed (Dec 27 2026)
 
 Lootnap needs the most memory for the few minutes in which a check has store pages open. The owner asked for less, without losing
