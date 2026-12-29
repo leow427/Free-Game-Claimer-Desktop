@@ -74,6 +74,14 @@ New in 4.4.0:
 - **"Signed out" is cleared before the tab that would prove it exists.** If the tab cannot be opened, the store counts as unknown.
 - **A run that is cut off forgets a try that had just ended,** since its result is noted at the end of the store's list.
 
+## With the extension's 4.4.1 (Dec 30 2026)
+
+- **U27.1 is gone:** the code is on the list before Amazon's page leaves, so Lootnap's guard for it is gone too.
+- **F9.1 has another shape:** an entry on the list may now be a code on its way. It is the end of a claim only when the page that redeems it, or Amazon's page
+  once more, says so a second time.
+- **New: a code that is being redeemed counts as one that waits,** for the seconds until its store took it. The menu shows it for that long; the notification waits for the
+  end of the run.
+
 ## What to look at first
 
 Ordered by what it cost the user. All are fixed or guarded, but for U24.1 in number 2.

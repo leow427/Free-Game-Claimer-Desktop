@@ -200,7 +200,9 @@ All about it is in [server.md](server.md).
 
 ## The big question: Epic
 
-Lootnap has never claimed on Epic on Linux, in a container or not. Its real claim on Linux was a free add-on on Steam.
+**It claims there.** On Dec 29 2026 the container on the owner's server claimed its first real game, at Epic, in a scheduled run: 14 s, no captcha, no window
+([plan.md](plan.md#the-first-claim-in-the-container-dec-29-2026)). It was also Lootnap's first on Epic under Linux. One claim is no proof that captchas stay
+rare there. What was known before it:
 
 - Epic's sign-in page asked "Verify you are human" once of two times on Ubuntu, and the one time it was opened in the container
   (Dec 26 2026, from a home connection). Nobody tried to pass it.
@@ -209,10 +211,9 @@ Lootnap has never claimed on Epic on Linux, in a container or not. Its real clai
 - [One report](https://www.gigazine.net/gsc_news/en/20260601-cloudflare-turnstile) says that Cloudflare's check goes round in circles in browsers
   with Lootnap's Linux engine. The one it names hides its graphics details, which Lootnap does not.
 
-Reading more does not answer this. **On Dec 27 2026 the owner signed in to Epic in the container,** with Google and at the second try, and a dry run
-found them signed in and met no captcha. All games were already owned, so a checkout there is still to be seen.
+- On Dec 27 2026 the owner signed in to Epic in the container, with Google and at the second try. A dry run found them signed in and met no captcha.
 
-**If Epic refuses:** the rule in AGENTS.md stays, no work-around for a bot check. Then the container is for Steam, GOG, IndieGala and Prime
+**If Epic refuses one day:** the rule in AGENTS.md stays, no work-around for a bot check. Then the container is for Steam, GOG, IndieGala and Prime
 Gaming, and the README says so.
 
 ## For the owner to review
@@ -240,6 +241,5 @@ Questions that came up while building, each with the answer it was built with. A
 
 ## What is left
 
-1. Epic: a claim. The sign-in and a dry run worked (Dec 27 2026). The result goes into plan.md, whatever it is.
-2. Publishing the image, with the owner's word.
-3. The first update from a real release. Containers from before Dec 30 2026 have to be built anew once for it, the owner's too.
+1. Publishing the image, with the owner's word.
+2. The first update from a real release. Containers from before Dec 30 2026 have to be built anew once for it, the owner's too.
