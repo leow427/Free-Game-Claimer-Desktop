@@ -5,6 +5,8 @@
 //   frame.js            the content scripts upstream runs inside a page's frames
 //   window.js, .css     upstream's popup for Lootnap's main window
 //   web.js, .css        the same as a web page, for Lootnap's container
+//   computer.js         what the main window needs besides on a computer that is connected to a server
+//   store.js            a store's window there, with web.css
 //   logo.svg            Lootnap's icon without the margin a Dock icon has, for that window
 //   schedule.js         upstream's alarm rules, loaded by that window when the schedule changes
 //   upstream.json       upstream's values the Rust side uses
@@ -258,7 +260,7 @@ async function writeUpstreamValues(frameInputs) {
     await checkBrowserCalls("content.js", "page/browser.ts", module.contentBrowser);
     // Throws here, not in the window, when upstream dropped a text Lootnap replaces.
     try {
-        module.withWindowTexts(module.catalog, "", true);
+        module.withWindowTexts(module.catalog, "", true, false);
     } catch (error) {
         // Its own stack prints the whole module, which is a data: address.
         throw new Error(error.message);
@@ -356,6 +358,10 @@ await bundle("window.ts", "window.js", WINDOW_STAND_INS, "production", windowOpt
 const readable = await bundle("window.ts", "window.js", WINDOW_STAND_INS, "production", { ...windowOptions, minify: false, write: false });
 await checkWindowCalls(readable.outputFiles.find(({ path: file }) => file.endsWith(".js")).text);
 await bundle("web.ts", "web.js", WINDOW_STAND_INS, "production", { ...windowOptions, plugins: [webMenu, ...windowOptions.plugins] });
+// Neither has any of upstream's popup in it, so there is nothing to change.
+for (const name of ["computer.ts", "store.tsx"]) {
+    await bundle(name, `${path.parse(name).name}.js`, WINDOW_STAND_INS, "production", { ...windowOptions, plugins: popup.plugins, inject: [] });
+}
 const icon = path.join(root, "icons", "icon.svg");
 await writeFile(
     path.join(dist, "logo.svg"),

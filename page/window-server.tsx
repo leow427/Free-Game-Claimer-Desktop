@@ -1,12 +1,45 @@
 // The last group of the settings (docs/server.md): in Lootnap's own window "Use a Lootnap server", with which this computer shows that server
-// and claims nothing itself. On the server's page the computers that do so.
+// and claims nothing itself, and from then on which one it is. On the server's page the computers that do so.
 import { useRef, useState } from "react";
 import { call } from "./host";
 import Computers from "./web-computers";
-import { isComputer, isWebPage } from "./window-links";
+import { isComputer, isWebPage, own } from "./window-links";
+import { notice } from "./window-notice";
+
+// Only a connected computer has them (src/server/window.rs).
+declare const __lootnapServer: string;
+declare const __lootnapIsWide: boolean;
 
 // For upstream's settings (scripts/bundle.mjs).
-export const ServerSettings = () => (isWebPage ? isComputer ? null : <Computers /> : <UseServer />);
+export const ServerSettings = () => (isComputer ? <Connected /> : isWebPage ? <Computers /> : <UseServer />);
+
+function Connected() {
+    const [isWide, setWide] = useState(__lootnapIsWide);
+    const change = async (on: boolean) => {
+        setWide(on);
+        try {
+            // This window then loads the other page (src/window.rs).
+            await own("wideLayout", { on });
+        } catch (error) {
+            setWide(!on);
+            notice(`The layout is as it was: ${(error as Error).message}.`);
+        }
+    };
+    return (
+        <>
+            <p className="hint">
+                Your server {__lootnapServer} does the claiming, and this window shows and controls it. To disconnect, choose Disconnect in the menu of Lootnap's icon.
+            </p>
+            <div className="switch-row">
+                <label className="setting-label">
+                    <input type="checkbox" role="switch" className="switch" checked={isWide} onChange={(event) => void change(event.currentTarget.checked)} />
+                    Wide layout
+                </label>
+                <p className="hint switch-hint">Shows your server as a browser does, with the stores beside everything else.</p>
+            </div>
+        </>
+    );
+}
 
 function UseServer() {
     const dialog = useRef<HTMLDialogElement>(null);
@@ -18,9 +51,8 @@ function UseServer() {
         setBusy(true);
         setStatus("Connecting…");
         try {
-            const name = await call<string>("connectServer", { link });
-            // Lootnap's icon now closes this window and opens the server's page.
-            setStatus(`Connected to ${name}. Its page opens in a moment.`);
+            // This window then shows that one (src/window.rs).
+            setStatus(`Connected to ${await call<string>("connectServer", { link })}.`);
         } catch (error) {
             setStatus(`${error instanceof Error ? error.message : error}.`);
             setBusy(false);

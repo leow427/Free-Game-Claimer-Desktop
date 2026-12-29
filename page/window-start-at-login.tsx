@@ -1,7 +1,9 @@
 // In place of upstream's ListOnlySwitch in the main window: Lootnap's Start at login, unless it is in a container, then that switch.
+// On a computer that is connected to a server it is that computer's own.
 import { useLayoutEffect, useState } from "react";
 import ListOnlySwitch from "@/entrypoints/components/ListOnlySwitch.tsx";
 import { call } from "./host";
+import { isComputer, own } from "./window-links";
 import { storage, storageChanged } from "./window-storage";
 
 // The tray's word for it (src/window.rs). It is in no storage: the system has it.
@@ -17,7 +19,7 @@ export default function StartAtLogin() {
     const change = (on: boolean) => {
         // Shown at once. The tray then says what is so, which is a change back when it could not be done.
         storageChanged({ [KEY]: on });
-        void call("startAtLogin", { on });
+        void (isComputer ? own("startAtLogin", { on }) : call("startAtLogin", { on }));
     };
     return (
         <>

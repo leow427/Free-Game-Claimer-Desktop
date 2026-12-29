@@ -83,12 +83,17 @@ function State({ news, stores }: { news: News; stores: Listed[] }) {
     );
 }
 
+const SIGNED_IN = "Signed in";
+
 function stateOf({ isOn, signedIn, isSigningIn, needsEpic }: Store): string {
     if (isSigningIn) return "Signing in…";
     if (needsEpic) return "Switch on Epic Games first";
     if (!isOn) return signedIn ? "Signed in, switched off" : "Switched off";
-    return signedIn === null ? "Not signed in yet" : signedIn ? "Signed in" : "Signed out";
+    return signedIn === null ? "Not signed in yet" : signedIn ? SIGNED_IN : "Signed out";
 }
+
+const classOf = (store: Listed): string =>
+    store.needsSignIn ? "needs-user" : !store.isOn ? "is-off" : stateOf(store) === SIGNED_IN ? "is-signed-in" : "";
 
 function Stores({ stores, isBusy }: { stores: Listed[]; isBusy: boolean }) {
     // Only a phone hides those that need nothing.
@@ -101,7 +106,7 @@ function Stores({ stores, isBusy }: { stores: Listed[]; isBusy: boolean }) {
             </button>
             <ul>
                 {stores.map((store) => (
-                    <li key={store.id} className={store.needsSignIn ? "needs-user" : store.isOn ? "" : "is-off"}>
+                    <li key={store.id} className={classOf(store)}>
                         <span className="web-store-name">{store.name}</span>
                         <span className="web-store-state">{stateOf(store)}</span>
                         <button type="button" className="btn btn-secondary" disabled={isBusy || store.needsEpic} onClick={click(`signin-${store.id}`)}>

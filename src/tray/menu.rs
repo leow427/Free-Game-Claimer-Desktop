@@ -35,7 +35,7 @@ pub struct Own {
 #[serde(default)]
 pub struct View {
     pub status: Vec<String>,
-    /// storage.json cannot be read: the menu is the status and Quit.
+    /// storage.json cannot be read, or the server not be asked: the menu is the status and Quit.
     pub is_unreadable: bool,
     /// It cannot be read because it is damaged, so the user may start anew without it.
     pub is_damaged: bool,
@@ -58,8 +58,6 @@ pub struct View {
     pub is_epic_off: bool,
     /// The server that this computer is connected to: the menu is about that one (src/tray/connected.rs).
     pub server: Option<String>,
-    /// It answers.
-    pub is_reachable: bool,
 }
 
 impl View {
@@ -192,7 +190,6 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         start_at_login: own.start_at_login,
         is_epic_off: *storage.get("local:epicCheck") == false,
         server: None,
-        is_reachable: false,
     }
 }
 
@@ -213,8 +210,9 @@ pub fn ago(now: u64, at: u64) -> String {
     }
 }
 
-fn quit_label(is_claiming: bool) -> &'static str {
-    if is_claiming { "Quit (this run still finishes)" } else { "Quit" }
+fn quit_label(view: &View) -> &'static str {
+    // A server's has nothing to do with this computer.
+    if view.is_claiming && view.server.is_none() { "Quit (this run still finishes)" } else { "Quit" }
 }
 
 fn shorten(text: &str) -> String {
@@ -237,6 +235,8 @@ fn sign_in_item(store: &Store, signed_in: Option<bool>, view: &View) -> (String,
     (format!("{}{state}", store.platform), !view.is_busy)
 }
 
+type Builder<'a> = MenuBuilder<'a, tauri::Wry, AppHandle>;
+
 pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry>> {
     let mut menu = MenuBuilder::new(app);
     for line in &view.status {
@@ -245,24 +245,14 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
     if view.is_muted {
         menu = menu.text("notifications", "Turn on notifications…");
     }
-    if let Some(server) = &view.server {
-        menu = menu
-            .separator()
-            .text("open", "Open Lootnap")
-            .item(&MenuItemBuilder::with_id("claim", "Claim now").enabled(view.is_reachable && !view.is_busy).build(app)?)
-            .separator();
-        if let Some(is_on) = view.start_at_login {
-            menu = menu.item(&CheckMenuItemBuilder::with_id("login", "Start at login").checked(is_on).build(app)?);
-        }
-        // One step more than the others: this computer then claims again.
-        let disconnect = SubmenuBuilder::new(app, format!("Disconnect from {server}")).text("disconnect", "Disconnect, and claim on this computer again");
-        return menu.item(&disconnect.build()?).separator().text("quit", quit_label(false)).build();
-    }
     if view.is_unreadable {
         if view.is_damaged {
             menu = menu.separator().text("start-anew", "Start over with empty settings");
         }
-        return menu.separator().text("quit", quit_label(view.is_claiming)).build();
+        if view.server.is_some() {
+            menu = with_own_items(app, menu.separator().text("open", "Open Lootnap").separator(), view)?;
+        }
+        return menu.separator().text("quit", quit_label(view)).build();
     }
     let mut sign_in = SubmenuBuilder::new(app, "Sign in");
     let mut visit = SubmenuBuilder::new(app, "Open store");
@@ -292,13 +282,20 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
         menu = menu.item(&codes.build()?);
     }
     menu = menu.separator().item(&CheckMenuItemBuilder::with_id("automatic", "Claim automatically").checked(view.automatic).build(app)?);
+    with_own_items(app, menu, view)?.separator().text(REPORT, "Report a bug…").text("quit", quit_label(view)).build()
+}
+
+/// Of this computer, also while it is connected to a server.
+fn with_own_items<'a>(app: &'a AppHandle, mut menu: Builder<'a>, view: &View) -> tauri::Result<Builder<'a>> {
     if let Some(is_on) = view.start_at_login {
         menu = menu.item(&CheckMenuItemBuilder::with_id("login", "Start at login").checked(is_on).build(app)?);
     }
-    menu.separator()
-        .text(REPORT, "Report a bug…")
-        .text("quit", quit_label(view.is_claiming))
-        .build()
+    if let Some(server) = &view.server {
+        // One step more than the others: this computer then claims again.
+        let disconnect = SubmenuBuilder::new(app, format!("Disconnect from {server}")).text("disconnect", "Disconnect, and claim on this computer again");
+        menu = menu.item(&disconnect.build()?);
+    }
+    Ok(menu)
 }
 
 #[cfg(test)]
@@ -395,10 +392,11 @@ mod tests {
 
     #[test]
     fn quit_says_that_a_claim_run_goes_on() {
-        let label = |running| quit_label(view(&storage(&[]), running, &[], &OWN).is_claiming);
-        assert_eq!(label(Some(CLAIMING)), "Quit (this run still finishes)");
-        assert_eq!(label(Some(crate::tray::SIGN_IN)), "Quit");
-        assert_eq!(label(None), "Quit");
+        let running = |running| view(&storage(&[]), running, &[], &OWN);
+        assert_eq!(quit_label(&running(Some(CLAIMING))), "Quit (this run still finishes)");
+        assert_eq!(quit_label(&running(Some(crate::tray::SIGN_IN))), "Quit");
+        assert_eq!(quit_label(&running(None)), "Quit");
+        assert_eq!(quit_label(&View { server: Some("nas".into()), ..running(Some(CLAIMING)) }), "Quit", "it goes on without this computer");
     }
 
     #[test]

@@ -202,21 +202,32 @@ fn the_window_and_nobody_else_sees_the_servers_page() {
     let server = connect(&home.link(&home.certificate), &home.dir).unwrap();
     let listener = tauri::async_runtime::block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
     let port = listener.local_addr().unwrap().port();
-    let tunnel = Tunnel { client: Some(Client::new(server.clone())), word: "word".into(), own: Box::new(|call| Ok(json!([call]))) };
+    let own = |call: &Value| Ok(if call["op"] == "start" { json!("var own;") } else { json!([call]) });
+    let tunnel = Tunnel { client: Some(Client::new(server.clone())), word: "word".into(), own: Box::new(own) };
     tauri::async_runtime::spawn(async move { Arc::new(tunnel).serve(listener).await });
 
     let json = "Content-Type: application/json";
-    for request in ["GET / HTTP/1.1\n\n", "GET /events HTTP/1.1\nCookie: lootnap=other\n\n", "GET /words HTTP/1.1\n\n"] {
+    for request in ["GET / HTTP/1.1\n\n", "GET /events HTTP/1.1\nCookie: lootnap=other\n\n", "GET /words HTTP/1.1\n\n", "GET /word/call HTTP/1.1\n\n", "GET /own.js HTTP/1.1\n\n"] {
         assert!(browse(port, request, "").starts_with("HTTP/1.1 403 "), "{request}");
     }
     let own = |length: usize, body: &str| format!("POST /own HTTP/1.1\nCookie: lootnap=word\n{json}\nContent-Length: {length}\n\n{body}");
     assert!(browse(port, &own(2, "{}").replace("word\n", "x\n"), "").starts_with("HTTP/1.1 403 "));
 
     let first = browse(port, "GET /word HTTP/1.1\nHost: x\n\n", "");
-    assert!(first.starts_with("HTTP/1.1 302 ") && first.contains("Location: /\r\nSet-Cookie: lootnap=word; HttpOnly; SameSite=Strict"), "{first}");
+    assert!(first.starts_with("HTTP/1.1 302 ") && first.contains("Location: /\r\nSet-Cookie: lootnap=word; HttpOnly; SameSite=Lax"), "{first}");
+    let store = browse(port, "GET /word/store HTTP/1.1\nHost: x\n\n", "");
+    assert!(store.starts_with("HTTP/1.1 302 ") && store.contains("Location: /store\r\n"), "{store}");
     let get = |path: &str, until: &str| browse(port, &format!("GET {path} HTTP/1.1\nHost: 127.0.0.1\nCookie: lootnap=word\n\n"), until);
-    assert!(get("/", "").ends_with("</html>") && get("/", "").contains("/web.js"));
-    assert!(get("/start.js", "").contains("const __lootnapIsComputer = true;"));
+    // The ordinary window's page with its own look, not the one for a browser. What is of this computer comes after what is of the server.
+    let scripts = ["start", "own", "window", "computer"].map(|name| format!("<script src=\"/{name}.js\"></script>")).concat();
+    assert!(get("/", "").ends_with(&format!("<link rel=\"stylesheet\" href=\"/window.css\"><div id=\"root\"></div>{scripts}</html>")));
+    for (path, bundle) in [("/window.js", "window.js"), ("/window.css", "window.css"), ("/computer.js", "computer.js"), ("/store.js", "store.js")] {
+        let bundled = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("dist").join(bundle)).unwrap();
+        assert!(get(path, "").ends_with(&bundled), "{path}");
+    }
+    assert!(get("/store", "").contains("/store.js"));
+    assert!(get("/start.js", "").contains("var __lootnapIsComputer = true;"));
+    assert!(get("/own.js", "").ends_with("\r\n\r\nvar own;"));
     assert!(get("/events?a", "\n\n").contains("\"hello\"") || get("/events?a", "hello").contains("\"hello\""));
     let call = r#"{"op":"mayNotify"}"#;
     let called = format!("POST /call HTTP/1.1\nCookie: lootnap=word\n{json}\nContent-Length: {}\n\n{call}", call.len());
@@ -227,9 +238,32 @@ fn the_window_and_nobody_else_sees_the_servers_page() {
     assert!(!came.contains("lootnap=word") && !came.contains("/own"), "the server hears nothing of either");
 
     Client::new(server).call(&json!({ "op": "leave" })).unwrap();
-    let after = get("/", "");
-    assert!(after.contains("This computer was removed on the server's page.") && after.contains("http-equiv=\"refresh\""), "{after}");
-    assert!(get("/web.js", "").starts_with("HTTP/1.1 401 "));
+    for path in ["/", "/store"] {
+        let after = get(path, "");
+        assert!(after.contains("This computer was removed on the server's page.") && after.contains("http-equiv=\"refresh\""), "{after}");
+    }
+    assert!(get("/window.js", "").starts_with("HTTP/1.1 401 "));
+}
+
+#[test]
+fn a_computer_can_have_the_page_of_a_browser() {
+    let home = Home::new("wide");
+    connect(&home.link(&home.certificate), &home.dir).unwrap();
+    set_wide(true, &home.dir).unwrap();
+    let Some(Connection::To(server)) = connection(&home.dir) else { panic!("connected") };
+    let listener = tauri::async_runtime::block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let tunnel = Tunnel { client: Some(Client::new(server)), word: "word".into(), own: Box::new(|_| Ok(Value::Null)) };
+    tauri::async_runtime::spawn(async move { Arc::new(tunnel).serve(listener).await });
+    let get = |path: &str| browse(port, &format!("GET {path} HTTP/1.1\nHost: 127.0.0.1\nCookie: lootnap=word\n\n"), "");
+    // What is of this computer comes after what is of the server here too.
+    let scripts = ["start", "own", "web"].map(|name| format!("<script src=\"/{name}.js\"></script>")).concat();
+    assert!(get("/").ends_with(&format!("<link rel=\"stylesheet\" href=\"/web.css\"><div id=\"root\"></div>{scripts}</html>")));
+    for bundle in ["web.js", "web.css"] {
+        let bundled = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("dist").join(bundle)).unwrap();
+        assert!(get(&format!("/{bundle}")).ends_with(&bundled), "{bundle}");
+    }
+    assert!(get("/store").contains("/store.js"), "a store's window is the same");
 }
 
 #[test]

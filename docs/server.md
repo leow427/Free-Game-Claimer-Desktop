@@ -12,6 +12,8 @@ can still be changed.
 - The server is the container and nothing else. A Mac or a PC as the server was dropped the same day: only the container can show a store's window to
   somebody who is not in front of it.
 - A computer is connected by the server's address and a link that counts once. Not by a code as RustDesk has it.
+- **Lootnap's window on a connected computer looks as it did before, and is the same window.** The first version opened the wide page of a browser in a new
+  one. Whoever likes that page more can have it, with a switch in the settings, and it comes in the same window too.
 
 ## Why an address and not a code
 
@@ -62,18 +64,40 @@ Only `/computer/pair`, where the word is exchanged for the key, needs neither.
 
 ### The window
 
-It is the server's page, not a page of the computer's Lootnap. So it always fits the server's version, and whatever the extension
-gets is there once the server has it (the main rule in [AGENTS.md](../AGENTS.md)).
+The window of a connected computer is the one it had before, and looks the same: connecting and disconnecting change where its page comes from
+(`Shown` in `src/window.rs`), while it is open. Only the last group of the settings is another. It says which server does the claiming, and how to
+disconnect.
+
+**"Wide layout"** in that group shows the page of a browser instead, with its menu of the stores beside it, and makes the window wide enough for it. A store's window
+then comes up in that page and not in one of its own. The choice is this computer's: it is in its `server.json` (`is_wide`), so a changed one is another
+connection, for which the window already loads its page anew. The next connection starts without it. The same switch leads back.
+
+What it shows is the server's, not the computer's own Lootnap. So it always fits the server's version, and whatever the extension
+gets is there once the server has it (the main rule in [AGENTS.md](../AGENTS.md)). Lootnap's page exists twice, then: in a browser it is wide and has a menu
+beside it (`page/web.ts`), since there is no icon with one. A computer has that icon, so for its key the same addresses give the ordinary window's page
+(`page/window.ts` with `page/computer.ts`), and that of a browser at `/computer/wide`.
+
+**A store's window** is on the server's desktop, and on the computer it opens as a window of its own as well (`page/store.tsx`), as soon as one there needs the
+user. It goes by itself when none does any more. Whoever closes it closes the one on the server. A click in the menu or in Lootnap's window is what opens it, or
+opening Lootnap while a captcha waits: nothing comes up on a computer whose Lootnap is closed, but the notification does.
+
+**Of the computer itself** are Start at login, the names of its icon and its clock. They come after the server's values, in `/own.js`.
+
+So do **the games it had claimed itself**: how many, and its list. The window adds them to the server's, or the number at its top would start again at 0 (the
+owner, Dec 29 2026). It only shows them so (`page/window-own-claims.ts`): the server goes by its own list when it claims, and its page in a browser counts only
+what it claimed. A game that both have is listed once.
 
 A webview refuses the container's certificate, and Tauri has no way to say which one is right. So Lootnap listens at 127.0.0.1 while its window is open, and
 passes everything on to the server, with the key (`src/server/tunnel.rs`). Other programs and websites can reach that port too, so it answers only the window: that one
 starts with a random word in its address and has a cookie from then on.
 
-What the computer has to do itself goes to `/own`, which the tunnel answers: open a link in the user's browser, and save the list of claimed games.
+What the computer has to do itself goes to `/own`, which the tunnel answers: open a link in the user's browser, save the list of claimed games, switch its
+Start at login, and show a store's window.
 
 ### Whether the server is alive
 
-The icon's part asks for the server's status every 30 s: what its menu says (last run, next check, what needs the user), and its last messages.
+The icon's part asks for the server's status every 30 s: what its menu says and offers, and its last messages. The menu is the ordinary one, about the server,
+with Start at login of the computer and "Disconnect". The server does what is chosen in it. While the server is away, only what the computer can do itself is left.
 
 - **After three questions without an answer** the menu says so, with a "!" beside the gift box. Windows has no place for that one.
 - **After 12 hours of them** there is a notification, once until the server is back. Not sooner, since a laptop that leaves the house each morning would say it each
@@ -107,14 +131,19 @@ two orders close together are what makes Epic ask for a captcha.
 - **On a Mac, without a window:** the page's own process in the role of the container, behind a stand-in for its web server, and a second Lootnap as the
   computer. A link connected it, once. Another certificate, none at all, a used link and an `http` link connected nothing. `lootnap claim` then refused, and
   also when `server.json` was damaged. The icon's part heard the server, and counted the first miss once it was gone.
-- **The browser engine of macOS,** without a window: it sends the tunnel's cookie with the page, its scripts, calls, events and web socket.
+- **The browser engine of macOS,** without a window: it sends the tunnel's cookie with the page, its scripts, calls, events and web socket. Also when it comes
+  from Lootnap's own page, as on connecting, and back and there again. For that the cookie has to be `SameSite=Lax`: with `Strict` it was missing right after
+  the redirect, and the window would have stayed empty.
 
 On GitHub, with every pull request:
 
 - **`src/server/acceptance.rs`:** link, certificate, key, tunnel and page together, and that nothing at all goes to a server with another certificate.
 - **`container/test.sh`,** in the real image: what is closed without a key, Lootnap itself as the computer, and that a removal ends what is open.
 - **`fake-store/cases/page.mjs`, "a computer that is connected",** in the real image, with a screen of its own for the computer: from the link on the page to a
-  store's window and a claim in the computer's window, and out again.
+  store's window and a claim in the computer's window, and out again. Its window is the same one from the first to the last step, also as "Wide layout" goes on
+  and off.
 
-**Not tried:** a computer and a server that are two machines; the window on macOS and Windows; a Windows PC without a network; a reverse proxy; a tailnet's
+**At the owner's:** a Mac is connected to the container on their server, two machines, and showed its page. That was the first version.
+
+**Not tried:** the window as it is now on macOS and Windows; a claim between two machines; a Windows PC without a network; a reverse proxy; a tailnet's
 address; a captcha solved in the computer's window.

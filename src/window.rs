@@ -4,24 +4,30 @@
 //! The tray starts it and holds both ends: a line on standard output is a click for the tray (`Tray::click`), a line on
 //! standard input is a `Word`, and the end of standard input closes the window. In the container it has no window: the page is then
 //! in the user's browsers (src/web.rs), as often as they open it.
+//!
+//! On a computer that is connected to a server the same window shows that server's Lootnap (src/server/window.rs), and it changes
+//! from one to the other while it is open.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tauri::http::{Response, header};
-use tauri::webview::PageLoadEvent;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, RunEvent, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalRect, PhysicalSize, RunEvent, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::attempts::{self, now_ms};
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
+use crate::server::window::ServerPage;
 use crate::storage::{BADGE_KEY, Change, INSTALLED_KEY, LAST_RUN_KEY, Storage, write_private};
 use crate::store_window::{self, SCHEME};
 use crate::tray::View;
@@ -42,6 +48,8 @@ pub enum Word {
     Say(String),
     /// A run the user started is over. The window has shown how it ended, but may be covered.
     Finished,
+    /// This computer has been connected to a server, or is no longer.
+    Connection,
 }
 
 /// What the tray's one claim run or sign-in window is doing.
@@ -57,13 +65,11 @@ pub struct State {
 
 pub const WINDOW: &str = "main";
 const TITLE: &str = "Lootnap";
-const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Lootnap</title>\
-    <link rel=\"stylesheet\" href=\"/window.css\"><div id=\"root\"></div><script src=\"/window.js\"></script></html>";
 /// Its own files, the games' images from the stores and the inbox for bug reports (page/window-report.tsx), nothing else;
 /// `blob:` is the Claimed tab's CSV.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src 'self' blob: https://formspree.io/f/mjyyanzn";
 /// The page's cache of game images, apart from the stores' sessions, which only one process may have open.
-const PROFILE: [u8; 16] = *b"lootnap's window";
+pub const PROFILE: [u8; 16] = *b"lootnap's window";
 const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 /// In the container, with the page open nowhere.
 const UNWATCHED_INTERVAL: Duration = Duration::from_secs(5);
@@ -74,7 +80,7 @@ pub const BACKGROUND: Color = Color(0x1f, 0x20, 0x23, 0xff);
 /// The tray's word for it, not storage's: a run that was killed leaves that set.
 pub const IS_CLAIMING_KEY: &str = "local:isClaiming";
 /// For the switch of page/window-start-at-login.tsx. Not in storage either: the system has it.
-const STARTS_AT_LOGIN_KEY: &str = "lootnap:startsAtLogin";
+pub const STARTS_AT_LOGIN_KEY: &str = "lootnap:startsAtLogin";
 
 pub const REPOSITORY: &str = "https://github.com/leow427/Lootnap";
 // shortcut: shows the profile until GitHub Sponsors is on for the account, change it if donations go elsewhere.
@@ -84,9 +90,8 @@ type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
 
 pub enum WindowEvent {
     Call(Value, Reply),
-    /// A page in a browser wants the script with what it starts with.
-    #[cfg(unix)]
-    Start(Sender<String>),
+    /// A page wants the script with what it starts with.
+    Start(Box<dyn FnOnce(String) + Send>),
     Loaded(Page),
     Tray(State),
     #[cfg(unix)]
@@ -96,6 +101,7 @@ pub enum WindowEvent {
     /// See `Word::Finished`.
     #[cfg(unix)]
     Finished,
+    Connection,
 }
 
 /// Where the page is open: Lootnap's own window, or a browser that shows the container's page.
@@ -118,6 +124,24 @@ impl Page {
     }
 }
 
+/// The main window's page, of this computer's own Lootnap or of a server's: `style` and `scripts` are names of files.
+pub fn page(style: &str, scripts: &[&str]) -> String {
+    let scripts: String = scripts.iter().map(|script| format!("<script src=\"/{script}.js\"></script>")).collect();
+    format!(
+        "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>{TITLE}</title>\
+         <link rel=\"stylesheet\" href=\"/{style}.css\"><div id=\"root\"></div>{scripts}</html>"
+    )
+}
+
+/// What makes the window look as it does, here and on a computer that is connected to this Lootnap.
+pub fn window_file(path: &str) -> Option<(&'static str, &'static [u8])> {
+    Some(match path {
+        "/window.js" => ("text/javascript", include_bytes!("../dist/window.js")),
+        "/window.css" => ("text/css", include_bytes!("../dist/window.css")),
+        _ => return None,
+    })
+}
+
 /// A file of the page, by its address: its type and what is in it.
 pub fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path {
@@ -128,8 +152,87 @@ pub fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
     })
 }
 
+/// What the window shows.
+enum Shown {
+    Own(Box<MainWindow>),
+    Server(Box<ServerPage>),
+}
+
+impl Shown {
+    fn new(app: &AppHandle, open_storage: &impl Fn() -> Storage, log_path: &Path) -> Shown {
+        let starts_at_login = autostart::is_on(&app.config().identifier);
+        match server::connection(data_dir(log_path)) {
+            None => {
+                let state = State { starts_at_login, ..State::default() };
+                Shown::Own(Box::new(MainWindow::new(Some(app.clone()), open_storage(), log_path.into(), state)))
+            }
+            Some(connection) => Shown::Server(Box::new(ServerPage::new(app, connection, starts_at_login, data_dir(log_path)))),
+        }
+    }
+
+    fn address(&self) -> Url {
+        // Windows serves a custom scheme there, and takes a window to no other address of it.
+        let own = if cfg!(target_os = "windows") { "http://lootnap.localhost/".into() } else { format!("{SCHEME}://localhost/") };
+        match self {
+            Shown::Own(_) => Url::parse(&own).expect("Lootnap's own address is valid"),
+            Shown::Server(server) => server.address(),
+        }
+    }
+
+    /// Of the window, until the user makes it another.
+    fn size(&self) -> LogicalSize<f64> {
+        match self {
+            Shown::Server(server) if server.is_wide() => LogicalSize::new(1100.0, 760.0),
+            _ => LogicalSize::new(360.0, 680.0),
+        }
+    }
+
+    /// Until this computer has another connection, or none any more.
+    fn run(self, received: &Receiver<WindowEvent>, log_path: &Path) {
+        match self {
+            Shown::Own(main) => main.run(received),
+            Shown::Server(server) => server.run(received, data_dir(log_path)),
+        }
+    }
+}
+
+fn data_dir(log_path: &Path) -> &Path {
+    log_path.parent().expect("the log is in the data folder")
+}
+
+/// Whether the main window may go there. `port`: the one its page comes from, or 0 for this computer's own.
+fn may_go_to(url: &Url, port: u16) -> bool {
+    if port == 0 { store_window::is_own_page(url) } else { server::window::is_from(url, port) }
+}
+
+/// Where the page of a window goes that is to be `wanted` large, and how large it can be: in the middle of the screen's `area` and not over
+/// its edges. `frame`: what the window has around its page.
+fn in_the_middle(area: &PhysicalRect<i32, u32>, frame: PhysicalSize<u32>, wanted: PhysicalSize<u32>) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+    let fit = |start: i32, room: u32, frame: u32, wanted: u32| {
+        let length = wanted.min(room.saturating_sub(frame));
+        (start + (room.saturating_sub(length + frame) / 2) as i32, length)
+    };
+    let (x, width) = fit(area.position.x, area.size.width, frame.width, wanted.width);
+    let (y, height) = fit(area.position.y, area.size.height, frame.height, wanted.height);
+    (PhysicalPosition::new(x, y), PhysicalSize::new(width, height))
+}
+
+/// For another page than the one it was made for. A window that fills the screen stays as it is.
+/// shortcut: to macOS that is also one made wide on a screen no wider than that, keep the user's own choice if somebody has such a screen.
+fn resize(window: &WebviewWindow, size: LogicalSize<f64>) -> tauri::Result<()> {
+    if window.is_fullscreen()? || window.is_maximized()? {
+        return Ok(());
+    }
+    let Some(screen) = window.current_monitor()? else { return Ok(()) };
+    let (outer, inner) = (window.outer_size()?, window.inner_size()?);
+    let frame = PhysicalSize::new(outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
+    let (position, size) = in_the_middle(screen.work_area(), frame, size.to_physical(screen.scale_factor()));
+    window.set_size(size)?;
+    window.set_position(position)
+}
+
 /// `log_path`: the attempt log, for a bug report.
-pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
+pub fn run(context: tauri::Context, open_storage: impl Fn() -> Storage + Send + 'static, log_path: PathBuf) -> ! {
     let (events, received) = mpsc::channel();
     let (calls, loads) = (events.clone(), events.clone());
     let builder = tauri::Builder::default().register_asynchronous_uri_scheme_protocol(SCHEME, move |_, request, responder| {
@@ -143,15 +246,17 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
             let response = Response::builder().header(header::CONTENT_TYPE, content_type);
             response.header(header::CONTENT_SECURITY_POLICY, POLICY).body(body.to_vec()).expect("the response is valid")
         };
+        if request.uri().path() == "/start.js" {
+            let _ = calls.send(WindowEvent::Start(Box::new(move |script| responder.respond(answer("text/javascript", script.as_bytes())))));
+            return;
+        }
         responder.respond(match request.uri().path() {
-            "/" => answer("text/html", PAGE.as_bytes()),
-            "/window.js" => answer("text/javascript", include_bytes!("../dist/window.js")),
-            "/window.css" => answer("text/css", include_bytes!("../dist/window.css")),
-            path if let Some((content_type, body)) = file(path) => answer(content_type, body),
+            "/" => answer("text/html", page("window", &["start", "window"]).as_bytes()),
+            path if let Some((content_type, body)) = window_file(path).or_else(|| file(path)) => answer(content_type, body),
             _ => Response::builder().status(404).body(Vec::new()).expect("the response is valid"),
         });
     });
-    // Tauri would load the page again with the values it started with.
+    // Tauri would load the page again, without a word to `MainWindow`.
     #[cfg(target_os = "macos")]
     let builder = builder.on_web_content_process_terminate(|webview| webview.app_handle().exit(1));
     let app = builder
@@ -159,12 +264,16 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
             // It has a Dock icon and a menu while it is open; the bundle says it has none.
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
-            let address = Url::parse(&format!("{SCHEME}://localhost/")).expect("Lootnap's own address is valid");
-            let state = State { starts_at_login: autostart::is_on(&app.config().identifier), ..State::default() };
-            let main = MainWindow::new(Some(app.handle().clone()), storage, log_path, state);
-            let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(address))
+            // GTK's settings are read on the main thread only.
+            LazyLock::force(&CLOCK);
+            let handle = app.handle().clone();
+            let mut shown = Shown::new(&handle, &open_storage, &log_path);
+            let port = Arc::new(AtomicU16::new(shown.address().port().unwrap_or(0)));
+            let allowed = port.clone();
+            let mut size = shown.size();
+            let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(shown.address()))
                 .title(TITLE)
-                .inner_size(360.0, 680.0)
+                .inner_size(size.width, size.height)
                 .min_inner_size(360.0, 320.0)
                 // A small or enlarged screen may be lower than that. Windows would then still place it too far down.
                 .prevent_overflow()
@@ -172,13 +281,15 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
                 .theme(Some(Theme::Dark))
                 .background_color(BACKGROUND)
                 .profile_identifier(PROFILE)
-                .initialization_script(main.start_script(""))
-                .on_navigation(|url| url.scheme() == SCHEME || url.host_str() == Some("lootnap.localhost"))
+                .on_navigation(move |url| may_go_to(url, allowed.load(Ordering::Relaxed)))
+                // Every link goes through Rust (page/window-links.ts).
+                .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_page_load(move |window, payload| {
                     if payload.event() == PageLoadEvent::Finished {
                         let tell = move |name: &str, args: &[Value]| {
                             let args: Vec<String> = args.iter().map(Value::to_string).collect();
-                            let _ = window.eval(format!("__lootnap.{name}({})", args.join(", ")));
+                            // The page that says that a server is away has none (src/server/tunnel.rs).
+                            let _ = window.eval(format!("globalThis.__lootnap?.{name}({})", args.join(", ")));
                             true
                         };
                         let _ = loads.send(WindowEvent::Loaded(Page::new(String::new(), tell)));
@@ -186,23 +297,47 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
                 });
             // It has no profiles, and two processes on the stores' cookie file could lose a sign-in.
             #[cfg(target_os = "linux")]
-            let builder = builder.data_directory(app.path().app_local_data_dir()?.join("window"));
+            let builder = builder.data_directory(profile_dir(&handle)?);
             let window = builder.build()?;
-            listen_to_tray(window, events);
-            std::thread::spawn(move || main.run(&received));
+            listen_to_tray(window.clone(), events);
+            std::thread::spawn(move || {
+                loop {
+                    shown.run(&received, &log_path);
+                    shown = Shown::new(&handle, &open_storage, &log_path);
+                    port.store(shown.address().port().unwrap_or(0), Ordering::Relaxed);
+                    if shown.size() != size {
+                        size = shown.size();
+                        let _ = resize(&window, size);
+                    }
+                    let _ = window.navigate(shown.address());
+                }
+            });
             Ok(())
         })
         .build(context)
         .expect("the app starts");
     let code = app.run_return(|app, event| {
-        // Not before: macOS ignores it while the app still launches.
-        if let RunEvent::Ready = event
-            && let Some(window) = app.get_webview_window(WINDOW)
-        {
-            store_window::show(&window);
+        let Some(window) = app.get_webview_window(WINDOW) else { return };
+        match event {
+            // Not before: macOS ignores it while the app still launches.
+            RunEvent::Ready => store_window::show(&window),
+            // A store's window of a server's stays, as this computer's own do. This process then ends with it (src/server/window.rs).
+            RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. }
+                if label == WINDOW && app.webview_windows().len() > 1 =>
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            _ => {}
         }
     });
     std::process::exit(code)
+}
+
+/// The main window's, which a store's window of a server's shares.
+#[cfg(target_os = "linux")]
+pub fn profile_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+    Ok(app.path().app_local_data_dir()?.join("window"))
 }
 
 /// In the container: the page for the user's browsers, on a socket for the container's web server.
@@ -227,11 +362,12 @@ pub fn serve(storage: Storage, log_path: PathBuf) -> ! {
                 Word::Menu(menu) => WindowEvent::Menu(menu),
                 Word::Say(text) => WindowEvent::Say(text),
                 Word::Finished => WindowEvent::Finished,
+                Word::Connection => return,
             });
         });
         std::process::exit(0);
     });
-    let computers = crate::computers::Computers::open(log_path.parent().expect("the log is in the data folder"));
+    let computers = crate::computers::Computers::open(data_dir(&log_path));
     let desktop = computers.desktop.clone();
     std::thread::spawn(move || desktop.serve(&viewers));
     std::thread::spawn(move || crate::web::serve(&listener, &events, computers));
@@ -244,7 +380,7 @@ fn read_words(mut take: impl FnMut(Word)) {
     std::io::stdin().lock().lines().map_while(Result::ok).filter_map(|line| serde_json::from_str(&line).ok()).for_each(&mut take);
 }
 
-pub fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
+fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
     std::thread::spawn(move || {
         read_words(|word| {
             let event = match word {
@@ -266,6 +402,7 @@ pub fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
                     return;
                 }
                 Word::State(state) => WindowEvent::Tray(state),
+                Word::Connection => WindowEvent::Connection,
                 Word::Menu(_) => return,
                 Word::Say(text) => {
                     // The click may have been in the tray's menu, with this window behind another.
@@ -393,7 +530,7 @@ impl MainWindow {
         }
     }
 
-    /// What the page needs before its own script runs. `page`: its id.
+    /// What the page needs before its own script runs. `page`: its id. A connected computer writes over some of it (src/server/window.rs).
     fn start_script(&self, page: &str) -> String {
         let is_web = self.app.is_none();
         let values = [
@@ -401,11 +538,11 @@ impl MainWindow {
             ("Page", json!(page)),
             ("GiftBox", json!((!is_web).then_some(notify::GIFT_BOX))),
             ("StartsAtLogin", json!(self.state.starts_at_login)),
-            ("Clock", json!(clock())),
+            ("Clock", json!(*CLOCK)),
             ("IsNew", json!(is_new_user(&self.storage))),
             ("StoreLinks", json!(is_web.then(|| store_links(&self.storage)))),
         ];
-        values.map(|(name, value)| format!("const __lootnap{name} = {value};\n")).concat()
+        values.map(|(name, value)| format!("var __lootnap{name} = {value};\n")).concat()
     }
 
     fn run(mut self, received: &Receiver<WindowEvent>) {
@@ -418,11 +555,11 @@ impl MainWindow {
                     let result = self.answer(&call);
                     reply(result);
                 }
-                #[cfg(unix)]
                 Ok(WindowEvent::Start(reply)) => {
                     // The other pages would never hear of what this page starts with.
                     self.show_changes();
-                    let _ = reply.send(self.start_script(&store_window::random_hex()));
+                    let page = if self.app.is_some() { String::new() } else { store_window::random_hex() };
+                    reply(self.start_script(&page));
                 }
                 Ok(WindowEvent::Loaded(page)) => {
                     self.pages.retain(|known| known.id != page.id);
@@ -463,6 +600,8 @@ impl MainWindow {
                     }
                 }
                 Ok(WindowEvent::Report) => self.open_report(),
+                Ok(WindowEvent::Connection) if server::connection(data_dir(&self.log_path)).is_some() => return,
+                Ok(WindowEvent::Connection) => {}
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -511,9 +650,10 @@ impl MainWindow {
     fn show_state(&mut self) {
         if self.may_tell() {
             let is_claiming = (IS_CLAIMING_KEY.to_string(), json!(self.state.is_claiming));
-            let starts_at_login = (STARTS_AT_LOGIN_KEY.to_string(), json!(self.state.starts_at_login));
+            // None: nothing to say, or it would hide the switch of a connected computer, which has its own.
+            let starts_at_login = self.state.starts_at_login.map(|is_on| (STARTS_AT_LOGIN_KEY.to_string(), json!(is_on)));
             let logins = login_values(&self.storage, self.state.signing_in.as_deref());
-            let values = logins.chain([is_claiming, starts_at_login]).collect();
+            let values = logins.chain([is_claiming]).chain(starts_at_login).collect();
             self.tell_page(&values);
             if !self.state.is_claiming && !self.is_claim_asked {
                 self.tell("runEnded", &[]);
@@ -598,10 +738,10 @@ impl MainWindow {
         })
     }
 
-    /// Of page/window-server.tsx. Not here: the server may take its time. The tray then has this window make way for the server's page.
+    /// Of page/window-server.tsx. Not here: the server may take its time. The tray then has this window show the server's page.
     fn connect_server(&self, call: &Value, reply: Reply) {
         let link = call["link"].as_str().unwrap_or_default().to_string();
-        let data_dir = self.log_path.parent().expect("the log is in the data folder").to_path_buf();
+        let data_dir = data_dir(&self.log_path).to_path_buf();
         std::thread::spawn(move || {
             let connected = server::connect(&link, &data_dir);
             let is_connected = connected.is_ok();
@@ -731,6 +871,8 @@ impl MainWindow {
     }
 }
 
+pub static CLOCK: LazyLock<Option<&'static str>> = LazyLock::new(clock);
+
 /// GNOME's own choice of 12 or 24 hours, as the page names it: WebKitGTK goes by the language alone.
 #[cfg(target_os = "linux")]
 fn clock() -> Option<&'static str> {
@@ -780,7 +922,7 @@ fn busy_text(is_claiming: bool) -> &'static str {
 }
 
 /// The tray keeps a sign-in or a check that comes while it is busy for later.
-fn tell_tray(click: &str) -> Result<Value, String> {
+pub fn tell_tray(click: &str) -> Result<Value, String> {
     let mut output = std::io::stdout();
     writeln!(output, "{click}").and_then(|()| output.flush()).map(|()| Value::Null).map_err(|error| error.to_string())
 }
@@ -855,6 +997,17 @@ mod tests {
             Some(Destination::Browser(url)) => url,
             other => panic!("{address}: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_window_of_another_size_is_in_the_middle_of_its_screen_and_whole() {
+        // The second of two screens, with a bar of 40 at its top.
+        let area = PhysicalRect { position: PhysicalPosition::new(-1280, 40), size: PhysicalSize::new(1280, 760) };
+        let frame = PhysicalSize::new(0, 30);
+        let place = |width, height| in_the_middle(&area, frame, PhysicalSize::new(width, height));
+        assert_eq!(place(360, 680), (PhysicalPosition::new(-820, 65), PhysicalSize::new(360, 680)));
+        assert_eq!(place(1100, 760), (PhysicalPosition::new(-1190, 40), PhysicalSize::new(1100, 730)));
+        assert_eq!(place(2000, 10), (PhysicalPosition::new(-1280, 400), PhysicalSize::new(1280, 10)));
     }
 
     #[test]
@@ -963,7 +1116,7 @@ mod tests {
 
     #[test]
     fn the_trays_words_arrive_as_one_line_each() {
-        for word in [Word::Show, Word::Report, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: Some(true) }), Word::Say("a\nb".into()), Word::Finished] {
+        for word in [Word::Show, Word::Report, Word::Connection, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: Some(true) }), Word::Say("a\nb".into()), Word::Finished] {
             let line = serde_json::to_string(&word).unwrap();
             assert!(!line.contains('\n'));
             assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);
@@ -1081,7 +1234,6 @@ mod tests {
         assert!(heard(&events, &visited(&events, "b"), "storageChanged").iter().all(|args| args[1] == 0), "another page counts its own");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_page_that_starts_takes_no_news_from_another() {
         let (directory, window, mut run) = window_and_run("start");
@@ -1090,7 +1242,7 @@ mod tests {
         heard(&events, &hears, "notice");
         run.set(LAST_RUN_KEY, json!({ "at": 1, "summary": "claimed Some Game" })).unwrap();
         let (reply, script) = mpsc::channel();
-        events.send(WindowEvent::Start(reply)).unwrap();
+        events.send(WindowEvent::Start(Box::new(move |script| reply.send(script).unwrap()))).unwrap();
         script.recv().unwrap();
         assert_eq!(heard(&events, &hears, "notice"), [json!(["Check finished: claimed Some Game."])]);
         std::fs::remove_dir_all(&directory).unwrap();

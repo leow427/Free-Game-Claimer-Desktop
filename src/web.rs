@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::computers::Computers;
 use crate::container;
 use crate::server::{KEY_HEADER, REMOVED};
-use crate::window::{Page, WindowEvent, file};
+use crate::window::{self, Page, WindowEvent, file};
 
 const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Lootnap</title>\
     <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"><meta name=\"theme-color\" content=\"#121315\">\
@@ -22,6 +22,9 @@ const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><ti
     <link rel=\"stylesheet\" href=\"/web.css\"><div id=\"root\"></div><script src=\"/start.js\"></script><script src=\"/web.js\"></script></html>";
 const SCRIPT: &[u8] = include_bytes!("../dist/web.js");
 const STYLE: &[u8] = include_bytes!("../dist/web.css");
+/// Of a connected computer: what it needs beside the main window's own page, and a store's window.
+const COMPUTER_SCRIPT: &[u8] = include_bytes!("../dist/computer.js");
+const STORE_SCRIPT: &[u8] = include_bytes!("../dist/store.js");
 /// As in src/window.rs. `data:` is the pointer the store window's view draws, and no other site may show this page inside its own.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; \
     connect-src 'self' blob: https://formspree.io/f/mjyyanzn; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -59,7 +62,8 @@ fn lock(computers: &Mutex<Computers>) -> MutexGuard<'_, Computers> {
 /// Tells a page from before an update that it is outdated.
 pub fn build() -> String {
     let mut hasher = DefaultHasher::new();
-    (SCRIPT, STYLE).hash(&mut hasher);
+    let window = ["/window.js", "/window.css"].map(window::window_file);
+    (SCRIPT, STYLE, COMPUTER_SCRIPT, STORE_SCRIPT, window).hash(&mut hasher);
     format!("{:016x}", hasher.finish())
 }
 
@@ -100,19 +104,32 @@ pub fn answer(stream: &UnixStream, events: &Sender<WindowEvent>, computers: &Mut
         },
         // For the web server, before it lets a computer see the desktop.
         ("GET", "/check") if computer.is_some() => write(stream, "200 OK", "text/plain", b""),
+        // `own`: the computer answers that one itself (src/server/tunnel.rs).
+        ("GET", "/") if computer.is_some() => {
+            write(stream, "200 OK", "text/html", window::page("window", &["start", "own", "window", "computer"]).as_bytes())
+        }
+        // The page of a browser, for a computer whose user likes that one more.
+        ("GET", "/wide") if computer.is_some() => {
+            write(stream, "200 OK", "text/html", window::page("web", &["start", "own", "web"]).as_bytes())
+        }
+        ("GET", "/store") if computer.is_some() => {
+            write(stream, "200 OK", "text/html", window::page("web", &["start", "store"]).as_bytes())
+        }
+        ("GET", "/computer.js") if computer.is_some() => write(stream, "200 OK", "text/javascript", COMPUTER_SCRIPT),
+        ("GET", "/store.js") if computer.is_some() => write(stream, "200 OK", "text/javascript", STORE_SCRIPT),
         ("GET", "/") => write(stream, "200 OK", "text/html", PAGE.as_bytes()),
         ("GET", "/web.js") => write(stream, "200 OK", "text/javascript", SCRIPT),
         ("GET", "/web.css") => write(stream, "200 OK", "text/css", STYLE),
         ("GET", "/start.js") => {
             let (reply, replied) = mpsc::channel();
-            let _ = events.send(WindowEvent::Start(reply));
-            let script = format!("{}const __lootnapIsComputer = {};\n", replied.recv().unwrap_or_default(), computer.is_some());
+            let _ = events.send(WindowEvent::Start(Box::new(move |script| drop(reply.send(script)))));
+            let script = format!("{}var __lootnapIsComputer = {};\n", replied.recv().unwrap_or_default(), computer.is_some());
             write(stream, "200 OK", "text/javascript", script.as_bytes())
         }
         ("GET", "/events") => {
             stream_events(stream, request.query, events, || computer.as_ref().is_none_or(|id| lock(computers).has(id)))
         }
-        ("GET", path) => match file(path) {
+        ("GET", path) => match computer.and_then(|_| window::window_file(path)).or_else(|| file(path)) {
             Some((content_type, body)) => write(stream, "200 OK", content_type, body),
             None => write(stream, "404 Not Found", "text/plain", b""),
         },

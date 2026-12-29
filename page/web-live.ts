@@ -1,21 +1,20 @@
-// How the container's page hears from Rust, which runs a script in Lootnap's own window for the same (src/web.rs). Only while the
+// How a page of the container's hears from Rust, which runs a script in Lootnap's own window for the same (src/web.rs). Only while the
 // user can see the page: Lootnap then knows that somebody is there, and sends a notification when nobody is.
-import { tell } from "./web-news";
-import { forgetWrites } from "./window-storage";
-
 declare const __lootnapPage: string;
 
+// On a computer that is connected to the server.
+export const AWAY = "No connection to your server. Lootnap tries again by itself.";
 const RETRY_MS = 2_000;
 let source: EventSource | null = null;
 let retry: ReturnType<typeof setTimeout>;
 let build: string | null = null;
+let tellConnected: (isConnected: boolean) => void;
 
 // The first word of each connection. The server may have a newer Lootnap by now.
-export function hello(current: string): void {
+function hello(current: string): void {
     if (build !== null && build !== current) location.reload();
     build = current;
-    forgetWrites();
-    tell({ isConnected: true });
+    tellConnected(true);
 }
 
 function listen(): void {
@@ -24,11 +23,13 @@ function listen(): void {
     source = new EventSource(`/events?${__lootnapPage}`);
     source.onmessage = ({ data }) => {
         const [name, ...args] = JSON.parse(data);
-        (globalThis as any).__lootnap[name](...args);
+        if (name === "hello") hello(args[0]);
+        // Not every page has something to do with everything.
+        else (globalThis as any).__lootnap[name]?.(...args);
     };
     source.onerror = () => {
         stop();
-        tell({ isConnected: false });
+        tellConnected(false);
         retry = setTimeout(tryAgain, RETRY_MS);
     };
 }
@@ -51,5 +52,9 @@ async function tryAgain(): Promise<void> {
     retry = setTimeout(tryAgain, RETRY_MS);
 }
 
-document.addEventListener("visibilitychange", () => (document.hidden ? stop() : listen()));
-listen();
+// `told`: hears at each connection, and when one is lost.
+export function follow(told: typeof tellConnected): void {
+    tellConnected = told;
+    document.addEventListener("visibilitychange", () => (document.hidden ? stop() : listen()));
+    listen();
+}

@@ -5,6 +5,7 @@ import { CLAIMED_VISIBLE_PLATFORMS_KEY, VISIBLE_PLATFORMS_KEY, withStoreShown } 
 import { PLATFORM_BY_FLAG_KEY } from "@/entrypoints/utils/platformToggles.ts";
 import { call } from "./host";
 import { setWarningsAside } from "./window-browser";
+import { withOwnClaims } from "./window-own-claims";
 
 export { browser } from "./window-browser";
 
@@ -19,7 +20,7 @@ const watchers = new Map<string, Set<Watcher>>();
 function show(key: string, value: unknown): void {
     if (JSON.stringify(value) === JSON.stringify(values.get(key) ?? null)) return;
     values.set(key, value);
-    for (const watcher of [...(watchers.get(key) ?? [])]) watcher(value);
+    for (const watcher of [...(watchers.get(key) ?? [])]) watcher(withOwnClaims(key, value));
 }
 
 // The number of the last write to each key.
@@ -37,7 +38,7 @@ export function storageChanged(changes: Record<string, unknown>, lastWrite = Inf
     }
 }
 
-const getItem = async (key: string): Promise<any> => values.get(key) ?? null;
+const getItem = async (key: string): Promise<any> => withOwnClaims(key, values.get(key) ?? null);
 
 async function setItem(key: string, value: unknown): Promise<void> {
     show(key, value ?? null);
