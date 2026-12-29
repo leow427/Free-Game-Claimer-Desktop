@@ -43,8 +43,8 @@ AppIndicator for it. Without the gift box, start Lootnap again to get its window
 ### On a server at home, with Docker
 
 Lootnap also runs in a container on a home server or NAS, with an Intel, AMD or 64-bit ARM processor and about 1 GB of free memory. You use
-it through a page in your browser. **This is new:** it has claimed
-its first real game, on Epic, by itself and without a captcha.
+it through a page in your browser. **This is new:** it has claimed its first real games, on Epic and at Prime Gaming, by itself and without
+a captcha.
 
 1. Save [compose.yaml](container/compose.yaml) in an empty folder on the server. Open it and set a password and your time zone.
 2. Run `docker compose up -d` in that folder. The first time it builds Lootnap, which takes a while and needs 2 GB of free memory and
@@ -107,8 +107,9 @@ don't want that, turn off Start at login in the window or in the gift box's menu
 Your computer has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
 
 **Sign in with your email and password,** at Steam with your account name. "Sign in with Google" opens as well; if it doesn't let you in, use your
-password. Epic forgets a sign-in with Google after 8 hours. From the version after 0.3.0 on, Lootnap then signs in through Google again by itself,
-and tells you if Epic or Google asks for more. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is a way to get one.
+password. Epic forgets a sign-in with Google after 8 hours. Since 0.4.0 Lootnap then signs in through Google again by itself, and tells you if Epic or
+Google asks for more. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is a way to
+get one.
 
 **The menu** also has Claim now, the result of the last run, Claim automatically, which you can turn off for a while, and Open
 store, which lets you look around in a store with Lootnap's sign-in. If you quit while Lootnap claims, it finishes that run first.
