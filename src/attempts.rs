@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use summary::summarize;
-use tracker::PageState;
+pub use tracker::PageState;
 pub use tracker::{Tracker, parse_probe};
 
 /// Reads an Epic page's state, for `parse_probe`.
@@ -120,6 +120,8 @@ pub enum Event {
     LinkNeeded { store: String },
     /// Epic's sign-in page was opened hidden, to sign the user in by itself.
     RenewalStarted { store: String },
+    /// Lootnap pressed the Google button there, for a user who signs in that way.
+    GooglePressed { store: String },
     RenewalEnded { store: String, renewed: bool },
     GiveawayMissed { title: String },
     ClaimRunEnded { summary: String },

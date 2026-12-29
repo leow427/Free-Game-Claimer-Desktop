@@ -1,8 +1,9 @@
 # Renewing Epic's sign-in without the user: design
 
 Written Dec 22 2026. Epic's sign-in page has twice signed the owner back in with nobody clicking (plan.md, "The first
-unattended claim"). When Epic says "signed out" during a claim run, Lootnap opens that page once in a hidden window, touches
-nothing, and carries on with the claim if Epic signs the user in. If not, everything goes on as before.
+unattended claim"). When Epic says "signed out" during a claim run, Lootnap opens that page once in a hidden window and carries on
+with the claim if Epic signs the user in. If not, everything goes on as before. It touches nothing there, except for a user who
+signed in with Google ([below](#signed-in-with-google-dec-29-2026)).
 
 ## Flow
 
@@ -11,7 +12,7 @@ It all happens in the claim run's host, `src/claim/renewal.rs`. Upstream sees on
 1. A claim tab's script finds the store signed out and sends `epicClaimSignedOut`, then waits for the answer before it asks
    to close its tab. The first time in a run, the host keeps that message back: no answer, not passed on, not followed.
 2. The host opens Epic's sign-in address (`signin::sign_in_url`) in a hidden window, in every kind of run. Only Epic's content
-   scripts run in it, popups are refused, and it is no tab to upstream. Once it is open, the host closes the claim
+   scripts run in it, popups are refused but for Google's, and it is no tab to upstream. Once it is open, the host closes the claim
    tab's window, shown or not: Epic's two pages at once were Lootnap's memory peak, and the claim page only waits for its answer.
    To upstream the tab stays open. If the sign-in window does not open, the claim page stays and the message is passed on at once.
 3. **Renewed** means: that very window reports `local:epicLoggedIn` as `true`, which upstream's script does on the store page
@@ -47,7 +48,26 @@ few hours: the user is asked, once, as now.
   signed in. No address: a sign-in address carries tokens.
   They answer question 1 in todo.md over time.
 
+## Signed in with Google (Dec 29 2026)
+
+Epic ends such a sign-in after 8 hours, and its page has no "Remember me" for it, so nothing above can renew it. Google's own
+sign-in in the same webview lasts for years, though, and the Google button then leads through without a question.
+
+- **Who:** the sign-in window notes in `lootnap:epicSignedInWithGoogle` when Epic's popup to Google closed itself and the user was signed
+  in. Signing in without it takes the note back, unless Epic led on within 20 s: then it still knew the user. For anybody else the
+  button is never pressed: Google may know them under another Epic account.
+- **When:** 10 s after the page opened, since a sign-in that Epic remembers leads on by itself within 9 s. Once per run, and only
+  while the page shows neither a security check nor a captcha.
+- **How:** `PRESS_GOOGLE` clicks `#login-with-google`, on `https://www.epicgames.com/id/login` only. The popup it opens is the one a
+  renewal's page may open, `/id/login/google/…`, and stays hidden. From the click on Google has 60 s. All that is left closes with the renewal.
+- **If Google or Epic asks for anything,** it is not renewed, and the user is asked to sign in as before.
+- **The log** gets `google_pressed` between `renewal_started` and `renewal_ended`.
+
+A sign-in from before this has no note, so its user signs in with Google once more.
+
+**Limit:** Epic's own window only. Who signs in to Fab with Google is not noted.
+
 ## Left out
 
-Other stores, a second try, a setting, any click or key press in the sign-in page, and anything against a bot check: a sign-in page
-that shows one is simply not renewed.
+Other stores and ways in, a second try, a setting, any other click and any key press in the sign-in page, and anything against a bot
+check: a sign-in page that shows one is simply not renewed.

@@ -197,7 +197,7 @@ impl Host {
         // own, scripts included.
         let tab = match open {
             Some(id) => Ok(id),
-            None => self.open_window(&format!("https://{host}/robots.txt"), "Lootnap", false, &[], Some(host.clone())),
+            None => self.open_window(&format!("https://{host}/robots.txt"), "Lootnap", false, &[], Some(host.clone()), false),
         };
         match tab {
             Ok(id) => {

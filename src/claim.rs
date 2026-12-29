@@ -21,7 +21,7 @@ mod listed;
 mod mailbox;
 mod options;
 mod page;
-mod renewal;
+pub mod renewal;
 mod store_pages;
 mod summary;
 mod tabs;
@@ -85,7 +85,7 @@ enum HostEvent {
     /// The background page called Rust.
     Call(Value, UriSchemeResponder),
     Page(u64, PageEvent),
-    /// A page asked for a popup and got none.
+    /// A page asked for a popup and got none, unless it was Epic's sign-in page on its way to Google.
     Popup(u64, Url),
     /// A page's reply to exchange number `.1`.
     Exchanged(u64, u64, String),
@@ -93,6 +93,8 @@ enum HostEvent {
     Executed(u64, String),
     /// What the renewal's page looks like.
     Probed(String),
+    /// Whether the renewal's page had a Google button to press.
+    GooglePressed(bool),
     WindowGone { label: String, has_crashed: bool },
 }
 
@@ -414,7 +416,8 @@ impl Host {
             HostEvent::Popup(id, url) => self.note_popup(id, &url),
             HostEvent::Exchanged(id, number, raw) => self.handle_reply(id, number, &raw),
             HostEvent::Executed(n, raw) => self.handle_executed(n, &raw),
-            HostEvent::Probed(raw) => self.log_renewal_page(&raw),
+            HostEvent::Probed(raw) => self.follow_renewal_page(&raw),
+            HostEvent::GooglePressed(is_pressed) => self.note_google_pressed(is_pressed),
             HostEvent::WindowGone { label, has_crashed } => {
                 if label == BACKGROUND_WINDOW {
                     self.failure.get_or_insert("upstream's background page is gone".into());

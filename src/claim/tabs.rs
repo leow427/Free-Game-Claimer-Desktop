@@ -10,6 +10,7 @@ use super::game::Claim;
 use super::mailbox::Mailbox;
 use super::options::Trigger;
 use super::page::Page;
+use super::renewal::is_google_sign_in;
 use super::summary::HELD;
 use super::{Host, HostEvent, fab, listed};
 use crate::attempts::{Event, now_ms};
@@ -129,7 +130,7 @@ impl Host {
         }
         // Only Epic's checkout may need the user, and it is slowed while hidden.
         let is_shown = self.trigger != Trigger::Scheduled && key.is_some();
-        let id = self.open_window(address, &title, is_shown, &scripts, None)?;
+        let id = self.open_window(address, &title, is_shown, &scripts, None, false)?;
         // Before upstream's message, which a page that does not load never gets.
         let tab = self.tabs.get_mut(&id).expect("the tab is open");
         self.opened.push(tab.opened_url.clone());
@@ -203,10 +204,11 @@ impl Host {
         is_shown: bool,
         scripts: &[Value],
         fetches_for: Option<String>,
+        may_open_google: bool,
     ) -> Result<u64, String> {
         let url = Url::parse(address).map_err(|error| error.to_string())?;
         let id = self.next_number();
-        let window = self.build_window(id, url.clone(), title, is_shown, scripts)?;
+        let window = self.build_window(id, url.clone(), title, is_shown, scripts, may_open_google)?;
         let tab = Tab {
             window,
             opened_url: url.clone(),
@@ -226,17 +228,32 @@ impl Host {
         Ok(id)
     }
 
-    /// A window for tab `id`. Its label is its own: the window the tab had before may not be gone yet.
-    pub fn build_window(&mut self, id: u64, url: Url, title: &str, is_shown: bool, scripts: &[Value]) -> Result<WebviewWindow, String> {
+    /// A window for tab `id`. Its label is its own: the window the tab had before may not be gone yet. `may_open_google`: its one
+    /// popup, which stays hidden. A page gets no other.
+    pub fn build_window(
+        &mut self,
+        id: u64,
+        url: Url,
+        title: &str,
+        is_shown: bool,
+        scripts: &[Value],
+        may_open_google: bool,
+    ) -> Result<WebviewWindow, String> {
         let label = format!("tab-{}", self.next_number());
         let events = self.events.clone();
         let on_event = move |event| {
             let _ = events.send(HostEvent::Page(id, event));
         };
         let popups = self.events.clone();
-        let on_popup = move |url, _| {
+        let (app, opener) = (self.app.clone(), label.clone());
+        let on_popup = move |url: Url, features| {
+            let is_google = may_open_google && is_google_sign_in(&url);
             let _ = popups.send(HostEvent::Popup(id, url));
-            NewWindowResponse::Deny
+            if !is_google {
+                return NewWindowResponse::Deny;
+            }
+            let label = format!("{}google", store_window::POPUP_PREFIX);
+            store_window::open_popup(&app, &opener, &label, features, false, |_| {})
         };
         let options = store_window::Options {
             label: &label,

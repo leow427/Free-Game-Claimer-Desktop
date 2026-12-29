@@ -136,12 +136,14 @@ pub fn open(
 ///
 /// A window of Lootnap's own. On macOS wry never closes the one it would make: `close_finished_popups` does. On Windows that one
 /// stays open after Lootnap's process has ended. On Linux it is 200 pixels high, with the whole address as its title.
-/// `opener` is the label of the window that asked for it. `on_page` hears of each page in the popup, now and then twice.
+/// `opener` is the label of the window that asked for it. A renewal's is not visible, like the page it belongs to. `on_page` hears of
+/// each page in the popup, now and then twice.
 pub fn open_popup(
     app: &AppHandle,
     opener: &str,
     label: &str,
     features: NewWindowFeatures,
+    is_visible: bool,
     on_page: impl Fn(Url) + Send + Sync + 'static,
 ) -> NewWindowResponse<Wry> {
     // The webview loads the popup's address by itself once it has the window.
@@ -150,7 +152,8 @@ pub fn open_popup(
     let builder = builder(app, label, blank)
         // "Sign in with Google" stays an empty page. A page that loads puts its own title here.
         .title("Stays empty? Close this and use your email and password")
-        .focused(true)
+        .visible(is_visible)
+        .focused(is_visible)
         .window_features(features)
         .on_navigation(|url| !is_own_page(url))
         .on_page_load(move |_, payload| on_page(payload.url().clone()))
@@ -373,7 +376,7 @@ mod tests {
         let (handle, count) = (app.handle().clone(), AtomicU32::new(0));
         let opener = builder(app.handle(), "opener", WebviewUrl::External("about:blank".parse().unwrap()))
             .on_new_window(move |_, features| {
-                open_popup(&handle, "opener", &format!("{POPUP_PREFIX}{}", count.fetch_add(1, Ordering::Relaxed)), features, |_| {})
+                open_popup(&handle, "opener", &format!("{POPUP_PREFIX}{}", count.fetch_add(1, Ordering::Relaxed)), features, true, |_| {})
             })
             .build()
             .unwrap();

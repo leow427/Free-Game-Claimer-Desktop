@@ -1,6 +1,7 @@
 // Signing in: whether the window says what to do, bears a wrong password and a captcha, and closes by itself once done.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
+import { setTimeout as wait } from "node:timers/promises";
 import { epicGame, freebie } from "../made-up.mjs";
 import { ACCOUNT } from "../sign-in.mjs";
 import { until } from "../user.mjs";
@@ -18,17 +19,21 @@ export const cases = [
         async play({ store, app }) {
             store.signedIn.clear();
             store.games = [epicGame("Lantern Keeper")];
-            const run = app.start(["signin", "epic"]);
-            const window = await app.user.window('Sign in to Epic Games with your email and password, and tick "Remember me"');
+            // It was Google the last time, and no run has noticed yet that this is over.
+            const run = app.start(["signin", "epic"], { "local:epicLoggedIn": true, "lootnap:epicSignedInWithGoogle": true });
+            const window = await app.user.window('Sign in to Epic Games with Google, or with your email and password and "Remember me" ticked');
             ok(window.title.startsWith("www.epicgames.com - "), window.title);
             const fields = { name: "Email Address", button: "Continue" };
             await signIn(app.user, window, fields, "a wrong one");
             await app.user.reads(window, "your email or password is wrong");
             equal(app.stored()["local:epicLoggedIn"], undefined);
+            // Within 20 s of the start it could be Epic, still knowing the user.
+            await wait(20_000);
             await signIn(app.user, window, fields);
             await app.user.window("Signed in to Epic Games. This window closes by itself.");
             equal(await run.ended, 0);
             equal(app.stored()["local:epicLoggedIn"], true);
+            equal(app.stored()["lootnap:epicSignedInWithGoogle"], false);
             equal((await app.run()).summary, "claimed: Lantern Keeper");
         },
     },
@@ -48,6 +53,7 @@ export const cases = [
             equal(await run.ended, 0);
             equal(app.stored()["local:epicLoggedIn"], true);
             deepEqual(popups()[1], ["www.epicgames.com", "page"]);
+            equal(app.stored()["lootnap:epicSignedInWithGoogle"], true);
         },
     },
     {
@@ -86,6 +92,27 @@ export const cases = [
             await app.user.close(window);
             equal(await run.ended, 0);
             ok(app.stored()["local:epicLoggedIn"] !== true);
+        },
+    },
+    {
+        name: "sign in again while Google's sign-in still holds",
+        async play({ app }) {
+            const run = app.start(["signin", "epic"], { "local:epicLoggedIn": true, "lootnap:epicSignedInWithGoogle": true });
+            equal(await run.ended, 0);
+            deepEqual([app.stored()["local:epicLoggedIn"], app.stored()["lootnap:epicSignedInWithGoogle"]], [true, true]);
+        },
+    },
+    {
+        name: "a sign-in window closed by someone who was signed in",
+        async play({ store, app }) {
+            // Epic's page stays on its form for some who are.
+            store.signedIn.clear();
+            const run = app.start(["signin", "epic"], { "local:epicLoggedIn": true });
+            const window = await app.user.window("Sign in to Epic Games");
+            await app.user.reads(window, "Password");
+            await app.user.close(window);
+            equal(await run.ended, 0);
+            equal(app.stored()["local:epicLoggedIn"], true);
         },
     },
 ];
