@@ -32,6 +32,9 @@ it only when a captcha or a store needs them; and when updates reach them. What 
   ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
   once. Questions 1 and 2 below are what is not known yet.
+- [ ] **See a sign-in with Google renewed at the real Epic** ([what it does](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)). The owner signs
+  in with Google once in a version that has it; more than 8 hours later a run that opens a claim page should log `google_pressed` and
+  `renewal_ended` with `renewed: true`. Open is whether Epic's store shows its security check again, which a hidden window cannot pass.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.
 - [ ] **See the pacing rules work live:** Epic checkouts 3 hours apart, a 24-hour giveaway tried again the same day, Epic's
   "Just a moment…" check waited out.
@@ -127,7 +130,7 @@ Claim now and scheduled runs include it from then on.
    visible window with the same cookies stayed on the form too, for 75 s: Epic had really forgotten the owner, so the hidden
    window was not the reason. Whether a hidden one renews a sign-in that Epic does remember is still open.
 2. **How long does Epic's sign-in last with "Remember me" ticked?** At least 69 hours: the one from Dec 23 2026 at 22:06 still claimed on
-   Dec 26 at 19:25. The one before it was gone within a day: ticked on Dec 22 at 19:11, signed out in the run of Dec 23 at 19:13. Other
+   Dec 26 at 19:25, and on Dec 29 at 17:03. Without a password there is no box to tick: one with Google ends after 8 hours. The one before it was gone within a day: ticked on Dec 22 at 19:11, signed out in the run of Dec 23 at 19:13. Other
    projects report 30 days, and 8 hours without it.
 3. **Does Steam's sign-in outlast a day?** Part of it is said to expire after about one.
 4. ~~Does a captcha go away by itself in a hidden window?~~ Yes, the one time it was seen, after about two minutes as in visible ones

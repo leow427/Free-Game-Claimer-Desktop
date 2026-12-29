@@ -19,6 +19,7 @@ use tauri::webview::NewWindowResponse;
 use tauri::{Manager, RunEvent, Url, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Outcome, Tracker, now_ms};
+use crate::claim::renewal::{WITH_GOOGLE_KEY, is_google_sign_in};
 use crate::claim::{LAST_EPIC_CHECKOUT_KEY, link};
 use crate::flow::Pending;
 use crate::pages;
@@ -69,7 +70,8 @@ enum SigninEvent {
 }
 
 pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, data_dir: &Path, log: Log, mut storage: Storage) -> ! {
-    let was_signed_out = *storage.get(&format!("local:{}", store.login_key)) == false;
+    let login_key = format!("local:{}", store.login_key);
+    let (was_signed_in, was_signed_out) = (*storage.get(&login_key) == true, *storage.get(&login_key) == false);
     if is_sign_in {
         turn_on(store, &mut storage);
         forget_sign_in(store, &mut storage);
@@ -118,7 +120,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
                 let label = format!("{}{}", store_window::POPUP_PREFIX, count.fetch_add(1, Ordering::Relaxed));
                 let (steps, name) = (popups.clone(), label.clone());
                 let on_page = move |url| drop(steps.send(SigninEvent::PopupStep(name.clone(), Step::At(url))));
-                let response = store_window::open_popup(&opener, WINDOW, &label, features, on_page);
+                let response = store_window::open_popup(&opener, WINDOW, &label, features, true, on_page);
                 if let NewWindowResponse::Create { .. } = response {
                     let _ = popups.send(SigninEvent::PopupStep(label, Step::Opened));
                 }
@@ -130,7 +132,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let mut signin = Signin { store, is_sign_in, was_signed_out, closed: None, showing, site, link_page, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None, popups: Popups::default() };
+                let mut signin = Signin { store, is_sign_in, was_signed_in, was_signed_out, is_with_google: false, closed: None, showing, site, link_page, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None, popups: Popups::default() };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
             });
@@ -186,7 +188,7 @@ fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
             "indiegala" => "Sign in to IndieGala with your email and password".into(),
             "prime" => "Choose Sign in on Amazon's page, use your email and password, and tick \"Keep me signed in\"".into(),
             "fab" => "Sign in to Fab with your Epic Games account, and tick \"Remember me\"".into(),
-            _ => format!("Sign in to {name} with your email and password, and tick \"Remember me\""),
+            _ => format!("Sign in to {name} with Google, or with your email and password and \"Remember me\" ticked"),
         },
         Showing::SignedIn => return format!("Signed in to {name}. This window closes by itself."),
         Showing::Store => format!("{name} (Lootnap)"),
@@ -277,6 +279,17 @@ fn forget_problem(store: &Store, storage: &mut Storage) {
     }
 }
 
+/// Whether "signed in" is to be put back after a window that forgot it and heard nothing new: closed again, or left on Epic's form,
+/// which some who are signed in see too. Epic's claim pages say "signed out" once it is so; Steam's and IndieGala's would not.
+fn was_right(store: &Store, was_signed_in: bool, recorded: &Value) -> bool {
+    store.platform == attempts::EPIC && was_signed_in && recorded.is_null()
+}
+
+/// Whether a sign-in to Epic went through Google, or None if that cannot be told: the user may have been signed in all along.
+fn is_through_google(is_with_google: bool, was_signed_out: bool) -> Option<bool> {
+    (is_with_google || was_signed_out).then_some(is_with_google)
+}
+
 /// Whether the user came to sign in, or did so in a window opened to look around.
 fn is_about_sign_in(is_sign_in: bool, was_signed_out: bool, store: &Store, storage: &Storage) -> bool {
     is_sign_in || was_signed_out && *storage.get(&format!("local:{}", store.login_key)) == true
@@ -320,8 +333,11 @@ struct Signin {
     store: &'static Store,
     /// Not so for a window only opened to look around.
     is_sign_in: bool,
-    /// The store was recorded as signed out when the window opened.
+    /// The store was recorded as signed in, or as signed out, when the window opened.
+    was_signed_in: bool,
     was_signed_out: bool,
+    /// Epic's page opened Google's popup last, and the user did not close it.
+    is_with_google: bool,
     closed: Option<Closed>,
     /// The offer whose claim here shows that the Epic account is linked.
     link_page: Option<Url>,
@@ -390,9 +406,13 @@ impl Signin {
                 }
                 Ok(SigninEvent::Probed(raw)) => self.observe(&raw),
                 // Only the origin: a sign-in address carries tokens.
-                Ok(SigninEvent::Popup(url)) => self.log.record(&Event::Popup { origin: url.origin().ascii_serialization() }),
+                Ok(SigninEvent::Popup(url)) => {
+                    self.is_with_google = is_google_sign_in(&url);
+                    self.log.record(&Event::Popup { origin: url.origin().ascii_serialization() });
+                }
                 Ok(SigninEvent::PopupStep(label, step)) => {
                     if let Some(event) = self.popups.note(label, step, self.closed.is_some()) {
+                        self.is_with_google &= !matches!(event, Event::PopupClosed { by: "user", .. });
                         self.log.record(&event);
                     }
                 }
@@ -408,12 +428,31 @@ impl Signin {
         if is_about_sign_in(self.is_sign_in, self.was_signed_out, self.store, &self.storage) {
             forget_problem(self.store, &mut self.storage);
         }
+        self.keep_sign_in();
         self.tracker.close().iter().chain(&self.popups.rest()).for_each(|event| self.log.record(event));
         self.log.record(&Event::WindowClosed);
     }
 
     fn is_done(&self) -> bool {
         is_done(self.is_sign_in, self.signed_in_since, self.closed.as_ref(), Instant::now())
+    }
+
+    /// What the window leaves for later runs: that the user is still signed in, and whether Google is the way to do it again.
+    fn keep_sign_in(&mut self) {
+        let login_key = format!("local:{}", self.store.login_key);
+        let recorded = self.storage.get(&login_key);
+        let kept = if was_right(self.store, self.was_signed_in, recorded) {
+            Some((login_key.as_str(), true))
+        } else if self.store.platform == attempts::EPIC && *recorded == true {
+            is_through_google(self.is_with_google, self.was_signed_out).map(|is_google| (WITH_GOOGLE_KEY, is_google))
+        } else {
+            None
+        };
+        if let Some((key, value)) = kept
+            && let Err(error) = self.storage.set(key, json!(value))
+        {
+            eprintln!("lootnap: could not save {key}: {error}");
+        }
     }
 
     /// The next run would say so too, but until then the tray would still ask for the link.
@@ -572,6 +611,22 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_heard_nothing_new_leaves_epic_signed_in() {
+        assert!(was_right(store("epic"), true, &Value::Null));
+        assert!(!was_right(store("epic"), true, &json!(false)), "its page said otherwise");
+        assert!(!was_right(store("epic"), false, &Value::Null), "nobody ever said so");
+        assert!(!was_right(store("steam"), true, &Value::Null), "nothing would ever correct it");
+    }
+
+    #[test]
+    fn google_is_the_way_back_only_for_who_took_it() {
+        assert_eq!(is_through_google(true, true), Some(true));
+        assert_eq!(is_through_google(true, false), Some(true));
+        assert_eq!(is_through_google(false, true), Some(false), "signed out before, so it was a password or the like");
+        assert_eq!(is_through_google(false, false), None, "nothing was asked of the user, so the way in is the one from before");
+    }
+
+    #[test]
     fn the_badge_goes_unless_the_store_is_still_signed_out() {
         let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         storage.keep_nothing();
@@ -602,7 +657,7 @@ mod tests {
     fn a_title_says_what_to_do_in_the_window() {
         let of = |id: &str, showing| title(store(id), showing, None);
         let sign_in = |id: &str| of(id, Showing::SignIn);
-        assert_eq!(sign_in("epic"), "Sign in to Epic Games with your email and password, and tick \"Remember me\"");
+        assert_eq!(sign_in("epic"), "Sign in to Epic Games with Google, or with your email and password and \"Remember me\" ticked");
         assert_eq!(sign_in("fab"), "Sign in to Fab with your Epic Games account, and tick \"Remember me\"");
         assert_eq!(sign_in("steam"), "Sign in to Steam with your account name and password, and tick \"Remember me\"");
         assert_eq!(sign_in("gog"), "Choose Sign in on GOG's page, then use your email and password");

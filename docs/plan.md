@@ -920,6 +920,24 @@ window themself, with the same cookies: it stayed on the form as well. So Epic h
 **Known limits:** upstream's script reads the sign-in state for at most 5 s per page, so a store page that shows it later counts
 as not renewed, and the user is asked.
 
+### A sign-in with Google ends after 8 hours (Dec 29 2026)
+
+The owner kept being signed out of Epic, on the server and before that on the Mac. **Each time it was a sign-in with Google.**
+
+- **Measured on the server:** `EPIC_SSO`, `EPIC_BEARER_TOKEN` and the store's `EPIC_AUTH_…` end exactly 8 hours after it. Nothing longer-lived
+  comes with them. Opening Epic's sign-in page while signed in, and a dry run, moved none of these ends.
+- **With a password and "Remember me"** the one of Dec 23 2026 on the Mac still claimed a game on Dec 29, six days later. That it was a
+  password follows from the log, which has no popup for it.
+- **Epic's sign-in page** sends `rememberMe` with a password only. In the EU the box starts unticked.
+- **Google's own sign-in** in the same data store ends in two years. So the popup of the third sign-in opened and closed within 1.6 s,
+  with nothing asked. Epic's store then showed a security check, which went away.
+
+**Decided by the owner:** Google stays a way to sign in, and it has to last. So the renewal now presses Epic's Google button for a user
+who signed in with it ([renew-epic-sign-in.md](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)). It is tried against the fake store only so far.
+
+**A sign-in window could also make Lootnap forget a sign-in that was fine.** Opening one clears "signed in", and Epic's page stays on its
+form for some who are signed in, so closing it left "not known". For Epic it is now put back.
+
 ## Upstream's newest version, checked every night (Dec 23 2026)
 
 `.github/workflows/upstream.yml` runs `npm run update-upstream` every night on Linux and keeps nothing of it: the pin stays

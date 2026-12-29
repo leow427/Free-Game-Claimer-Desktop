@@ -10,26 +10,41 @@ use super::page::Page;
 use super::store_pages::PageMessage;
 use super::tabs::{Reload, Tab};
 use super::{CALL_TIMEOUT, Host, HostEvent};
-use crate::attempts::{self, Event, Tracker, now_ms};
+use crate::attempts::{self, Event, PageState, Tracker, now_ms};
 use crate::pages::{self, Entry};
 use crate::signin;
 use crate::storage::Storage;
-use crate::upstream::{UPSTREAM, epic_product_key};
+use crate::store_window;
+use crate::upstream::{UPSTREAM, epic_product_key, https_host};
 
 pub const EPIC_LOGIN_KEY: &str = "local:epicLoggedIn";
 /// When upstream last had a claim tab find out whether Epic is signed in after all.
 pub const SIGN_IN_RECHECK_KEY: &str = "local:epicSignInRecheckAt";
 /// Whether a run ever started with Epic signed in. Before that a renewal would only keep a new user waiting for a minute.
 pub const WAS_SIGNED_IN_KEY: &str = "lootnap:epicWasSignedIn";
-/// Epic's sign-in page signs the user in within seconds when it does so by itself.
+/// Whether the user last signed in to Epic with Google. Epic ends such a sign-in after 8 hours and has no "Remember me" for it.
+pub const WITH_GOOGLE_KEY: &str = "lootnap:epicSignedInWithGoogle";
+/// Epic's sign-in page signs the user in within seconds when it does so by itself. Google gets as long again.
 const RENEWAL_TIMEOUT: Duration = Duration::from_secs(60);
 const PROBE_INTERVAL: Duration = Duration::from_secs(1);
+/// A sign-in that Epic remembers comes first. It took up to 9 s.
+const GOOGLE_AFTER: Duration = Duration::from_secs(10);
+/// The one click of Lootnap's own in a store's page, by the owner's decision (AGENTS.md). Google asks nothing of a user it still knows.
+const PRESS_GOOGLE: &str = r#"(() => {
+    const isSignInPage = location.origin === "https://www.epicgames.com" && location.pathname.startsWith("/id/login");
+    const button = isSignInPage && document.getElementById("login-with-google");
+    if (!button) return false;
+    button.click();
+    return true;
+})()"#;
 
 /// The page is open in `window`.
 pub struct Renewal {
     pub window: u64,
     since: Instant,
     probed_at: Option<Instant>,
+    /// From when on the Google button is to be pressed. None for a user who signs in another way, and once it is pressed.
+    google_at: Option<Instant>,
     /// Logs what the page shows, the only sign of why a renewal failed.
     tracker: Tracker,
     /// The claim tab's "signed out", kept back until this has failed.
@@ -44,7 +59,8 @@ impl Host {
         let url = signin::sign_in_url(store, &self.storage);
         let scripts: Vec<Value> =
             UPSTREAM.scripts.iter().filter(|script| script.platform == store.platform).map(|script| script.registration()).collect();
-        match self.open_window(url.as_str(), "Lootnap", false, &scripts, None) {
+        let is_with_google = *self.storage.get(WITH_GOOGLE_KEY) == true;
+        match self.open_window(url.as_str(), "Lootnap", false, &scripts, None, is_with_google) {
             Ok(window) => {
                 self.tabs.get_mut(&window).expect("the tab is open").is_renewal = true;
                 // The page only waits for its answer, and Epic's two pages at once are the most memory Lootnap ever takes. Not
@@ -55,7 +71,9 @@ impl Host {
                     tab.mailbox.leave_page();
                     let _ = tab.window.destroy();
                 }
-                self.renewal = Some(Renewal { window, since: Instant::now(), probed_at: None, tracker: Tracker::default(), kept });
+                let since = Instant::now();
+                let google_at = is_with_google.then(|| since + GOOGLE_AFTER);
+                self.renewal = Some(Renewal { window, since, probed_at: None, google_at, tracker: Tracker::default(), kept });
             }
             Err(_) => {
                 self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: false });
@@ -70,6 +88,7 @@ impl Host {
             return;
         };
         self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed });
+        store_window::close_popups(&self.app);
         self.close_tab(window);
         if renewed {
             self.reload_claim(kept.tab);
@@ -101,7 +120,7 @@ impl Host {
         let (url, is_shown) = (tab.opened_url.clone(), tab.is_shown);
         let window = self
             .store_page(url.as_str())
-            .and_then(|(title, scripts)| self.build_window(id, url.clone(), &title, is_shown, &scripts));
+            .and_then(|(title, scripts)| self.build_window(id, url.clone(), &title, is_shown, &scripts, false));
         match (window, self.tabs.get_mut(&id)) {
             (Ok(window), Some(tab)) => {
                 tab.window = window;
@@ -126,9 +145,31 @@ impl Host {
         }
     }
 
-    pub fn log_renewal_page(&mut self, raw: &str) {
-        if let (Some(renewal), Some(probe)) = (&mut self.renewal, attempts::parse_probe(raw)) {
-            renewal.tracker.observe(probe.page, now_ms()).iter().for_each(|event| self.log.record(event));
+    pub fn follow_renewal_page(&mut self, raw: &str) {
+        let (Some(renewal), Some(probe)) = (&mut self.renewal, attempts::parse_probe(raw)) else {
+            return;
+        };
+        let is_due = is_google_due(renewal.google_at, &probe.page, Instant::now());
+        renewal.tracker.observe(probe.page, now_ms()).iter().for_each(|event| self.log.record(event));
+        if let Some(tab) = self.tabs.get(&renewal.window).filter(|_| is_due) {
+            // Before the answer, so that the next look at the page does not press it again.
+            renewal.google_at = None;
+            let events = self.events.clone();
+            let _ = tab.window.eval_with_callback(PRESS_GOOGLE, move |raw| {
+                let _ = events.send(HostEvent::GooglePressed(raw == "true"));
+            });
+        }
+    }
+
+    pub fn note_google_pressed(&mut self, is_pressed: bool) {
+        if let Some(renewal) = &mut self.renewal {
+            if is_pressed {
+                renewal.since = Instant::now();
+                self.log.record(&Event::GooglePressed { store: attempts::EPIC.into() });
+            } else {
+                // The page is not there yet.
+                renewal.google_at = Some(Instant::now());
+            }
         }
     }
 
@@ -140,6 +181,16 @@ impl Host {
         let late: Vec<u64> = self.tabs.iter().filter(|(_, tab)| is_late(tab)).map(|(id, _)| *id).collect();
         late.into_iter().for_each(|id| self.close_tab(id));
     }
+}
+
+/// Whether to press the Google button now. A security check or a captcha is the user's to answer.
+fn is_google_due(google_at: Option<Instant>, page: &PageState, now: Instant) -> bool {
+    google_at.is_some_and(|at| now >= at) && !page.security_check && !page.captcha
+}
+
+/// Whether a popup is the one of Epic's Google button.
+pub fn is_google_sign_in(popup: &Url) -> bool {
+    https_host(popup) == Some("www.epicgames.com") && popup.path().starts_with("/id/login/google/")
 }
 
 /// Whether Epic is or ever was signed in, so that there is something to renew.
@@ -184,6 +235,44 @@ mod tests {
         assert!(!was_signed_in(&storage));
         storage.set("local:claimHistory", json!([{ "title": "A", "platform": "Epic Games" }])).unwrap();
         assert!(was_signed_in(&storage), "signed out before Lootnap kept that key");
+    }
+
+    #[test]
+    fn google_is_asked_once_epic_had_its_time_and_never_past_a_check() {
+        let page = |security_check: bool, captcha: bool| PageState {
+            origin: "https://www.epicgames.com".into(),
+            path: "(other)".into(),
+            signed_in: None,
+            security_check,
+            captcha,
+            checkout_path: None,
+            order: None,
+            done: None,
+            owned: 0,
+        };
+        let now = Instant::now();
+        let soon = now + Duration::from_secs(1);
+        assert!(is_google_due(Some(now), &page(false, false), now));
+        assert!(!is_google_due(Some(soon), &page(false, false), now), "Epic may still remember the user");
+        assert!(!is_google_due(None, &page(false, false), now), "another way in, or pressed already");
+        assert!(!is_google_due(Some(now), &page(true, false), now));
+        assert!(!is_google_due(Some(now), &page(false, true), now));
+    }
+
+    #[test]
+    fn only_epics_way_to_google_opens_as_a_popup() {
+        let is_google = |address: &str| is_google_sign_in(&Url::parse(address).unwrap());
+        assert!(is_google("https://www.epicgames.com/id/login/google/forward?extLoginState=x&lang=en-US"));
+        for other in [
+            "https://www.epicgames.com/id/login/steam/forward",
+            "https://www.epicgames.com/id/login",
+            "https://www.epicgames.com.example/id/login/google/forward",
+            "http://www.epicgames.com/id/login/google/forward",
+            "https://accounts.google.com/id/login/google/forward",
+            "about:blank",
+        ] {
+            assert!(!is_google(other), "{other}");
+        }
     }
 
     #[test]

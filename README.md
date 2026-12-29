@@ -104,7 +104,8 @@ don't want that, turn off Start at login in the window or in the gift box's menu
 Your computer has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
 
 **Sign in with your email and password,** at Steam with your account name. "Sign in with Google" opens as well; if it doesn't let you in, use your
-password. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is a way to get one.
+password. Epic forgets a sign-in with Google after 8 hours. From the version after 0.3.0 on, Lootnap then signs in through Google again by itself,
+and tells you if Epic or Google asks for more. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is a way to get one.
 
 **The menu** also has Claim now, the result of the last run, Claim automatically, which you can turn off for a while, and Open
 store, which lets you look around in a store with Lootnap's sign-in. If you quit while Lootnap claims, it finishes that run first.

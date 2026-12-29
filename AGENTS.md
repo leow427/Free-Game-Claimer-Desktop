@@ -43,6 +43,8 @@ an implementation detail.
 
 - Lootnap's own code never clicks or types in a store page. Every click is upstream's code, and its
   checks (free-order label, paid-order refusal, captcha wait) are never weakened or skipped.
+  One exception, the owner's of Dec 29 2026: the Google button on Epic's sign-in page, once per run, for a user who signed in with
+  it, and never while a security check or a captcha shows ([renew-epic-sign-in.md](docs/renew-epic-sign-in.md)).
 - No work-around for a store's bot check: no user-agent change, no fingerprint patch, no captcha
   solving. If a store blocks the webview, that is a finding to report.
 - Never sign in to a store and never handle credentials. The owner signs in by hand.
