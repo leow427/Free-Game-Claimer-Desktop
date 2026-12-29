@@ -53,8 +53,8 @@ few hours: the user is asked, once, as now.
 Epic ends such a sign-in after 8 hours, and its page has no "Remember me" for it, so nothing above can renew it. Google's own
 sign-in in the same webview lasts for years, though, and the Google button then leads through without a question.
 
-- **Who:** the sign-in window notes in `lootnap:epicSignedInWithGoogle` when Epic's popup to Google led to a sign-in. A sign-in without
-  it after Epic was recorded as signed out takes the note back. For anybody else the button is never pressed: Google may know them
+- **Who:** the sign-in window notes in `lootnap:epicSignedInWithGoogle` when Epic's popup to Google closed itself and the user was signed
+  in. Signing in without it takes the note back. For anybody else the button is never pressed: Google may know them
   under another Epic account.
 - **When:** 10 s after the page opened, since a sign-in that Epic remembers leads on by itself within 9 s. Once per run, and only
   while the page shows neither a security check nor a captcha.

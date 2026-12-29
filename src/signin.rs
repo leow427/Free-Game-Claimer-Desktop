@@ -132,7 +132,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let mut signin = Signin { store, is_sign_in, was_signed_in, was_signed_out, is_with_google: false, closed: None, showing, site, link_page, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None, popups: Popups::default() };
+                let mut signin = Signin { store, is_sign_in, was_signed_in, was_signed_out, is_google_popup: false, is_with_google: false, closed: None, showing, site, link_page, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None, popups: Popups::default() };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
             });
@@ -285,9 +285,15 @@ fn was_right(store: &Store, was_signed_in: bool, recorded: &Value) -> bool {
     store.platform == attempts::EPIC && was_signed_in && recorded.is_null()
 }
 
-/// Whether a sign-in to Epic went through Google, or None if that cannot be told: the user may have been signed in all along.
-fn is_through_google(is_with_google: bool, was_signed_out: bool) -> Option<bool> {
-    (is_with_google || was_signed_out).then_some(is_with_google)
+/// Whether a sign-in to Epic went through Google, or None if there was none: in a window to look around the user may have been signed
+/// in all along.
+fn is_through_google(is_with_google: bool, is_about_sign_in: bool) -> Option<bool> {
+    (is_with_google || is_about_sign_in).then_some(is_with_google)
+}
+
+/// Whether Google let the user in: its popup then closes itself. One that stays empty is left open or closed by the user.
+fn has_google_let_in(is_google_popup: bool, closed: &Event) -> bool {
+    is_google_popup && matches!(closed, Event::PopupClosed { by: "page", .. })
 }
 
 /// Whether the user came to sign in, or did so in a window opened to look around.
@@ -336,7 +342,8 @@ struct Signin {
     /// The store was recorded as signed in, or as signed out, when the window opened.
     was_signed_in: bool,
     was_signed_out: bool,
-    /// Epic's page opened Google's popup last, and the user did not close it.
+    /// The popup opened last is that of Epic's Google button.
+    is_google_popup: bool,
     is_with_google: bool,
     closed: Option<Closed>,
     /// The offer whose claim here shows that the Epic account is linked.
@@ -407,12 +414,12 @@ impl Signin {
                 Ok(SigninEvent::Probed(raw)) => self.observe(&raw),
                 // Only the origin: a sign-in address carries tokens.
                 Ok(SigninEvent::Popup(url)) => {
-                    self.is_with_google = is_google_sign_in(&url);
+                    self.is_google_popup = is_google_sign_in(&url);
                     self.log.record(&Event::Popup { origin: url.origin().ascii_serialization() });
                 }
                 Ok(SigninEvent::PopupStep(label, step)) => {
                     if let Some(event) = self.popups.note(label, step, self.closed.is_some()) {
-                        self.is_with_google &= !matches!(event, Event::PopupClosed { by: "user", .. });
+                        self.is_with_google = has_google_let_in(self.is_google_popup, &event);
                         self.log.record(&event);
                     }
                 }
@@ -444,7 +451,8 @@ impl Signin {
         let kept = if was_right(self.store, self.was_signed_in, recorded) {
             Some((login_key.as_str(), true))
         } else if self.store.platform == attempts::EPIC && *recorded == true {
-            is_through_google(self.is_with_google, self.was_signed_out).map(|is_google| (WITH_GOOGLE_KEY, is_google))
+            let is_about_sign_in = is_about_sign_in(self.is_sign_in, self.was_signed_out, self.store, &self.storage);
+            is_through_google(self.is_with_google, is_about_sign_in).map(|is_google| (WITH_GOOGLE_KEY, is_google))
         } else {
             None
         };
@@ -622,8 +630,17 @@ mod tests {
     fn google_is_the_way_back_only_for_who_took_it() {
         assert_eq!(is_through_google(true, true), Some(true));
         assert_eq!(is_through_google(true, false), Some(true));
-        assert_eq!(is_through_google(false, true), Some(false), "signed out before, so it was a password or the like");
-        assert_eq!(is_through_google(false, false), None, "nothing was asked of the user, so the way in is the one from before");
+        assert_eq!(is_through_google(false, true), Some(false), "a password or the like");
+        assert_eq!(is_through_google(false, false), None, "no sign-in, so the way in is the one from before");
+    }
+
+    #[test]
+    fn a_google_popup_counts_once_it_has_closed_itself() {
+        let closed = |by| Event::PopupClosed { site: None, by };
+        assert!(has_google_let_in(true, &closed("page")));
+        assert!(!has_google_let_in(true, &closed("user")), "it stayed empty, or the user changed their mind");
+        assert!(!has_google_let_in(true, &closed("window")), "left open, and the user signed in without it");
+        assert!(!has_google_let_in(false, &closed("page")), "another service's");
     }
 
     #[test]

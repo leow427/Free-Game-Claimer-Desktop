@@ -18,7 +18,8 @@ export const cases = [
         async play({ store, app }) {
             store.signedIn.clear();
             store.games = [epicGame("Lantern Keeper")];
-            const run = app.start(["signin", "epic"]);
+            // It was Google the last time, and no run has noticed yet that this is over.
+            const run = app.start(["signin", "epic"], { "local:epicLoggedIn": true, "lootnap:epicSignedInWithGoogle": true });
             const window = await app.user.window('Sign in to Epic Games with Google, or with your email and password and "Remember me" ticked');
             ok(window.title.startsWith("www.epicgames.com - "), window.title);
             const fields = { name: "Email Address", button: "Continue" };
@@ -29,6 +30,7 @@ export const cases = [
             await app.user.window("Signed in to Epic Games. This window closes by itself.");
             equal(await run.ended, 0);
             equal(app.stored()["local:epicLoggedIn"], true);
+            equal(app.stored()["lootnap:epicSignedInWithGoogle"], false);
             equal((await app.run()).summary, "claimed: Lantern Keeper");
         },
     },
@@ -48,6 +50,7 @@ export const cases = [
             equal(await run.ended, 0);
             equal(app.stored()["local:epicLoggedIn"], true);
             deepEqual(popups()[1], ["www.epicgames.com", "page"]);
+            equal(app.stored()["lootnap:epicSignedInWithGoogle"], true);
         },
     },
     {
