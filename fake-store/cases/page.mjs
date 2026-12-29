@@ -291,6 +291,20 @@ export const cases = [
             await user.choose("Disconnect from 127.0.0.1:5800", "Disconnect, and claim on this computer again");
             await user.reads(window, "Use a Lootnap server", 60_000);
             await isTheSame();
+
+            // Once more, and this time the window's own button ends it.
+            await visitor.button("Add a computer").click();
+            const secondLink = await visitor.page.locator(".computer-link input").inputValue();
+            await user.click(window, "Use a Lootnap server");
+            await user.type(window, "Link from the server's page", secondLink);
+            await user.click(window, "Connect");
+            await user.reads(window, "Your server 127.0.0.1:5800 does the claiming", 60_000);
+            // Scrolls to it, for the picture.
+            await user.place(window, "Disconnect");
+            await computer.show("the settings of a connected computer");
+            await user.click(window, "Disconnect");
+            await user.reads(window, "Use a Lootnap server", 60_000);
+            await isTheSame();
             await user.choose("Quit");
             equal(await run.ended, 0);
         } catch (error) {
