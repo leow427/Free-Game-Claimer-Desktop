@@ -29,12 +29,13 @@ dmg=$files/Lootnap_$version.dmg
 update=$files/Lootnap_$version.app.tar.gz
 setup=$files/Lootnap_${version}_x64-setup.exe
 deb=$files/Lootnap_${version}_amd64.deb
+arm_deb=$files/Lootnap_${version}_arm64.deb
 
 # Installed copies on Windows and Linux take the installers themselves as their update. First, as it also tries the password,
 # which no command gets that runs code of a dependency's, such as its build script. --no: npx fetches nothing by itself.
 read -rsp "Password of the update key: " password
 echo
-for installer in "$setup" "$deb"; do
+for installer in "$setup" "$deb" "$arm_deb"; do
     TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$password \
         npx --no tauri signer sign --private-key-path "$key" --app-version "$version" "$installer" >/dev/null
 done
@@ -57,8 +58,8 @@ xcrun notarytool submit "$dmg" --keychain-profile fgcd-notary --wait
 xcrun stapler staple "$dmg"
 spctl --assess --type open --context context:primary-signature "$dmg"
 
-node - "$version" "$built/macos/Lootnap.app.tar.gz.sig" "$setup.sig" "$deb.sig" >"$files/latest.json" <<'EOF'
-const [version, mac, windows, linux] = process.argv.slice(2);
+node - "$version" "$built/macos/Lootnap.app.tar.gz.sig" "$setup.sig" "$deb.sig" "$arm_deb.sig" >"$files/latest.json" <<'EOF'
+const [version, mac, windows, linux, linuxArm] = process.argv.slice(2);
 const update = (file, signature) => ({
     signature: require("fs").readFileSync(signature, "utf8"),
     url: `https://github.com/leow427/Lootnap/releases/download/v${version}/${file}`,
@@ -68,10 +69,11 @@ const platforms = {
     "darwin-x86_64": update(`Lootnap_${version}.app.tar.gz`, mac),
     "windows-x86_64": update(`Lootnap_${version}_x64-setup.exe`, windows),
     "linux-x86_64": update(`Lootnap_${version}_amd64.deb`, linux),
+    "linux-aarch64": update(`Lootnap_${version}_arm64.deb`, linuxArm),
 };
 console.log(JSON.stringify({ version, platforms }, null, 2));
 EOF
-rm "$setup.sig" "$deb.sig"
+rm "$setup.sig" "$deb.sig" "$arm_deb.sig"
 
 echo "Ready in $files, nothing is published:"
-ls -lh "$dmg" "$update" "$setup" "$deb" "$files/latest.json"
+ls -lh "$dmg" "$update" "$setup" "$deb" "$arm_deb" "$files/latest.json"

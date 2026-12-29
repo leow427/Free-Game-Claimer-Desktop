@@ -53,6 +53,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // The version before this one asks for it before it makes way (src/update.rs), so every version has to answer.
     if args == ["version"] {
+        if container::is_image_too_old() {
+            fail("this container's image is too old for this version");
+        }
         return println!("{}", env!("CARGO_PKG_VERSION"));
     }
     let mut context = tauri::generate_context!();

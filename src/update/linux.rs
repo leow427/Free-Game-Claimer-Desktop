@@ -12,6 +12,8 @@ use tauri::utils::config::BundleType;
 use tauri::utils::platform::bundle_type;
 use tauri_plugin_updater::Update;
 
+use crate::container;
+
 /// In the data folder, with a folder for each version.
 const VERSIONS: &str = "versions";
 /// Within the package.
@@ -20,9 +22,10 @@ const OWN: &str = env!("CARGO_PKG_VERSION");
 /// Names the package's program to the version it handed over to.
 const PACKAGED: &str = "LOOTNAP_PACKAGED";
 
-/// Not for a build that is in no package.
+/// Not for a build that is in no package. The container's image has one, and takes the package's place there; with a data folder
+/// of its own it is only being tested.
 pub fn is_installed() -> bool {
-    bundle_type() == Some(BundleType::Deb)
+    bundle_type() == Some(BundleType::Deb) || container::is_inside() && std::env::var_os("LOOTNAP_DATA_DIR").is_none()
 }
 
 /// The program to start and to name in Start at login: it stays where it is, and knows the newest version.

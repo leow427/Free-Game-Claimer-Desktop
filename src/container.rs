@@ -5,9 +5,23 @@ use std::process::Command;
 
 use serde::Serialize;
 
+/// Which of the image's own files (container/) this Lootnap needs: the web server's rules, the services, the libraries. Lootnap updates
+/// itself in an image that stays as it is, so raise this and LOOTNAP_CONTAINER in container/Dockerfile together whenever Lootnap would
+/// not work with the files from before. An older image then keeps the Lootnap it has, and says that there is a new one.
+const FILES: u32 = 1;
+
 /// Said by container/Dockerfile.
 pub fn is_inside() -> bool {
     std::env::var_os("LOOTNAP_CONTAINER").is_some()
+}
+
+/// Whether the image around this Lootnap lacks what it needs.
+pub fn is_image_too_old() -> bool {
+    std::env::var("LOOTNAP_CONTAINER").is_ok_and(|files| lacks_files(&files))
+}
+
+fn lacks_files(files: &str) -> bool {
+    files.parse::<u32>().map_or(true, |files| files < FILES)
 }
 
 /// How the title of a claim run's window starts while it needs nobody.
@@ -67,6 +81,14 @@ mod tests {
         let line = "_NET_WM_NAME(UTF8_STRING) = \"store.epicgames.com - tick \\\"Remember me\\\"\"\n";
         assert_eq!(title(line).unwrap(), "store.epicgames.com - tick \"Remember me\"");
         assert_eq!(title("_NET_WM_NAME:  not found.\n"), None);
+    }
+
+    #[test]
+    fn an_older_image_lacks_what_this_lootnap_needs() {
+        assert!(!lacks_files(&FILES.to_string()) && !lacks_files(&(FILES + 1).to_string()));
+        assert!(lacks_files(&(FILES - 1).to_string()) && lacks_files("true"));
+        let own = format!("LOOTNAP_CONTAINER={FILES}");
+        assert!(include_str!("../container/Dockerfile").split_whitespace().any(|word| word == own), "the image of this very Lootnap");
     }
 
     #[test]

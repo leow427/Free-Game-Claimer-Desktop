@@ -25,9 +25,15 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            name: installer-Windows
             installer: target/release/bundle/nsis/*-setup.exe
           # The oldest with WebKitGTK 4.1: a program built on a newer one does not start there.
           - os: ubuntu-22.04
+            name: installer-Linux
+            installer: target/release/bundle/deb/*.deb
+          # What the container on an ARM server updates itself with (docs/container.md).
+          - os: ubuntu-22.04-arm
+            name: installer-Linux-arm64
             installer: target/release/bundle/deb/*.deb
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -48,7 +54,7 @@ jobs:
       - run: npx tauri build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-${{ runner.os }}
+          name: ${{ matrix.name }}
           path: ${{ matrix.installer }}
           retention-days: 7
           if-no-files-found: error

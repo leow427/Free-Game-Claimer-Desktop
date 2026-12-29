@@ -31,8 +31,10 @@ rm -f "$files/latest.json" "$files/Lootnap_$version"[._]*
 # GitHub changes a file's name when it has spaces.
 setup=$files/Lootnap_${version}_x64-setup.exe
 deb=$files/Lootnap_${version}_amd64.deb
+arm_deb=$files/Lootnap_${version}_arm64.deb
 cp "$downloads/installer-Windows/Lootnap_${version}_x64-setup.exe" "$setup"
 cp "$downloads/installer-Linux/Lootnap_${version}_amd64.deb" "$deb"
+cp "$downloads/installer-Linux-arm64/Lootnap_${version}_arm64.deb" "$arm_deb"
 
 echo "Ready in $files, nothing is published:"
-ls -lh "$setup" "$deb"
+ls -lh "$setup" "$deb" "$arm_deb"

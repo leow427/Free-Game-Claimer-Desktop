@@ -27,7 +27,8 @@ COPY scripts scripts
 COPY upstream/wxt-dev-wxt upstream/wxt-dev-wxt
 COPY src src
 COPY --from=pages /lootnap/dist dist
-# Not a .deb: only an installed one updates itself, and here a new image does that.
+# Only for a test of its updates: another update key and server (scripts/try-update.mjs).
+ARG TAURI_CONFIG
 # touch: cargo goes by the files' times, and would keep the last build's program when an older version is built after it.
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/lootnap/target \
     touch build.rs src/main.rs && cargo build --release --locked && install -s target/release/lootnap /usr/bin/lootnap
@@ -36,7 +37,7 @@ FROM jlesage/baseimage-gui:ubuntu-24.04-v4.15.4@sha256:c20071b2ea635a80fbf0ceba3
 # After the libraries Lootnap is linked to: what an ordinary Ubuntu desktop gives its browser engine (graphics without a graphics
 # card, video, fonts), then what looks for a store's window, and the way notifications take to a phone.
 RUN add-pkg \
-    libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libdbus-1-3 \
+    ca-certificates libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libdbus-1-3 \
     libgl1-mesa-dri libegl1 libgles2 gstreamer1.0-plugins-good gstreamer1.0-gl gstreamer1.0-libav \
     fonts-liberation fonts-noto-core fonts-noto-color-emoji adwaita-icon-theme \
     x11-utils wmctrl dunst apprise procps locales \
@@ -46,7 +47,8 @@ COPY container/rootfs/ /
 COPY icons/icon.ico /opt/noVNC/app/images/icons/favicon.ico
 COPY icons/128x128@2x.png /opt/noVNC/login/logo.png
 # The stores' sign-ins are behind this page, so it has a login and HTTPS, and VNC, the base's second way in, is off.
-# KEEP_APP_RUNNING: Lootnap starts again if it ends. LOOTNAP_CONTAINER: its window is a web page (src/web.rs).
+# KEEP_APP_RUNNING: Lootnap starts again if it ends, as after an update of itself. LOOTNAP_CONTAINER: its window is a web page (src/web.rs).
+# The number is that of the files here which Lootnap needs (FILES in src/container.rs).
 ENV SECURE_CONNECTION=1 WEB_AUTHENTICATION=1 WEB_AUTHENTICATION_USERNAME=lootnap VNC_LISTENING_PORT=-1 \
     KEEP_APP_RUNNING=1 LOOTNAP_CONTAINER=1
 RUN set-cont-env APP_NAME "Lootnap"

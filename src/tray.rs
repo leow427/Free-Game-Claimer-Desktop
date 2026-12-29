@@ -56,6 +56,8 @@ const NOT_INSTALLED: &str = "A new version is out but could not be installed. Is
 #[cfg(not(target_os = "macos"))]
 const NOT_INSTALLED: &str = "A new version is out but could not be installed. You can download it from \
     github.com/leow427/Lootnap/releases.";
+const NOT_INSTALLED_IN_CONTAINER: &str = "A new version is out but could not be installed in this container. Build its image anew: \
+    \"On a server at home\" at github.com/leow427/Lootnap has the command.";
 /// Left by a second start for the running Lootnap.
 pub const OPEN_REQUEST: &str = "open.request";
 /// Left for the open sign-in window, to come to the front.
@@ -225,7 +227,8 @@ pub fn run(context: tauri::Context, data_dir: &Path, mut log: Log, is_quiet: boo
         // A claim run still going ends by itself: stopping it could cut a checkout short.
         RunEvent::Exit => {
             log.record(&Event::AppQuit);
-            if is_restarting.load(Ordering::Relaxed) {
+            // The container starts Lootnap again by itself, and this would be a second one (KEEP_APP_RUNNING in its Dockerfile).
+            if is_restarting.load(Ordering::Relaxed) && !container::is_inside() {
                 start_new_version();
             }
         }
@@ -470,7 +473,8 @@ impl Tray {
                 self.save_settings();
                 self.is_updated = code == Some(update::EXIT_UPDATED);
                 if code == Some(update::EXIT_NOT_INSTALLED) {
-                    self.show_unasked(&Notice::new(TITLE, NOT_INSTALLED));
+                    let body = if container::is_inside() { NOT_INSTALLED_IN_CONTAINER } else { NOT_INSTALLED };
+                    self.show_unasked(&Notice::new(TITLE, body));
                 }
             } else if let Some(body) = failure_notice(child.asked.what, code).filter(|_| is_clicked) {
                 if container::is_inside() {
@@ -534,7 +538,10 @@ impl Tray {
 
     /// Restarts Lootnap once a newer version is in place, or looks for one when that is due.
     fn update_lootnap(&mut self, now: u64) {
-        if self.running().is_some() || self.window.is_some() {
+        // The container's page is always there, and loads itself anew after an update (page/web-live.ts).
+        // shortcut: a bug report that is being written on it is lost then, wait until nobody looks if that bothers someone.
+        let is_window_open = self.window.is_some() && !container::is_inside();
+        if self.running().is_some() || is_window_open {
             return;
         }
         if self.is_updated || update::is_replaced() {
@@ -816,7 +823,7 @@ impl Tray {
         let is_claiming = self.is_claiming() || self.queue.has_claim_run();
         let sign_in = self.child.as_ref().map(|child| &child.asked).filter(|asked| asked.what == SIGN_IN);
         let signing_in = sign_in.and_then(|asked| asked.args.last().cloned());
-        let is_busy = is_claiming || self.running().is_some();
+        let is_busy = is_claiming || self.running().is_some_and(|what| is_busy_with(what, container::is_inside()));
         State { is_busy, is_claiming, signing_in, starts_at_login: self.start_at_login }
     }
 
@@ -919,6 +926,12 @@ fn is_claim_run(what: &str) -> bool {
     ![SIGN_IN, STORE, UPDATING, ELSEWHERE].contains(&what)
 }
 
+/// Whether the main window is to hear of what runs. The container's page would wait for a store's window, and an update has none. A
+/// click meanwhile has its turn after it.
+fn is_busy_with(what: &str, is_inside: bool) -> bool {
+    !(is_inside && what == UPDATING)
+}
+
 /// Whether a process did not start because the app is no longer where it was started: moved, or on Linux replaced by an update.
 fn is_app_gone(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::NotFound
@@ -1009,6 +1022,12 @@ mod tests {
         open_again(epic.clone(), &mut queue, &data_dir);
         assert_eq!(queue.next(), None, "once");
         std::fs::remove_dir_all(&data_dir).unwrap();
+    }
+
+    #[test]
+    fn the_containers_page_waits_for_no_window_of_an_update() {
+        assert!(!is_busy_with(UPDATING, true));
+        assert!(is_busy_with(UPDATING, false) && is_busy_with(SIGN_IN, true) && is_busy_with(ELSEWHERE, true));
     }
 
     #[test]

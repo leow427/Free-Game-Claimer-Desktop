@@ -98,8 +98,10 @@ page_and_window() {
     if until_true 20 page_shows '<script src="/web.js">'; then ok "the page comes back"; else bad "the page comes back"; fi
     is "Lootnap does not run as root" "$(inside a stat -c %u "/proc/$(inside a pgrep -xo lootnap)")" 1000
     is "Lootnap does not wait for a login to start" "$(inside a ls /config/xdg/config/autostart 2>&1 | grep -c desktop)" 0
-    # Only a build that updates itself knows this command (src/main.rs).
-    is "Lootnap does not update itself" "$(as_app a lootnap update 2>&1 | head -1)" "lootnap: unexpected arguments"
+    # Another build does not know this command (src/main.rs). There is no way out of this network, so it ends with an error.
+    local looked
+    looked=$(docker exec -u 1000:1000 -e DISPLAY=:0 -e XDG_DATA_HOME=/config/xdg/data "$name-a" lootnap update 2>&1)
+    if [[ $looked == *"could not look for an update"* ]]; then ok "Lootnap looks for updates of itself"; else bad "Lootnap looks for updates of itself: $looked"; fi
 
     docker exec -i "$name-a" sh -c 'cat > /tmp/listen.py' <<'PY'
 import http.server
@@ -124,7 +126,7 @@ PY
 }
 
 stop_and_start() {
-    local data=/config/xdg/data/io.github.leow427.lootnap began
+    local data=/config/xdg/data/io.github.leow427.lootnap began what
     start b
     until_true 60 has_page b || { bad "the page of the second copy"; return; }
     inside b sh -c "echo kept > $data/test-note"
@@ -137,9 +139,15 @@ stop_and_start() {
     docker start "$name-b" > /dev/null
     if until_true 60 has_page b; then ok "it starts again"; else bad "it starts again"; fi
     is "with the same data" "$(inside b cat "$data/test-note")" kept
+    # As a sign-in window that somebody left open and a slow download of an update, of a Lootnap that has updated itself. Each keeps the lock.
+    docker exec -d -u 1000:1000 "$name-b" flock "$data/webview.lock" bash -c 'own=/config/versions/9.0.0/usr/bin/lootnap
+        (exec -a "$own signin epic" sleep 90) & (exec -a "$own update --from 9.0.0" sleep 90) & wait'
+    for what in signin update; do
+        until_true 5 inside b pgrep -f "^/config/versions/9.0.0/usr/bin/lootnap $what" || bad "the $what of the second copy"
+    done
     began=$SECONDS
     docker stop -t 75 "$name-b" > /dev/null
-    if [ $((SECONDS - began)) -lt 12 ]; then ok "an idle one stops soon"; else bad "an idle one stops soon: $((SECONDS - began)) s"; fi
+    if [ $((SECONDS - began)) -lt 12 ]; then ok "one without a claim stops soon"; else bad "one without a claim stops soon: $((SECONDS - began)) s"; fi
 }
 
 mkdir "$work/a" "$work/b"

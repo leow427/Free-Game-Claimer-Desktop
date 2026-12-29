@@ -28,7 +28,8 @@ Everything around Lootnap is in a folder `container/`. In Lootnap itself only it
 |---|---|---|
 | Form | One Docker image for Intel/AMD and ARM, and one compose file | Works in Docker, Podman, Portainer, Unraid, Synology and TrueNAS |
 | Base | `jlesage/baseimage-gui`, Ubuntu 24.04, a fixed version | About 100 MB. Lootnap is tested on Ubuntu 24.04 already, and it gets the browser engine's fixes. LinuxServer's Selkies base does the same but is built for whole desktops, with `sudo` without a password: too much beside store sign-ins |
-| Lootnap in it | Built from this repository, not from the `.deb` | Lootnap's own updates are off by that |
+| Lootnap in it | Built from this repository, not from the `.deb` | The image is what its source says. Newer versions come as updates |
+| Updates | Lootnap updates itself, as on a computer (part 7) | It works with every kind of server, and nothing gets to control Docker for it |
 | Login | No start without a password. HTTPS only, reachable in the home network. The base's second way in, VNC without a password, is off | A server is used from another computer |
 | Data | One folder, `/config` | An update keeps the sign-ins |
 | Messages | A small notification program (dunst) passes Lootnap's notifications to [Apprise](https://github.com/caronc/apprise), if the user gives it an address | No change in Lootnap, and ntfy, Discord, Telegram, Gotify and email work with one setting |
@@ -129,7 +130,7 @@ login unless one is set, so we have to insist on it.
 
 **What:** settings, the log and the sign-ins are kept in one folder outside the container.
 
-**Why:** a container is thrown away at each update. Without the folder every update would sign the user out. On Linux Lootnap keeps
+**Why:** a container is thrown away whenever its image changes. Without the folder that would sign the user out. On Linux Lootnap keeps
 all of it in one place already.
 
 **To know:** that folder is as good as being signed in, so it does not belong in a shared backup. Other users of the server cannot look
@@ -147,14 +148,35 @@ Lootnap claims nothing for weeks.
 is more reliable and also works outside a container, but is new code that sends something out of the app. The README promises
 that Lootnap sends nothing by itself, so that text would have to change.
 
-### 7. Updates by a new image
+### 7. Lootnap updates itself
 
-**What:** Lootnap's own updates are off in the container. The user pulls a new image instead.
+**What:** once a day Lootnap looks for a new release, as on a computer, and goes on as that ([releasing.md](releasing.md)). Until Dec 29 2026 this
+was off, and the user had to build a new image for each version.
 
-**Why:** to update itself Lootnap ends and starts the new version. In a container the end of the program is the end of the
-container. An image is also expected to be the version it says.
+**How:** the image stays as it is. The release's `.deb` is checked against the update key and unpacked into the data folder, under
+`versions/`. Lootnap then ends, the container starts it again, and the image's Lootnap hands over to the newest one there. A new container of an old
+image does the same. An image that is built anew later and has the same version or a newer one uses its own.
 
-**How:** Lootnap updates itself only as a `.deb`. Built without one, it does not try.
+**Why not a new image by itself,** as Watchtower and others do: there is no finished image to pull yet
+([below](#for-the-owner-to-review)), and a program that exchanges containers needs control over Docker, which is as good as being root on
+the server. Lootnap's own way needs neither, and takes only what is signed.
+
+**The page meanwhile** says that Lootnap is starting, and loads itself anew. Lootnap does not wait until nobody looks at the page, since one that is
+left open would keep it from ever updating. A claim or a store's window that is open does make it wait.
+
+**What does not update itself** is the rest of the image: the browser engine, the web server and the desktop. The browser engine gets security
+fixes, so the README asks for a new image every month or two.
+
+**When a new Lootnap needs a newer image,** as after a change to `container/rootfs/etc/lootnap/page.conf` that its page cannot do without, raise the
+number in `src/container.rs` (`FILES`) and in the `Dockerfile` (`LOOTNAP_CONTAINER`). An older image then keeps the Lootnap it has, and
+sends a message once a day that it has to be built anew.
+
+**If a new version ends right after its start,** the container starts it over and over: the page goes on saying that Lootnap is starting, and no
+message comes, since nothing is left that could send one. A version that cannot even say its number is not put in place, so this takes one that
+breaks later. A new image helps once a repaired version is out. Until then, go back:
+
+**To go back to the image's own version,** stop the container and delete `versions` in `data/xdg/data/io.github.leow427.lootnap`. The next look
+brings the newest release again.
 
 ### 8. A stop that waits
 
@@ -197,7 +219,8 @@ Questions that came up while building, each with the answer it was built with. A
 7. **What if Epic refuses the container?** It still comes, for the other stores, and the README says so.
 8. **May Lootnap run on a computer and a server for the same account?** The README advises against it.
 9. **Where does the image come from?** For now the compose file builds it on the user's server from the source. A finished image on
-   GitHub's registry, built anew every week for the browser engine's fixes, is a release and waits for the owner's word. It would help:
+   GitHub's registry, built anew every week for the browser engine's fixes, is a release and waits for the owner's word. Since Dec 29 2026 it is no
+   longer needed for new versions of Lootnap, only for the rest of the image. It would help:
    a server with a hard disk needs more than half an hour for the build, and downloads about 400 MB of tools for it.
 
 10. **Which language?** English only, the one Lootnap is tested with. Store pages in other languages are open for Lootnap as a whole.
@@ -208,3 +231,4 @@ Questions that came up while building, each with the answer it was built with. A
 
 1. Epic: a claim. The sign-in and a dry run worked (Dec 27 2026). The result goes into plan.md, whatever it is.
 2. Publishing the image, with the owner's word.
+3. The first update from a real release. Containers from before Dec 30 2026 have to be built anew once for it, the owner's too.
