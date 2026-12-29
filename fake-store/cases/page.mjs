@@ -235,6 +235,8 @@ export const cases = [
             await computer.show("a store's window on a connected computer");
             await user.click(window, "Close window");
             await visitor.panel(false);
+            // The window is gone before its process is, and Lootnap refuses a claim until then. The page says this only afterwards.
+            await user.reads(window, "No run yet");
 
             await user.click(window, "Claim now");
             await user.reads(window, "Last run, less than an hour ago: claimed: Lantern Keeper", RUN_MS);
