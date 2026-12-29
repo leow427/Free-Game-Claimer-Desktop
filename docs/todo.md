@@ -6,11 +6,11 @@ The way to a finished Lootnap, most important first. Then the [open questions](#
 A finished item is deleted. An answered question is crossed out and keeps its answer.
 **Owner** marks what only the owner can do, such as signing in to a store.
 
-## Where it stands (Dec 28 2026)
+## Where it stands (Dec 30 2026)
 
 | Store | Real claims by Lootnap | Next |
 |---|---|---|
-| Epic | 12: six in runs started by hand, six in scheduled runs, on macOS and Windows | see how long the sign-in lasts |
+| Epic | 13: six in runs started by hand, seven in scheduled runs, on macOS, Windows and, in the container, Linux | see how long the sign-in lasts |
 | Steam | 3 free add-ons, one each on macOS, Windows and Linux, in runs started by hand | a full game, in a scheduled run |
 | IndieGala | 16 freebies in runs started by hand, eight of them in one run; two spins of the wheel, one of them in a scheduled run | see that the new sign-in lasts; a freebie in a scheduled run |
 | Prime Gaming | 8: one for Amazon Games and six for Epic, in runs started by hand; a code for GOG in a scheduled run, on Windows | Amazon Games or Epic in a scheduled run |
@@ -84,8 +84,8 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` ([claiming.md](claiming.md)), at the latest when a store
   stops claiming or the nightly check on GitHub fails. Everything new in them comes along ([the main
   rule](../AGENTS.md#the-main-rule-lootnap-follows-the-extension)).
-- [ ] **A dry run and a first real claim with the extension's 4.4.0,** the first update that changed store code
-  ([plan.md](plan.md#the-extensions-440-dec-28-2026)). The fake store is all that has seen it so far.
+- [ ] **A first real claim with the extension's 4.4.1,** above all a Prime Gaming code: it goes from Amazon to the store that redeems it in a new way
+  ([plan.md](plan.md#the-extensions-441-dec-30-2026)). The fake store is all that has seen that.
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
   `spike/*` branches are merged and can go.

@@ -1078,6 +1078,15 @@ mod tests {
         assert_eq!(notify::GIFT_BOX.contains("menu bar"), cfg!(target_os = "macos"));
     }
 
+    /// page/window-layout.ts asks for upstream's layout of a whole page by its class. Without it the window has the size of a popup.
+    #[test]
+    fn upstream_still_has_the_layout_the_window_asks_for() {
+        assert!(include_str!("../dist/window.js").contains("documentElement.classList.add(\"phone\")"));
+        for page in [include_str!("../dist/window.css"), include_str!("../dist/web.css")] {
+            assert!(page.contains(".phone body{"));
+        }
+    }
+
     #[test]
     fn the_switch_for_start_at_login_shows_what_the_tray_says() {
         let page = include_str!("../dist/window.js");

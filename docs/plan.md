@@ -1111,6 +1111,17 @@ its start is started over and over, and nobody gets a message.
 
 **Two things to know:** a container from before this has to be built anew once, and an update reaches containers with the first release after 0.3.0.
 
+## The first claim in the container (Dec 29 2026)
+
+**It works:** at 22:59:35 UTC a scheduled run in the container on the owner's server claimed Calico (Android) at Epic. It took 14 s, met no captcha and showed no
+window. So it was also the first claim on Epic under Linux, and the first real one with the extension's 4.4.0.
+
+- **The time of the check was moved forward by hand,** as for the first scheduled claims on the other systems. Lootnap did the rest: with the container stopped,
+  `checkFreeGames` in `lootnap:alarms` and `local:lastOpened` in `storage.json` were set back, and it was started again.
+- **The sign-in was one with Google,** from less than 8 hours before.
+- **IndieGala's list was read in the same run** without a captcha. Its games were already owned.
+- **The Mac that is connected to that server** showed one more claimed game.
+
 ## A computer connected to a server (built Dec 29 2026)
 
 The owner asked for it: Lootnap on a Mac or a PC shows and controls the Lootnap on a server, and claims nothing itself. **Decided:** the server is the
@@ -1234,6 +1245,26 @@ from the menu, Fab stayed hidden in a list whose stores had been chosen before.
 
 - Anything at a real store: a dry run and a claim with 4.4.0, and all of Fab, whose real pages were not seen. The fake store plays both.
 - The new parts of the window in Lootnap itself. They were looked at in a browser, at four widths.
+
+## The extension's 4.4.1 (Dec 30 2026)
+
+A small version, but three of its changes would each have broken Lootnap, and the tests saw only a part of one. The pin went from 0fd6574 to 84f1c1d.
+
+- **A Prime Gaming code goes on the user's list before the page that redeems it is opened,** and the address holds a random number in place of the code. That page
+  looks the code up in the list. This is what Lootnap had added for itself after [the states nobody meant](#the-states-nobody-meant-dec-26-2026), so that part of Lootnap is
+  gone. Two things were needed for it:
+  - *The store's page has to get the list.* It got nothing before, and every code would have stayed with the user. It now gets the codes for that store and no others,
+    and only in a claim run: a store page's own scripts run beside upstream's here, which they do not in a browser.
+  - *A code on the list is no longer the end of a claim.* Lootnap took it for that and would have closed the page that was about to redeem it.
+- **The extension's build now says whether it is Safari's.** Lootnap's did not, and the first text of any page would have failed. A value like that which is missing now fails the
+  bundling.
+- **The class that gives the popup the layout of a whole page is called `phone`,** no longer `android`. The window would have had the size of a popup.
+- **Steam is left alone for 23 hours after it refused a check,** but for Claim now, and is not asked at all while it is off.
+- **Only links to a store's own site are taken from a store's page,** and what only the popup may ask for is refused to a page. Lootnap had both rules already.
+- **For Safari only,** so not in Lootnap: a notice about access to sites, no notifications and no Donate button. No new setting and no "What's new" card.
+- **Fab's sign-in shows before its first check:** Lootnap's sign-in window already did that.
+
+**Not verified:** anything at a real store with it. The fake store plays the code for GOG; Microsoft's and Legacy Games' it does not have.
 
 ## Renamed to Lootnap (Dec 27 2026)
 

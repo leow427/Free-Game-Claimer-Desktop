@@ -1,26 +1,22 @@
-//! Codes the user could lose. Prime Gaming's page hands a code on in the address of the page that redeems it, and upstream keeps
-//! it only once that page has tried. So Lootnap puts it on upstream's list of codes as the page leaves (page/kept-codes.ts);
-//! upstream takes it off again once it is redeemed.
+//! Upstream's list of codes the user could lose. Prime Gaming's page puts a code there and hands on only an id in the address of the
+//! page that redeems it. That page reads the code off the list, and takes it off once it is redeemed.
 
 use serde_json::{Value, json};
 use tauri::Url;
 
-use crate::upstream::https_host;
-
 pub const CODES_KEY: &str = "local:pendingRedemptions";
 
-/// The code in the address of a page that redeems it, as upstream's list has it, but for the time.
-pub fn handed_on(address: &Url) -> Option<Value> {
-    let platform = match (https_host(address)?, address.path()) {
-        ("www.gog.com", "/en/redeem") => "GOG",
-        ("account.microsoft.com", "/billing/redeem") => "Windows",
-        ("promo.legacygames.com", _) => "Legacy",
-        _ => return None,
-    };
-    let value = |name: &str| address.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
-    let code = value("extCode").filter(|code| (1..=100).contains(&code.len()))?;
-    let title = value("extTitle").filter(|title| title.len() <= 200).unwrap_or("Prime Gaming offer".into());
-    Some(json!({ "code": code, "platform": platform, "title": title, "redeemUrl": address.as_str() }))
+/// The code of an entry whose address leads to the page that redeems it by itself.
+pub fn handed_on(entry: &Value) -> Option<String> {
+    let address = Url::parse(entry["redeemUrl"].as_str()?).ok()?;
+    let has_id = address.query_pairs().any(|(key, _)| key == "extRedeem");
+    has_id.then(|| entry["code"].as_str().filter(|code| !code.is_empty()).map(String::from))?
+}
+
+/// The entries for these stores. A page gets no others: they are keys to games.
+pub fn of(platforms: &[&str], list: &Value) -> Value {
+    let is_theirs = |entry: &&Value| entry["platform"].as_str().is_some_and(|platform| platforms.contains(&platform));
+    list.as_array().map_or(Value::Null, |list| list.iter().filter(is_theirs).cloned().collect())
 }
 
 /// The list to store when the background, which made `wanted` out of `read`, may have missed what is `stored` since: the user
@@ -43,28 +39,26 @@ pub fn merged(read: &Value, wanted: &Value, stored: &Value) -> Value {
 mod tests {
     use super::*;
 
-    fn handed(address: &str) -> Option<Value> {
-        handed_on(&Url::parse(address).unwrap())
-    }
-
     /// U27.1
     #[test]
-    fn a_code_on_its_way_to_be_redeemed_is_kept() {
-        let gog = "https://www.gog.com/en/redeem?extCode=AB-12&extTitle=Some+Game+%26+More";
-        assert_eq!(handed(gog).unwrap(), json!({ "code": "AB-12", "platform": "GOG", "title": "Some Game & More", "redeemUrl": gog }));
-        assert_eq!(handed("https://account.microsoft.com/billing/redeem?extCode=X").unwrap()["platform"], "Windows");
-        let legacy = handed("https://promo.legacygames.com/some-game-luna/?extCode=X").unwrap();
-        assert_eq!((&legacy["platform"], &legacy["title"]), (&json!("Legacy"), &json!("Prime Gaming offer")));
-        for address in [
-            "https://www.gog.com/en/redeem",
-            "https://www.gog.com/en/redeem?extCode=",
-            "https://www.gog.com/en/game/a?extCode=X",
-            "https://www.gog.com.evil.example/en/redeem?extCode=X",
-            "http://www.gog.com/en/redeem?extCode=X",
-            &format!("https://www.gog.com/en/redeem?extCode={}", "X".repeat(101)),
-        ] {
-            assert_eq!(handed(address), None, "{address}");
-        }
+    fn a_code_on_its_way_to_be_redeemed_is_known_by_its_address() {
+        let handed = |code: &str, address: &str| handed_on(&json!({ "code": code, "platform": "GOG", "redeemUrl": address }));
+        assert_eq!(handed("AB-12", "https://www.gog.com/en/redeem?extRedeem=1"), Some("AB-12".into()));
+        assert_eq!(handed("AB-12", "https://www.gog.com/en/redeem"), None, "left for the user");
+        assert_eq!(handed("", "https://luna.amazon.com/claims/a-gog/dp/1?extRedeem=1"), None, "Amazon's page showed none");
+        assert_eq!(handed("AB-12", ""), None);
+        assert_eq!(handed_on(&Value::Null), None);
+    }
+
+    #[test]
+    fn a_store_gets_only_its_own_codes() {
+        let entry = |code: &str, platform: &str| json!({ "code": code, "platform": platform });
+        let (gog, steam, windows) = (entry("a", "GOG"), entry("b", "Steam"), entry("c", "Windows"));
+        let list = json!([gog, steam, windows]);
+        assert_eq!(of(&["GOG"], &list), json!([gog]));
+        assert_eq!(of(&["GOG", "Windows", "Legacy"], &list), json!([gog, windows]));
+        assert_eq!(of(&["Legacy"], &list), json!([]));
+        assert_eq!(of(&["GOG"], &Value::Null), Value::Null);
     }
 
     /// F31.1
@@ -84,11 +78,10 @@ mod tests {
     #[test]
     fn upstream_still_hands_codes_on_like_this() {
         let content = include_str!("../../dist/content.js");
-        for text in ["https://www.gog.com/en/redeem", "https://account.microsoft.com/billing/redeem", "https://promo.legacygames.com", "extCode", "extTitle"] {
+        for text in ["https://www.gog.com/en/redeem", "https://account.microsoft.com/billing/redeem", "https://promo.legacygames.com", "extRedeem"] {
             assert!(content.contains(&format!("\"{text}\"")), "{text}");
         }
         let background = include_str!("../../dist/background.js");
         assert!(background.contains("entry.code || entry.redeemUrl"), "the key of an entry");
-        assert!(background.contains("keepCode"));
     }
 }

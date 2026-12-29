@@ -19,7 +19,7 @@
 }
 
 /* The page scrolls, not #root, so that the header and the tabs can stick to the window. */
-.android #root {
+.phone #root {
   overflow: visible;
 }
 
@@ -262,6 +262,32 @@
 /* "paused": the switch beside it says so, and the word pushed Claim now to a line of its own. */
 .switch-label .setting-note {
   display: none;
+}
+
+/* A connected computer's server, whose address can be one long word. */
+.server-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.server-row .hint {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.btn-disconnect {
+  flex: none;
+  border-color: var(--danger);
+  background: none;
+  color: var(--danger);
+}
+
+/* Lighter text: on the fill, --danger has less contrast than WCAG AA asks for. */
+.btn-disconnect:hover {
+  background: rgba(239, 107, 101, 0.12);
+  color: #f58b86;
 }
 
 .lootnap-notice {

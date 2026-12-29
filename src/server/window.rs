@@ -116,6 +116,8 @@ impl ServerPage {
                     },
                     "saveCsv" => save_csv(text("text")?).map(Value::from),
                     "startAtLogin" => tell_tray(if call["on"] == true { "login-on" } else { "login-off" }),
+                    // As its item in the menu. The tray then has this window show this computer's own page (`run`).
+                    "disconnect" => tell_tray("disconnect"),
                     // The tray then has this window show the other page (`run`).
                     "wideLayout" => super::set_wide(call["on"] == true, &data_dir).and_then(|()| tell_tray("connected")),
                     "desktop" => {
@@ -338,6 +340,7 @@ mod tests {
         assert!(script.contains("var __lootnapIsWide = true;\n") && !script.contains("secret"));
         for page in [include_str!("../../dist/window.js"), include_str!("../../dist/web.js")] {
             assert!(["Server", "IsWide", "Claimed"].iter().all(|name| page.contains(&format!("__lootnap{name}"))));
+            assert!(page.contains("(\"disconnect\",{})"), "its button in the settings");
         }
     }
 

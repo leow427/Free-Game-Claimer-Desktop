@@ -2,7 +2,6 @@
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
-use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tauri::utils::config::BackgroundThrottlingPolicy;
@@ -24,8 +23,6 @@ pub enum PageEvent {
     Started(Url),
     /// The page has loaded. On Windows now and then the only word of it.
     Loaded(Url),
-    /// The page is about to go there, and may not arrive. Also said of a frame.
-    Leaving(Url),
     /// The raw result of an `exchange`.
     Exchanged(String),
 }
@@ -111,17 +108,9 @@ pub fn open(
     if options.scripts.iter().any(|script| script["allFrames"] == true) {
         builder = builder.initialization_script_for_all_frames(options.handle.script(FRAME_BUNDLE, true, false, options.scripts));
     }
-    let on_event = Arc::new(on_event);
-    let on_leaving = on_event.clone();
     builder
-        .on_navigation(move |url| {
-            // Lootnap's own page is out of a store page's reach.
-            let is_allowed = !is_own_page(url);
-            if is_allowed {
-                on_leaving(PageEvent::Leaving(url.clone()));
-            }
-            is_allowed
-        })
+        // Lootnap's own page is out of a store page's reach.
+        .on_navigation(|url| !is_own_page(url))
         .on_new_window(on_popup)
         .on_page_load(move |_, payload| {
             on_event(match payload.event() {

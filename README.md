@@ -43,7 +43,8 @@ AppIndicator for it. Without the gift box, start Lootnap again to get its window
 ### On a server at home, with Docker
 
 Lootnap also runs in a container on a home server or NAS, with an Intel, AMD or 64-bit ARM processor and about 1 GB of free memory. You use
-it through a page in your browser. **This is new:** signing in to Epic has worked, but no real game has been claimed with it yet.
+it through a page in your browser. **This is new:** it has claimed
+its first real game, on Epic, by itself and without a captcha.
 
 1. Save [compose.yaml](container/compose.yaml) in an empty folder on the server. Open it and set a password and your time zone.
 2. Run `docker compose up -d` in that folder. The first time it builds Lootnap, which takes a while and needs 2 GB of free memory and
@@ -82,8 +83,9 @@ Lootnap on your Mac or PC can show your server and control it. It then **claims 
 Lootnap looks as before, but its window and the gift box's menu now show and control your server. **Wide layout** at the end of Settings shows
 it as a browser does. If the server doesn't answer, the menu says so, and
 after half a day you get a notification. Away from home it works as far as the server's address does, with Tailscale for example. To
-go back, choose Disconnect in the menu. Is a computer lost or sold? Choose Remove next to it on the server's page. **This is new** and hasn't been
-used at a real home yet. The server needs an image from Dec 30 2026 or later.
+go back, choose **Disconnect** at the end of Settings, or in the menu while the server doesn't answer. Is a computer lost
+or sold? Choose Remove next to it on the server's page. **This is new** and has only
+been used with one Mac and one server so far. The server needs an image from Dec 30 2026 or later.
 
 ## Use
 

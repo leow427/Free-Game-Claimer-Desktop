@@ -25,11 +25,20 @@ function Connected() {
             notice(`The layout is as it was: ${(error as Error).message}.`);
         }
     };
+    const disconnect = async () => {
+        try {
+            // This window then shows this computer's own page again.
+            await own("disconnect", {});
+        } catch (error) {
+            notice(`This computer is still connected: ${(error as Error).message}.`);
+        }
+    };
     return (
         <>
-            <p className="hint">
-                Your server {__lootnapServer} does the claiming, and this window shows and controls it. To disconnect, choose Disconnect in the menu of Lootnap's icon.
-            </p>
+            <div className="server-row">
+                <p className="hint">Your server {__lootnapServer} does the claiming, and this window shows and controls it.</p>
+                <button type="button" className="btn btn-disconnect" onClick={() => void disconnect()}>Disconnect</button>
+            </div>
             <div className="switch-row">
                 <label className="setting-label">
                     <input type="checkbox" role="switch" className="switch" checked={isWide} onChange={(event) => void change(event.currentTarget.checked)} />
@@ -72,7 +81,7 @@ function UseServer() {
                 }}>
                     <h2 id="server-title" className="health-dialog__title">Use a Lootnap server</h2>
                     <p id="server-means" className="health-dialog__help">
-                        This computer then claims nothing itself, not even while the server is away. You can disconnect it again in the menu of Lootnap's icon.
+                        This computer then claims nothing itself, not even while the server is away. You can disconnect it again here in the settings.
                     </p>
                     <fieldset disabled={isBusy}>
                         <label>

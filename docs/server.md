@@ -65,8 +65,8 @@ Only `/computer/pair`, where the word is exchanged for the key, needs neither.
 ### The window
 
 The window of a connected computer is the one it had before, and looks the same: connecting and disconnecting change where its page comes from
-(`Shown` in `src/window.rs`), while it is open. Only the last group of the settings is another. It says which server does the claiming, and how to
-disconnect.
+(`Shown` in `src/window.rs`), while it is open. Only the last group of the settings is another. It says which server does the claiming, with the
+button "Disconnect" beside it.
 
 **"Wide layout"** in that group shows the page of a browser instead, with its menu of the stores beside it, and makes the window wide enough for it. A store's window
 then comes up in that page and not in one of its own. The choice is this computer's: it is in its `server.json` (`is_wide`), so a changed one is another
@@ -92,7 +92,7 @@ passes everything on to the server, with the key (`src/server/tunnel.rs`). Other
 starts with a random word in its address and has a cookie from then on.
 
 What the computer has to do itself goes to `/own`, which the tunnel answers: open a link in the user's browser, save the list of claimed games, switch its
-Start at login, and show a store's window.
+Start at login, change its layout, disconnect it, and show a store's window.
 
 ### Whether the server is alive
 
@@ -115,7 +115,8 @@ A claim that is going on when a computer is connected may finish.
 **No claim in the server's place:** a laptop on the road cannot tell a server that is down from one it does not reach. Both would claim the same game, and
 two orders close together are what makes Epic ask for a captcha.
 
-"Disconnect" is in the menu under the server's name, and says that this computer then claims again. The sign-ins on it are as they were.
+"Disconnect" is in the settings, beside the server's address, and does what the same item in the menu does: this computer then claims again. The menu keeps
+its item because the settings come from the server: while that is away, the menu is the only way. The sign-ins on this computer are as they were.
 
 ## For the owner to review
 
@@ -143,7 +144,8 @@ On GitHub, with every pull request:
   store's window and a claim in the computer's window, and out again. Its window is the same one from the first to the last step, also as "Wide layout" goes on
   and off.
 
-**At the owner's:** a Mac is connected to the container on their server, two machines, and showed its page. That was the first version.
+**At the owner's:** a Mac is connected to the container on their server, two machines. Its window looks as it did before, and when the server claimed a game by itself
+(Dec 29 2026), the number of claimed games in it went up by that one.
 
-**Not tried:** the window as it is now on macOS and Windows; a claim between two machines; a Windows PC without a network; a reverse proxy; a tailnet's
+**Not tried:** the window on Windows; a claim that is started in the computer's window, between two machines; a Windows PC without a network; a reverse proxy; a tailnet's
 address; a captcha solved in the computer's window.
