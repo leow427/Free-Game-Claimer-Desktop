@@ -80,12 +80,10 @@ Claim now and scheduled runs include it from then on.
 - [ ] **Try linking with an Epic account that is not linked at Amazon** (**owner** wants it easy). Lootnap now says that it is needed
   and leads there, and the popup closes itself ([plan.md](plan.md#linking-the-epic-account-at-amazon-dec-23-2026)); none of it
   has met the real pages. `link_needed` in the log shows that Lootnap saw it.
-- [ ] **See a claim at a real store with 0.1.1,** above all a Prime Gaming code ([plan.md](plan.md#011-is-out-dec-26-2026)).
 - [ ] **Take upstream's updates regularly:** `npm run update-upstream` ([claiming.md](claiming.md)), at the latest when a store
   stops claiming or the nightly check on GitHub fails. Everything new in them comes along ([the main
   rule](../AGENTS.md#the-main-rule-lootnap-follows-the-extension)).
-- [ ] **A first real claim with the extension's 4.4.1,** above all a Prime Gaming code: it goes from Amazon to the store that redeems it in a new way
-  ([plan.md](plan.md#the-extensions-441-dec-30-2026)). The fake store is all that has seen that.
+- [ ] **A Prime Gaming code for Microsoft or Legacy Games** with the extension's 4.4.1. One for GOG went well ([plan.md](plan.md#the-extensions-441-dec-30-2026)).
 - [ ] **Check macOS on GitHub too.** The checks run on Windows and Linux only.
 - [ ] **Set up GitHub Sponsors** (**owner**). Donate leads there. The repository is public since Dec 24 2026. The `feat/*` and
   `spike/*` branches are merged and can go.
@@ -95,8 +93,8 @@ Claim now and scheduled runs include it from then on.
 
 - [ ] **Linux beyond Steam's add-on** ([plan.md](plan.md#the-first-claims-on-windows-and-linux-dec-24-2026)): a claim on Epic (**owner**
   signs in), and one in a scheduled run. Windows has both. It needs a new test machine first: the owner had the old ones cleared.
-- [ ] **The container at the real stores** ([container.md](container.md)): signed in to Epic, and a dry run found all games already owned (Dec 27
-  2026). Open: a claim, which a scheduled run can make with Epic's next free game, and the other stores. It is a Linux test machine too, so it can answer the items around this one.
+- [ ] **The container at the real stores** ([container.md](container.md)): scheduled runs claimed a game at Epic and one at Prime Gaming with a code
+  for GOG (Dec 29 2026). Open: a claim at Steam, GOG or IndieGala, and a captcha. It is a Linux test machine too, so it can answer the items around this one.
 - [ ] **The container's page on a real phone** (**owner**): the keyboard, scrolling with two fingers and the edges of the screen in a store's window.
   The fake store plays a phone's size and its taps, not its keyboard.
 - [ ] **A computer connected to a real server** ([server.md](server.md)): the owner's Mac is, since Dec 29 2026. Open: a claim and a captcha solved from it.

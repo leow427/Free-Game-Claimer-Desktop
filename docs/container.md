@@ -202,7 +202,7 @@ All about it is in [server.md](server.md).
 
 **It claims there.** On Dec 29 2026 the container on the owner's server claimed its first real game, at Epic, in a scheduled run: 14 s, no captcha, no window
 ([plan.md](plan.md#the-first-claim-in-the-container-dec-29-2026)). It was also Lootnap's first on Epic under Linux. One claim is no proof that captchas stay
-rare there. What was known before it:
+rare there. A Prime Gaming game with a code for GOG followed the same night. What was known before:
 
 - Epic's sign-in page asked "Verify you are human" once of two times on Ubuntu, and the one time it was opened in the container
   (Dec 26 2026, from a home connection). Nobody tried to pass it.
