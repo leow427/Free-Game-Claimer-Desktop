@@ -161,9 +161,12 @@ const options = (modules, mode = "production") => ({
     define: {
         "import.meta.env.MODE": JSON.stringify(mode),
         "import.meta.env.FIREFOX": "false",
+        "import.meta.env.SAFARI": "false",
         "import.meta.env.UPSTREAM_VERSION": JSON.stringify(version),
     },
     logLevel: "warning",
+    // One that is missing above would only fail while the page runs.
+    logOverride: { "empty-import-meta": "error" },
 });
 
 const bundle = (entry, file, modules, mode, extra = {}) =>

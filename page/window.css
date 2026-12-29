@@ -19,7 +19,7 @@
 }
 
 /* The page scrolls, not #root, so that the header and the tabs can stick to the window. */
-.android #root {
+.phone #root {
   overflow: visible;
 }
 

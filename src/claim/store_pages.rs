@@ -6,8 +6,9 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use tauri::Url;
 
+use super::codes::{self, CODES_KEY};
 use super::game::{Claim, NOT_REACHED, Next, OTHER_ATTEMPTS_KEYS, Report};
-use super::{codes, link, listed};
+use super::{link, listed};
 use super::options::Trigger;
 use super::renewal::{EPIC_LOGIN_KEY, reported_sign_in};
 use super::tabs::{EPIC_ATTEMPTS_KEY, LAST_EPIC_CHECKOUT_KEY, Reload};
@@ -90,14 +91,6 @@ impl Host {
                     self.close_tab(id);
                 }
                 self.note_sign_in_page(id);
-            }
-            PageEvent::Leaving(url) => {
-                if let Some(claim) = tab.claim.as_mut().filter(|claim| claim.is_offers_page(&tab.page.url))
-                    && let Some(code) = codes::handed_on(&url)
-                {
-                    claim.sent_code = code["code"].as_str().map(String::from);
-                    self.eval_in_background(&format!("__lootnap.codeHandedOn({code})"));
-                }
             }
             // Comes only from `exchange`, as `HostEvent::Exchanged`.
             PageEvent::Exchanged(_) => {}
@@ -214,6 +207,10 @@ impl Host {
                 }
                 Err(reason) => self.refuse(id, &entry, reason),
             },
+            "storageGet" if entry.key == CODES_KEY && !pages::codes_for(&host).is_empty() => {
+                let value = codes::of(pages::codes_for(&host), self.storage.get(CODES_KEY));
+                self.answer_entry(id, answer(value));
+            }
             "storageGet" if pages::may_read(&host, &entry.key) => {
                 let value = self.storage.get(&entry.key).clone();
                 self.answer_entry(id, answer(value));

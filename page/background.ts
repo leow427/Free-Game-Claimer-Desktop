@@ -2,7 +2,7 @@
 // has nothing left to do.
 import { browser } from "./background-browser";
 import { call, hasCallsWaiting, lastCallAt, sayAlive, storeFetch } from "./host";
-import { dropGift, keepCode } from "./kept-codes";
+import { dropGift } from "./kept-codes";
 import definition, { background } from "@/entrypoints/background.ts";
 
 const IDLE_CHECK_MS = 500;
@@ -59,13 +59,7 @@ function tabRemoved(tabId: number): void {
     void browser.tabs.onRemoved.emit(tabId);
 }
 
-// Called by Rust when a page is about to hand a code on (src/claim/codes.rs).
-function codeHandedOn(code: Parameters<typeof keepCode>[0]): void {
-    noteReceived();
-    void keepCode(code);
-}
-
-Object.assign(globalThis, { __lootnap: { receive, storageChanged, tabRemoved, codeHandedOn } });
+Object.assign(globalThis, { __lootnap: { receive, storageChanged, tabRemoved } });
 
 function reportWhenIdle(): void {
     // A short call may begin and end between two looks. Upstream makes one every few seconds while a game picked on its card

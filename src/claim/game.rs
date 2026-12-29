@@ -6,7 +6,7 @@ use tauri::Url;
 
 use super::fab::FAB;
 use super::link::{self, LINK_DETAIL_KEY};
-use super::listed;
+use super::{codes, listed};
 use crate::attempts::{self, Event, Mode, Outcome};
 use crate::storage::Storage;
 use crate::upstream::{DRY_RUN_STOP, UPSTREAM, epic_product_key, https_host, scripts_on};
@@ -54,8 +54,8 @@ pub struct Claim {
     has_crashed: bool,
     /// Its page went elsewhere in the middle of its checkout. Upstream says so, but closes the tab only on Epic's sign-in page.
     pub has_left: bool,
-    /// The code with which its page left for the store that redeems it.
-    pub sent_code: Option<String>,
+    /// The code that Amazon's page put on the user's list and hands on to the store that redeems it.
+    sent_code: Option<String>,
     report: Option<&'static str>,
 }
 
@@ -72,6 +72,8 @@ pub struct Report {
     /// A code of Prime Gaming's that went on the user's list, or "" if its page showed none. Not Legacy Games', whose script puts
     /// it there before it sends its form. Only compared.
     kept_code: Option<String>,
+    /// The same, if it is there for the page that redeems it.
+    sent_code: Option<String>,
 }
 
 /// What a report asks of the host.
@@ -98,6 +100,7 @@ impl Report {
             kept_code: (message["action"] == "pendingRedemption" && data["add"]["platform"] != "Legacy")
                 .then(|| data["add"]["code"].as_str().map(String::from))
                 .flatten(),
+            sent_code: codes::handed_on(&data["add"]),
         }
     }
 
@@ -130,11 +133,6 @@ impl Claim {
         let title = game.and_then(|game| game["title"].as_str()).unwrap_or(&path).to_string();
         let ends_at = game.and_then(listed::end_of);
         Claim { store, title, key, ends_at, path, opened_at: attempts::now_ms(), ..Claim::default() }
-    }
-
-    /// Whether `page`, in a tab that claims an offer of Prime Gaming's, is still Prime Gaming's own.
-    pub fn is_offers_page(&self, page: &Url) -> bool {
-        self.store == PRIME && https_host(page).is_some_and(|host| scripts_on(host).any(|script| script.platform == PRIME))
     }
 
     pub fn is_epics(&self) -> bool {
@@ -243,6 +241,7 @@ impl Claim {
                 Some("signed-out" | "unauthorized") => self.report = Some(SIGNED_OUT),
                 _ => self.report = Some("IndieGala did not add it"),
             },
+            "pendingRedemption" if self.sent_code.is_none() && report.sent_code.is_some() => self.sent_code = report.sent_code.clone(),
             "pendingRedemption" if self.is_last_word(report) => self.report = Some(CODE_WAITS),
             "reportHealth" => return self.follow_problem(report),
             _ => {}
@@ -713,15 +712,38 @@ mod tests {
         assert_eq!(other.result(false), "its page ended without a report");
     }
 
+    /// U27.1: since the extension's 4.4.1 a code goes on the list before the page that redeems it is opened.
+    #[test]
+    fn a_claim_goes_on_once_its_code_is_on_the_list() {
+        for platform in ["GOG", "Windows", "Legacy"] {
+            let sent = || {
+                let mut offer = claim("https://luna.amazon.com/claims/a-gog/dp/1");
+                let entry = json!({ "code": "A", "platform": platform, "redeemUrl": "https://www.gog.com/en/redeem?extRedeem=1" });
+                offer.follow(&report("pendingRedemption", json!({ "add": entry })));
+                (offer, report("pendingRedemption", json!({ "add": entry })))
+            };
+            let (mut redeemed, _) = sent();
+            assert!(!redeemed.is_over(), "{platform}: its page is about to redeem it");
+            assert_eq!(redeemed.result(false), CODE_WAITS, "{platform}: that page never came");
+            redeemed.follow(&report("pendingRedemption", json!({ "remove": "A" })));
+            redeemed.follow(&report("claimConfirmed", Value::Null));
+            assert_eq!(redeemed.result(false), CLAIMED, "{platform}");
+            let (mut refused, again) = sent();
+            refused.follow(&again);
+            assert_eq!(refused.is_over(), platform != "Legacy", "{platform}: Legacy Games' page says it before it sends its form too");
+        }
+    }
+
     /// Microsoft's page first puts a code on the list that an earlier visit left unread, and then redeems its own.
     #[test]
     fn an_earlier_code_is_not_the_last_word_of_a_page() {
         let mut offer = claim("https://luna.amazon.com/claims/a-windows/dp/1");
-        offer.sent_code = Some("NEW".into());
-        let kept = |code: &str| report("pendingRedemption", json!({ "add": { "code": code, "platform": "Windows" } }));
+        let page = "https://account.microsoft.com/billing/redeem?extRedeem=";
+        let kept = |code: &str| report("pendingRedemption", json!({ "add": { "code": code, "platform": "Windows", "redeemUrl": format!("{page}{code}") } }));
+        offer.follow(&kept("NEW"));
         offer.follow(&kept("EARLIER"));
         assert!(!offer.is_over());
-        assert_eq!(offer.result(false), CODE_WAITS, "its own went on the list as Amazon's page left");
+        assert_eq!(offer.result(false), CODE_WAITS, "its own went on the list before Amazon's page left");
         offer.follow(&kept("NEW"));
         assert!(offer.is_over());
         let mut shown_none = claim("https://luna.amazon.com/claims/a-windows/dp/1");

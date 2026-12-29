@@ -223,6 +223,17 @@ pub fn may_write(host: &str, key: &str, value: &Value) -> bool {
     }
 }
 
+/// Whose codes a claim run's page gets off upstream's list, as that names them: a store its own, Prime Gaming those it hands on.
+pub fn codes_for(host: &str) -> &'static [&'static str] {
+    match host {
+        "www.gog.com" => &["GOG"],
+        "account.microsoft.com" => &["Windows"],
+        "promo.legacygames.com" => &["Legacy"],
+        _ if is_prime_page(host) => &["GOG", "Windows", "Legacy"],
+        _ => &[],
+    }
+}
+
 fn is_prime_page(host: &str) -> bool {
     scripts_on(host).any(|script| script.id == "primegaming")
 }
@@ -267,6 +278,21 @@ mod tests {
         assert!(may_write(EPIC, "local:epicLoggedIn", &json!(false)));
         assert!(!may_write(EPIC, "local:epicLoggedIn", &json!("yes")));
         assert!(!may_write(EPIC, "local:steamLoggedIn", &json!(true)));
+    }
+
+    #[test]
+    fn only_a_page_that_redeems_codes_or_hands_them_on_gets_any() {
+        const CODES: &str = "local:pendingRedemptions";
+        assert_eq!((codes_for("www.gog.com"), codes_for("account.microsoft.com")), (&["GOG"][..], &["Windows"][..]));
+        assert_eq!(codes_for("promo.legacygames.com"), ["Legacy"]);
+        assert_eq!(codes_for("luna.amazon.com"), ["GOG", "Windows", "Legacy"]);
+        for host in [EPIC, "store.steampowered.com", "www.indiegala.com", "www.fab.com", "www.gog.com.evil.example"] {
+            assert!(codes_for(host).is_empty(), "{host}");
+        }
+        for host in &UPSTREAM.hosts {
+            assert!(!may_write(host, CODES, &json!([])), "{host} asks the background to change the list");
+            assert!(!may_read(host, CODES), "{host} would get all of it");
+        }
     }
 
     #[test]
