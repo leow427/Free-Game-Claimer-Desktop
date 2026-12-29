@@ -1080,6 +1080,17 @@ Switching the updater on was not enough. Each of these would have broken it:
   minute for it.
 - Releases had no package for ARM, so a container there would have looked every hour and found nothing. From the next release on they have.
 
+**Tested on GitHub's machines, on Intel and ARM** (`scripts/try-update.mjs --container`, with a key and a server of its own):
+
+- The container found the new version at its start and went on as it within seconds. One Lootnap and one page ran afterwards, and the container itself
+  was not restarted.
+- A signed file that is no package was refused, and Lootnap went on.
+- A new container of the old image went on as the new version. One whose image is too old for that version kept its own, and refused the update.
+- A stop does not wait for a sign-in window or the download of an update that was left open (`container/test.sh`).
+
+**Not tried:** an update from a real release, and one while somebody has the page open in a browser. **A known limit:** a new version that ends right after
+its start is started over and over, and nobody gets a message.
+
 **Two things to know:** a container from before this has to be built anew once, and an update reaches containers with the first release after 0.3.0.
 
 ## Less memory while games are claimed (Dec 27 2026)
