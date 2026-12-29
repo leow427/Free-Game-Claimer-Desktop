@@ -48,9 +48,9 @@ COPY icons/icon.ico /opt/noVNC/app/images/icons/favicon.ico
 COPY icons/128x128@2x.png /opt/noVNC/login/logo.png
 # The stores' sign-ins are behind this page, so it has a login and HTTPS, and VNC, the base's second way in, is off.
 # KEEP_APP_RUNNING: Lootnap starts again if it ends, as after an update of itself. LOOTNAP_CONTAINER: its window is a web page (src/web.rs).
-# The number is that of the files here which Lootnap needs (FILES in src/container.rs).
+# The number is that of the files here which Lootnap asks for (src/container.rs).
 ENV SECURE_CONNECTION=1 WEB_AUTHENTICATION=1 WEB_AUTHENTICATION_USERNAME=lootnap VNC_LISTENING_PORT=-1 \
-    KEEP_APP_RUNNING=1 LOOTNAP_CONTAINER=1
+    KEEP_APP_RUNNING=1 LOOTNAP_CONTAINER=2
 RUN set-cont-env APP_NAME "Lootnap"
 # The base lets every window fill the desktop, without a title bar. Not one at work, whose page keeps the size it has on a computer.
 RUN sed-patch 's|^</applications>|  <application type="normal"><focus>yes</focus></application>\n  <application title="Lootnap: *"><maximized>false</maximized></application>\n</applications>|' \
@@ -62,7 +62,7 @@ LABEL org.opencontainers.image.title="Lootnap" \
 
 # The fake store (docs/claiming.md) in the finished image, on its desktop: container/play.sh
 FROM lootnap AS play
-RUN add-pkg gcc libc6-dev pkg-config libwebkit2gtk-4.1-dev dbus-daemon imagemagick iproute2
+RUN add-pkg gcc libc6-dev pkg-config libwebkit2gtk-4.1-dev dbus-daemon imagemagick iproute2 xvfb
 COPY --from=pages /usr/local/bin/node /usr/local/bin/node
 # The browser of whoever looks at Lootnap's page.
 COPY --from=pages /lootnap/node_modules/playwright-core /lootnap/node_modules/playwright-core

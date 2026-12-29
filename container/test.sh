@@ -90,6 +90,7 @@ page_and_window() {
     is "also behind a proxy without HTTPS" "$(visit "${socket[@]}" -m 2 -H "Origin: http://$at:5800" "$page/websockify")" 101
     is "a page at another port has none" "$(visit "${socket[@]}" -m 2 -H "Origin: https://$at:8080" "$page/websockify")" 403
     is "nor one without an address" "$(visit "${socket[@]}" -m 2 -H 'Origin: null' "$page/websockify")" 403
+    connected_computer
     is "another website cannot frame the page" "$(visit -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: cross-site' -H 'Sec-Fetch-Dest: iframe' "$page/index.html")" 403
     is "a link to the page works" "$(visit -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: cross-site' -H 'Sec-Fetch-Dest: document' "$page/")" 200
     is "no window is open for nothing" "$(windows a)" 0
@@ -123,6 +124,51 @@ PY
 
     is "other users of the server cannot look into the sign-ins" \
         "$(docker exec -u 4242:4242 "$name-a" sh -c 'ls /config/xdg/data/io.github.leow427.lootnap > /dev/null 2>&1 && echo open || echo closed')" closed
+}
+
+# A computer that is connected (docs/server.md): Lootnap itself in the role of one, then its key alone. Part of `page_and_window`.
+connected_computer() {
+    as_computer() { docker exec -u 1000:1000 -e LOOTNAP_DATA_DIR=/tmp/computer "$name-a" env -u LOOTNAP_CONTAINER lootnap "$@" 2>&1; }
+    value() { inside a python3 -c 'import json, sys; print(eval(sys.argv[2], {"it": json.loads(sys.argv[1])}))' "$1" "$2"; }
+    of_computer() { curl -sk -m 5 -H "x-lootnap-key: $key" "$@"; }
+    local link key id looks began
+    for path in / /web.js /start.js /events /call /check; do
+        is "/computer$path is closed without a key" "$(status "$page/computer$path")" 401
+        is "/computer$path is closed with a login alone" "$(visit -o /dev/null -w '%{http_code}' "$page/computer$path")" 401
+    done
+    for path in /computer/core/rfb.js /computer/vendor/pako/lib/zlib/inflate.js /computer/websockify; do
+        is "$path is closed without a key" "$(status -H 'Connection: Upgrade' -H 'Upgrade: websocket' "$page$path")" 302
+    done
+    is "nobody asks for a key from outside" "$(status "$page/computer-check") $(visit -o /dev/null -w '%{http_code}' "$page/computer-check")" "404 404"
+    is "a made-up word gets no key" "$(curl -sk -m 5 -H "$json" -d '{"word":"0","name":"x"}' "$page/computer/pair" | grep -c '"error"')" 1
+    link=$(value "$(visit -H "$json" -d '{"op":"addComputer"}' "$page/call")" 'it["value"]["word"] + "." + (it["value"]["certificate"] or "")')
+    link="$page/#connect=$link"
+    is "a link of another server connects nothing" "$(as_computer connect "${link%?????}00000")" \
+        "lootnap: Something else answers at the server's address, or the server has a new certificate."
+    is "a link connects a computer" "$(as_computer connect "$link")" "Connected to $at:5800. It does the claiming from now on."
+    is "which then claims nothing itself" "$(as_computer claim)" "lootnap: this computer is connected to a server, which does the claiming"
+    key=$(value "$(inside a cat /tmp/computer/server.json)" 'it["key"]')
+    is "the link counts once" "$(curl -sk -m 5 -H "$json" -d "{\"word\":\"$(sed 's/.*=\(.*\)\..*/\1/' <<< "$link")\",\"name\":\"x\"}" "$page/computer/pair" | grep -c "used before")" 1
+    for path in / /web.js /start.js /check /core/rfb.js /core/input/keysymdef.js /vendor/pako/lib/zlib/inflate.js; do
+        is "/computer$path is there for a computer" "$(of_computer -o /dev/null -w '%{http_code}' "$page/computer$path")" 200
+    done
+    is "a computer hears how the server is doing" "$(value "$(of_computer -H "$json" -d '{"op":"status"}' "$page/computer/call")" '"menu" in it["value"]')" True
+    is "a computer has the web socket" "$(of_computer "${socket[@]}" -m 2 "$page/computer/websockify")" 101
+    is "a computer cannot add another" "$(of_computer -H "$json" -d '{"op":"addComputer"}' "$page/computer/call" | grep -c '"error"')" 1
+    is "its key is no login" "$(of_computer -o /dev/null -w '%{http_code}' "$page/")" 302
+    is "the key is kept nowhere on the server" "$(inside a grep -rlF "$key" /config | wc -l)$(docker logs "$name-a" 2>&1 | grep -cF "$key")" 00
+    id=$(value "$(visit -H "$json" -d '{"op":"computers"}' "$page/call")" 'it["value"]["computers"][0]["id"]')
+    # One that is looking at the desktop.
+    of_computer "${socket[@]}" -m 30 "$page/computer/websockify" > "$work/looked" &
+    looks=$!
+    sleep 2
+    if kill -0 "$looks" 2> /dev/null; then ok "a computer goes on seeing the desktop"; else bad "a computer goes on seeing the desktop"; fi
+    began=$SECONDS
+    visit -o /dev/null -H "$json" -d "{\"op\":\"removeComputer\",\"id\":\"$id\"}" "$page/call"
+    wait "$looks"
+    if [ "$(cat "$work/looked")" = 101 ] && [ $((SECONDS - began)) -lt 10 ]; then ok "until it is removed"; else bad "until it is removed: $(cat "$work/looked"), $((SECONDS - began)) s"; fi
+    is "a computer that was removed is out" \
+        "$(of_computer -o /dev/null -w '%{http_code}' "$page/computer/") $(of_computer "${socket[@]}" -m 2 "$page/computer/websockify")" "401 302"
 }
 
 stop_and_start() {

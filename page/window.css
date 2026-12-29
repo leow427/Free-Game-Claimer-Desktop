@@ -181,6 +181,11 @@
   font-weight: 400;
 }
 
+/* A link is one long word. */
+.report-dialog textarea[spellcheck="false"] {
+  overflow-wrap: anywhere;
+}
+
 .report-dialog details {
   margin-top: 12px;
 }
@@ -213,6 +218,11 @@
 /* There while empty too: a screen reader tells only what changes in it. */
 .report-status:empty {
   margin-bottom: 0;
+}
+
+/* A computer that is connected to a server has nothing in the one for servers. */
+.group:empty {
+  display: none;
 }
 
 /* The welcome text is a list of steps. */

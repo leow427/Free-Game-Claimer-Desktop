@@ -41,8 +41,9 @@ function stop(): void {
 // An event stream does not say why it failed. The login may be over: then the web server sends the page there.
 async function tryAgain(): Promise<void> {
     try {
-        const { ok, type } = await fetch("/start.js", { redirect: "manual", cache: "no-store" });
-        if (type === "opaqueredirect") return location.reload();
+        const { ok, type, status } = await fetch("/start.js", { redirect: "manual", cache: "no-store" });
+        // 401: a connected computer was removed. Its window then says so.
+        if (type === "opaqueredirect" || status === 401) return location.reload();
         if (ok) return listen();
     } catch {
         // The server is away.

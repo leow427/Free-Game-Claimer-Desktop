@@ -26,7 +26,7 @@ use crate::storage::{BADGE_KEY, Change, INSTALLED_KEY, LAST_RUN_KEY, Storage, wr
 use crate::store_window::{self, SCHEME};
 use crate::tray::View;
 use crate::upstream::{UPSTREAM, https_host, store_host};
-use crate::{autostart, container, notify, report, tray};
+use crate::{autostart, container, news, notify, report, server, tray};
 
 /// From the tray.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -55,7 +55,7 @@ pub struct State {
     pub starts_at_login: Option<bool>,
 }
 
-const WINDOW: &str = "main";
+pub const WINDOW: &str = "main";
 const TITLE: &str = "Lootnap";
 const PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Lootnap</title>\
     <link rel=\"stylesheet\" href=\"/window.css\"><div id=\"root\"></div><script src=\"/window.js\"></script></html>";
@@ -70,7 +70,7 @@ const UNWATCHED_INTERVAL: Duration = Duration::from_secs(5);
 /// Between two looks at the container's desktop while it may have a window.
 const DESKTOP_INTERVAL: Duration = Duration::from_millis(500);
 /// The popup's own background, so that nothing flashes before the page is there.
-const BACKGROUND: Color = Color(0x1f, 0x20, 0x23, 0xff);
+pub const BACKGROUND: Color = Color(0x1f, 0x20, 0x23, 0xff);
 /// The tray's word for it, not storage's: a run that was killed leaves that set.
 pub const IS_CLAIMING_KEY: &str = "local:isClaiming";
 /// For the switch of page/window-start-at-login.tsx. Not in storage either: the system has it.
@@ -208,10 +208,14 @@ pub fn run(context: tauri::Context, storage: Storage, log_path: PathBuf) -> ! {
 /// In the container: the page for the user's browsers, on a socket for the container's web server.
 #[cfg(unix)]
 pub fn serve(storage: Storage, log_path: PathBuf) -> ! {
-    let socket = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("the container has a folder for it")).join("lootnap.sock");
-    // Of the process before this one.
-    let _ = std::fs::remove_file(&socket);
-    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("the page has its socket");
+    let sockets = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("the container has a folder for it"));
+    let listen = |name: &str| {
+        let socket = sockets.join(name);
+        // Of the process before this one.
+        let _ = std::fs::remove_file(&socket);
+        std::os::unix::net::UnixListener::bind(&socket).expect("the page has its sockets")
+    };
+    let (listener, viewers) = (listen("lootnap.sock"), listen("lootnap-desktop.sock"));
     let (events, received) = mpsc::channel();
     let words = events.clone();
     std::thread::spawn(move || {
@@ -227,7 +231,10 @@ pub fn serve(storage: Storage, log_path: PathBuf) -> ! {
         });
         std::process::exit(0);
     });
-    std::thread::spawn(move || crate::web::serve(&listener, &events));
+    let computers = crate::computers::Computers::open(log_path.parent().expect("the log is in the data folder"));
+    let desktop = computers.desktop.clone();
+    std::thread::spawn(move || desktop.serve(&viewers));
+    std::thread::spawn(move || crate::web::serve(&listener, &events, computers));
     MainWindow::new(None, storage, log_path, State::default()).run(&received);
     std::process::exit(1)
 }
@@ -237,7 +244,7 @@ fn read_words(mut take: impl FnMut(Word)) {
     std::io::stdin().lock().lines().map_while(Result::ok).filter_map(|line| serde_json::from_str(&line).ok()).for_each(&mut take);
 }
 
-fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
+pub fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
     std::thread::spawn(move || {
         read_words(|word| {
             let event = match word {
@@ -406,6 +413,7 @@ impl MainWindow {
             // With nobody at the container's page there is nothing to show.
             let is_watched = self.app.is_some() || !self.pages.is_empty();
             match received.recv_timeout(if is_watched { REFRESH_INTERVAL } else { UNWATCHED_INTERVAL }) {
+                Ok(WindowEvent::Call(call, reply)) if self.app.is_some() && call["op"] == "connectServer" => self.connect_server(&call, reply),
                 Ok(WindowEvent::Call(call, reply)) => {
                     let result = self.answer(&call);
                     reply(result);
@@ -590,6 +598,20 @@ impl MainWindow {
         })
     }
 
+    /// Of page/window-server.tsx. Not here: the server may take its time. The tray then has this window make way for the server's page.
+    fn connect_server(&self, call: &Value, reply: Reply) {
+        let link = call["link"].as_str().unwrap_or_default().to_string();
+        let data_dir = self.log_path.parent().expect("the log is in the data folder").to_path_buf();
+        std::thread::spawn(move || {
+            let connected = server::connect(&link, &data_dir);
+            let is_connected = connected.is_ok();
+            reply(connected.map(|server| json!(server.name())));
+            if is_connected {
+                let _ = tell_tray("connected");
+            }
+        });
+    }
+
     /// The calls of page/window-browser.ts, page/window-storage.ts, page/window-report.tsx and page/window.ts, and those
     /// upstream's alarm rules make through the background's stand-ins.
     fn answer(&mut self, call: &Value) -> Result<Value, String> {
@@ -657,13 +679,7 @@ impl MainWindow {
                 Destination::Browser(url) => match &self.app {
                     // It is the user's browser that asks, and opens it itself.
                     None => Ok(json!(url)),
-                    Some(_app) => {
-                        #[cfg(target_os = "linux")]
-                        tray::xdg_open(&url, activation_token(_app).as_deref()).map_err(|error| error.to_string())?;
-                        #[cfg(not(target_os = "linux"))]
-                        tray::open_in_browser(&url);
-                        Ok(Value::Null)
-                    }
+                    Some(app) => open_in_browser(app, &url),
                 },
             },
             // The container's page, with what it has of the menu.
@@ -679,6 +695,8 @@ impl MainWindow {
                 }
                 Ok(json!(is_open))
             }
+            // Of a connected computer (src/server.rs), every half a minute.
+            "status" => Ok(json!(server::Status { version: env!("CARGO_PKG_VERSION").into(), now: now_ms(), menu: self.menu.clone(), news: news::kept() })),
             "report" => {
                 let draft: report::Draft = serde_json::from_value(call["draft"].clone()).map_err(|error| error.to_string())?;
                 let log = draft.includes_log.then(|| attempts::newest_lines(&self.log_path, report::MAX_LOG_BYTES).unwrap_or_default());
@@ -727,6 +745,15 @@ fn clock() -> Option<&'static str> {
 #[cfg(not(target_os = "linux"))]
 fn clock() -> Option<&'static str> {
     None
+}
+
+/// For a click in a window of `app`'s. `page`: as for the tray's own.
+pub fn open_in_browser(_app: &AppHandle, page: &str) -> Result<Value, String> {
+    #[cfg(target_os = "linux")]
+    tray::xdg_open(page, activation_token(_app).as_deref()).map_err(|error| error.to_string())?;
+    #[cfg(not(target_os = "linux"))]
+    tray::open_in_browser(page);
+    Ok(Value::Null)
 }
 
 /// Has a program that a click in this window starts come to the front. Without it GNOME leaves an open browser where it is.
@@ -801,13 +828,17 @@ fn destination(address: &str, storage: &Storage) -> Option<Destination> {
 }
 
 /// Gives the file's name.
-fn save_csv(text: &str) -> Result<String, String> {
+pub fn save_csv(text: &str) -> Result<String, String> {
     let directory = dirs::download_dir().ok_or("no Downloads folder")?;
     // Its name is upstream's.
     let mut names = std::iter::once("claimed-games.csv".into()).chain((2..).map(|n| format!("claimed-games {n}.csv")));
     let name: String = names.find(|name| !directory.join(name).exists()).expect("the names never end");
     write_private(&directory.join(&name), text).map(|()| name).map_err(|error| error.to_string())
 }
+
+/// For src/server/acceptance.rs.
+#[cfg(all(test, unix))]
+pub use tests::served;
 
 #[cfg(test)]
 mod tests {
@@ -983,7 +1014,7 @@ mod tests {
     }
 
     /// The container's page as its own process has it: where what happens goes.
-    fn served(storage: Storage) -> Sender<WindowEvent> {
+    pub fn served(storage: Storage) -> Sender<WindowEvent> {
         let (events, received) = mpsc::channel();
         let main = MainWindow::new(None, storage, PathBuf::new(), State::default());
         std::thread::spawn(move || main.run(&received));

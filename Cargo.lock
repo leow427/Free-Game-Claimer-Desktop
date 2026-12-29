@@ -1765,6 +1765,8 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "objc2-user-notifications",
+ "ring",
+ "rustls-platform-verifier",
  "semver",
  "serde",
  "serde_json",
@@ -1772,6 +1774,8 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-updater",
  "tauri-winrt-notification",
+ "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]

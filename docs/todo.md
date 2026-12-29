@@ -96,6 +96,8 @@ Claim now and scheduled runs include it from then on.
   2026). Open: a claim, which a scheduled run can make with Epic's next free game, and the other stores. It is a Linux test machine too, so it can answer the items around this one.
 - [ ] **The container's page on a real phone** (**owner**): the keyboard, scrolling with two fingers and the edges of the screen in a store's window.
   The fake store plays a phone's size and its taps, not its keyboard.
+- [ ] **A computer connected to a real server** ([server.md](server.md)): the owner's Mac and their server, which needs its image built anew once
+  (**owner** decides when). Then Windows, a tailnet's address, and a captcha solved in the computer's window.
 - [ ] **Publish the container's image** (**owner** decides), built anew every week for the browser engine's fixes. Until then the compose
   file builds it on the user's server. Lootnap itself is updated without it.
 - [ ] **See a container update itself from a real release** ([container.md](container.md#7-lootnap-updates-itself)): the first after 0.3.0. The owner's own
@@ -245,6 +247,12 @@ Solved, but each cost time and could again.
   itself after an update, systemd ends the new one together with the service of the old one.
 - Lootnap in a container can be newer than its image. What it needs of the image's own files has a number, in `src/container.rs` and in the
   `Dockerfile`: whoever changes such a file so that Lootnap depends on it raises both, or running containers break at their next update.
+  For a thing Lootnap can do without, only that thing asks for the newer image: a higher number keeps every older container from all further updates.
+- noVNC's folder `core` loads files from `vendor` beside it. Without them the whole library fails to load, and the page tries again every second without a word.
+- The web server's `auth_request` looks at a web socket only as it opens. What is open stays open, whatever is taken away from the user meanwhile.
+- The page shows every window on the container's desktop whose title does not start with "Lootnap: ". So whatever else a test opens needs a display of its own.
+- The page of a connected computer is at `http://127.0.0.1`, with the server's own content security policy. What works in a browser at the container, such as a
+  download from a `blob:` address, can be closed there or do nothing: a webview has no downloads and no tabs.
 - A `docker stop` in the first seconds of a start is not heard: the base's start scripts take no signal, so Docker kills the container after its
   grace period. Lootnap does not run by then, so nothing is lost.
 - Chrome sends no `Sec-Fetch-Site` when a page opens a web socket, only `Origin`. Cookies do not tell ports apart, so without a look at that one

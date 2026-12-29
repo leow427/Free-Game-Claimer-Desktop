@@ -10,11 +10,12 @@ export const hasCallsWaiting = (): boolean => callsWaiting > 0;
 // The last call that was work to do: saying that there is none is not.
 export const lastCallAt = (): number => calledAt;
 
-export async function call<T = any>(op: string, args: Record<string, unknown> = {}): Promise<T> {
+// `path`: who answers it. The window of a computer that is connected to a server has two (src/server/tunnel.rs).
+export async function call<T = any>(op: string, args: Record<string, unknown> = {}, path = "/call"): Promise<T> {
     callsWaiting++;
     if (op !== "idle") calledAt = Date.now();
     try {
-        const response = await nativeFetch("/call", { method: "POST", headers: { "Content-Type": "application/json" }, body: toJson({ op, ...args }) });
+        const response = await nativeFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: toJson({ op, ...args }) });
         // To the login: the one for the container's page is over. The page asks for it when it loads.
         if (response.redirected) location.reload();
         const { value, error } = await response.json();

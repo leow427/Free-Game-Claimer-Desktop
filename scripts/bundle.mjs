@@ -113,6 +113,18 @@ const startAtLogin = {
     },
 };
 
+// Upstream's settings get one more group, the last: Lootnap's own, for a server.
+const serverSettings = {
+    name: "lootnap-server-settings",
+    setup(build) {
+        change(build, "Settings.tsx", (text, file) => {
+            const last = "<PrimeGamingSettings/>";
+            const contents = replaceOnce(text, last, `${last}</section><section className="group"><ServerSettings/>`, file);
+            return `import { ServerSettings } from ${JSON.stringify(path.join(root, "page", "window-server.tsx"))};\n${contents}`;
+        });
+    },
+};
+
 // In the container upstream's note on stores that are signed out becomes the page's menu, which has them and more.
 const webMenu = {
     name: "lootnap-web-menu",
@@ -334,7 +346,7 @@ await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);
 const windowOptions = {
-    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, problemReport],
+    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, serverSettings, problemReport],
     alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
     jsx: "automatic",
     jsxImportSource: "preact",

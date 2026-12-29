@@ -290,6 +290,76 @@ button {
   margin: 0;
 }
 
+/* ---------- Computers, in Settings ---------- */
+
+.computers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.computers h3 {
+  margin: 0;
+  font-size: inherit;
+  cursor: default;
+}
+
+.computers ul,
+.computer-link {
+  width: 100%;
+}
+
+.computers ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.computers li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 6px;
+}
+
+.computers li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.computers small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.computer-link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.computer-link label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.computer-link input {
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
 /* ---------- Games ---------- */
 
 .game-card {

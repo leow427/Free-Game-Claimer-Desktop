@@ -59,7 +59,8 @@ Telegram, email and [many more](https://github.com/caronc/apprise/wiki). When a 
 **To meet few captchas:**
 
 - Run it at home, on the connection you use the stores with, and not through a VPN. On a rented server it may work, at your own risk.
-- Use Lootnap in one place only. If it also runs on your computer, turn off the same stores there.
+- Use Lootnap in one place only. If it also runs on your computer, [connect it to the server](#see-your-server-from-your-computer), or turn off
+  the same stores there.
 - Leave the claiming to Lootnap. It keeps Epic's claims hours apart; Claim now takes all games at once, and Epic then asks for captchas.
 - Set your own time zone, and tick "Remember me" when you sign in.
 
@@ -70,6 +71,18 @@ leave it out of backups that others can read.
 with the browser engine that opens the stores. So build that anew every month or two, and when Lootnap says that it couldn't install a new
 version or its page only ever says that it is starting: `docker compose build --pull --no-cache && docker compose up -d`. If you set yours
 up before Dec 30 2026, do it once now: that one doesn't update itself yet.
+
+#### See your server from your computer
+
+Lootnap on your Mac or PC can show your server and control it. It then **claims nothing itself**, not even while the server is off.
+
+1. On the server's page, choose Settings and **Add a computer**, and copy the link. It works once and for ten minutes.
+2. In Lootnap on your computer, choose Settings and **Use a Lootnap server**, and paste it.
+
+Lootnap's window is now your server's page, and the gift box's menu says how the server is doing. If the server doesn't answer, the menu says so, and
+after half a day you get a notification. Away from home it works as far as the server's address does, with Tailscale for example. To
+go back, choose Disconnect in the menu. Is a computer lost or sold? Choose Remove next to it on the server's page. **This is new** and hasn't been
+used at a real home yet. The server needs an image from Dec 30 2026 or later.
 
 ## Use
 
@@ -130,7 +143,7 @@ Choose **Report a bug** at the top of the window, or in the gift box's menu. You
 - **It never buys anything.** It only places orders that cost nothing. If a checkout shows a price, it stops.
 - **It never sees your passwords.** You type them into the store's own page.
 - **Lootnap sends nothing to anyone else by itself.** It talks to the stores you use and to GitHub, where it looks for a new version
-  once a day. There are no statistics and no account with Lootnap.
+  once a day, and to your own Lootnap server if you connected one. There are no statistics and no account with Lootnap.
 - **A bug report goes only when you send one.** It reaches Lootnap's developer through [Formspree](https://formspree.io), a form
   service that, like any website, sees your IP address. The form shows the whole text first, and it's anonymous unless you add
   your email.

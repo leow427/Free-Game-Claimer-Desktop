@@ -202,6 +202,68 @@ export const cases = [
         await keyboard.up("Meta");
         await user.holds(window, "Password", ACCOUNT.password);
     }),
+    onPage("a computer that is connected", {}, async ({ store, app, visitor }) => {
+        store.games = [epicGame("Lantern Keeper")];
+        await visitor.signIn();
+        await visitor.button("Add a computer").click();
+        const link = await visitor.page.locator(".computer-link input").inputValue();
+        await visitor.picture("a link for a computer");
+
+        const computer = await app.another();
+        const { user } = computer;
+        try {
+            const run = computer.start([], rested());
+            const own = await user.window("Lootnap", 60_000);
+            await user.click(own, "Use a Lootnap server");
+            await user.type(own, "Link from the server's page", `${link}0`);
+            await user.click(own, "Connect");
+            await user.reads(own, "That is no link to connect with.");
+            await user.type(own, "Link from the server's page", link);
+            await computer.show("connect to a server");
+            await user.click(own, "Connect");
+
+            const window = await user.window("Lootnap on 127.0.0.1:5800", 60_000);
+            await until("its own window to make way", async () => (await user.windows()).length === 1);
+            await user.reads(window, "Free Games");
+            ok(!(await user.read(window)).includes("Add a computer"), "a computer can add another");
+            await visitor.button("Add a computer").waitFor();
+            await visitor.page.getByRole("button", { name: /^Remove / }).waitFor();
+
+            // The way of the desktop's picture to a computer. The button is grey until the picture is there.
+            await user.click(window, "Open Epic Games");
+            await user.click(window, "Paste", 60_000);
+            await computer.show("a store's window on a connected computer");
+            await user.click(window, "Close window");
+            await visitor.panel(false);
+
+            await user.click(window, "Claim now");
+            await user.reads(window, "Last run, less than an hour ago: claimed: Lantern Keeper", RUN_MS);
+            await computer.show("the window of a connected computer");
+            deepEqual(store.orders, ["lantern-keeper"]);
+            const menuSays = (text) => until(`"${text}" in the menu`, async () => (await user.menu()).some(({ label }) => label.includes(text)), 60_000, 1000);
+            await menuSays("Connected to 127.0.0.1:5800");
+            await menuSays("claimed: Lantern Keeper");
+            ok(![...user.processes].some(({ name }) => name === "claim"), "the computer claimed too");
+            await user.click(window, "GitHub");
+            await until("the computer's browser", () => user.opened.some((address) => address.startsWith("https://github.com/")));
+
+            await visitor.page.getByRole("button", { name: /^Remove / }).click();
+            await user.reads(window, "This computer was removed on the server's page.");
+            await menuSays("This computer was removed on the server's page");
+            await user.choose("Disconnect from 127.0.0.1:5800", "Disconnect, and claim on this computer again");
+            await user.gone("Lootnap on");
+            await user.reads(await user.window("Lootnap"), "Use a Lootnap server");
+            await user.choose("Quit");
+            equal(await run.ended, 0);
+        } catch (error) {
+            // The report on a case that failed has only the other copy's.
+            console.error(await user.describe());
+            throw error;
+        } finally {
+            await computer.stop();
+            await computer.remove();
+        }
+    }),
     onPage("a window the user closes, and a bug report", {}, async ({ store, user, visitor }) => {
         // As Safari does it: a tab opens only straight from the click.
         await visitor.page.addInitScript(() => {

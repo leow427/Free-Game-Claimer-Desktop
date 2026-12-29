@@ -9,6 +9,9 @@ use serde::Serialize;
 /// itself in an image that stays as it is, so raise this and LOOTNAP_CONTAINER in container/Dockerfile together whenever Lootnap would
 /// not work with the files from before. An older image then keeps the Lootnap it has, and says that there is a new one.
 const FILES: u32 = 1;
+/// The same for a thing Lootnap can do without: the web server lets computers in (docs/server.md). So only that one asks for a newer image.
+#[cfg(any(unix, test))]
+const FILES_FOR_COMPUTERS: u32 = 2;
 
 /// Said by container/Dockerfile.
 pub fn is_inside() -> bool {
@@ -17,11 +20,16 @@ pub fn is_inside() -> bool {
 
 /// Whether the image around this Lootnap lacks what it needs.
 pub fn is_image_too_old() -> bool {
-    std::env::var("LOOTNAP_CONTAINER").is_ok_and(|files| lacks_files(&files))
+    std::env::var("LOOTNAP_CONTAINER").is_ok_and(|files| lacks_files(&files, FILES))
 }
 
-fn lacks_files(files: &str) -> bool {
-    files.parse::<u32>().map_or(true, |files| files < FILES)
+#[cfg(unix)]
+pub fn is_image_too_old_for_computers() -> bool {
+    std::env::var("LOOTNAP_CONTAINER").is_ok_and(|files| lacks_files(&files, FILES_FOR_COMPUTERS))
+}
+
+fn lacks_files(files: &str, needed: u32) -> bool {
+    files.parse::<u32>().map_or(true, |files| files < needed)
 }
 
 /// How the title of a claim run's window starts while it needs nobody.
@@ -85,9 +93,11 @@ mod tests {
 
     #[test]
     fn an_older_image_lacks_what_this_lootnap_needs() {
-        assert!(!lacks_files(&FILES.to_string()) && !lacks_files(&(FILES + 1).to_string()));
-        assert!(lacks_files(&(FILES - 1).to_string()) && lacks_files("true"));
-        let own = format!("LOOTNAP_CONTAINER={FILES}");
+        for needed in [FILES, FILES_FOR_COMPUTERS] {
+            assert!(!lacks_files(&needed.to_string(), needed) && !lacks_files(&(needed + 1).to_string(), needed));
+            assert!(lacks_files(&(needed - 1).to_string(), needed) && lacks_files("true", needed));
+        }
+        let own = format!("LOOTNAP_CONTAINER={}", FILES.max(FILES_FOR_COMPUTERS));
         assert!(include_str!("../container/Dockerfile").split_whitespace().any(|word| word == own), "the image of this very Lootnap");
     }
 
