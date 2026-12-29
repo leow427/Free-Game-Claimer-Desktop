@@ -171,6 +171,10 @@ fixes, so the README asks for a new image every month or two.
 number in `src/container.rs` (`FILES`) and in the `Dockerfile` (`LOOTNAP_CONTAINER`). An older image then keeps the Lootnap it has, and
 sends a message once a day that it has to be built anew.
 
+**If a new version ends right after its start,** the container starts it over and over: the page goes on saying that Lootnap is starting, and no
+message comes, since nothing is left that could send one. A version that cannot even say its number is not put in place, so this takes one that
+breaks later. A new image helps once a repaired version is out. Until then, go back:
+
 **To go back to the image's own version,** stop the container and delete `versions` in `data/xdg/data/io.github.leow427.lootnap`. The next look
 brings the newest release again.
 

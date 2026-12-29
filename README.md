@@ -68,8 +68,8 @@ leave it out of backups that others can read.
 
 **Lootnap updates itself there too,** once a day if there is a new version, and your sign-ins stay. What it can't update is the image around it,
 with the browser engine that opens the stores. So build that anew every month or two, and when Lootnap says that it couldn't install a new
-version: `docker compose build --pull --no-cache && docker compose up -d`. If you set yours up before Dec 30 2026, do it once now: that one
-doesn't update itself yet.
+version or its page only ever says that it is starting: `docker compose build --pull --no-cache && docker compose up -d`. If you set yours
+up before Dec 30 2026, do it once now: that one doesn't update itself yet.
 
 ## Use
 
