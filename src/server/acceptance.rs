@@ -246,6 +246,27 @@ fn the_window_and_nobody_else_sees_the_servers_page() {
 }
 
 #[test]
+fn a_computer_can_have_the_page_of_a_browser() {
+    let home = Home::new("wide");
+    connect(&home.link(&home.certificate), &home.dir).unwrap();
+    set_wide(true, &home.dir).unwrap();
+    let Some(Connection::To(server)) = connection(&home.dir) else { panic!("connected") };
+    let listener = tauri::async_runtime::block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let tunnel = Tunnel { client: Some(Client::new(server)), word: "word".into(), own: Box::new(|_| Ok(Value::Null)) };
+    tauri::async_runtime::spawn(async move { Arc::new(tunnel).serve(listener).await });
+    let get = |path: &str| browse(port, &format!("GET {path} HTTP/1.1\nHost: 127.0.0.1\nCookie: lootnap=word\n\n"), "");
+    // What is of this computer comes after what is of the server here too.
+    let scripts = ["start", "own", "web"].map(|name| format!("<script src=\"/{name}.js\"></script>")).concat();
+    assert!(get("/").ends_with(&format!("<link rel=\"stylesheet\" href=\"/web.css\"><div id=\"root\"></div>{scripts}</html>")));
+    for bundle in ["web.js", "web.css"] {
+        let bundled = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("dist").join(bundle)).unwrap();
+        assert!(get(&format!("/{bundle}")).ends_with(&bundled), "{bundle}");
+    }
+    assert!(get("/store").contains("/store.js"), "a store's window is the same");
+}
+
+#[test]
 fn the_server_hears_that_the_window_was_closed() {
     let home = Home::new("closed");
     let server = connect(&home.link(&home.certificate), &home.dir).unwrap();

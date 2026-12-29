@@ -13,7 +13,7 @@ can still be changed.
   somebody who is not in front of it.
 - A computer is connected by the server's address and a link that counts once. Not by a code as RustDesk has it.
 - **Lootnap's window on a connected computer looks as it did before, and is the same window.** The first version opened the wide page of a browser in a new
-  one.
+  one. Whoever likes that page more can have it, with a switch in the settings, and it comes in the same window too.
 
 ## Why an address and not a code
 
@@ -68,10 +68,14 @@ The window of a connected computer is the one it had before, and looks the same:
 (`Shown` in `src/window.rs`), while it is open. Only the last group of the settings is another. It says which server does the claiming, and how to
 disconnect.
 
+**"Wide layout"** in that group shows the page of a browser instead, with its menu of the stores beside it, and makes the window wide enough for it. A store's window
+then comes up in that page and not in one of its own. The choice is this computer's: it is in its `server.json` (`is_wide`), so a changed one is another
+connection, for which the window already loads its page anew. The next connection starts without it. The same switch leads back.
+
 What it shows is the server's, not the computer's own Lootnap. So it always fits the server's version, and whatever the extension
 gets is there once the server has it (the main rule in [AGENTS.md](../AGENTS.md)). Lootnap's page exists twice, then: in a browser it is wide and has a menu
 beside it (`page/web.ts`), since there is no icon with one. A computer has that icon, so for its key the same addresses give the ordinary window's page
-(`page/window.ts` with `page/computer.ts`).
+(`page/window.ts` with `page/computer.ts`), and that of a browser at `/computer/wide`.
 
 **A store's window** is on the server's desktop, and on the computer it opens as a window of its own as well (`page/store.tsx`), as soon as one there needs the
 user. It goes by itself when none does any more. Whoever closes it closes the one on the server. A click in the menu or in Lootnap's window is what opens it, or
@@ -132,7 +136,8 @@ On GitHub, with every pull request:
 - **`src/server/acceptance.rs`:** link, certificate, key, tunnel and page together, and that nothing at all goes to a server with another certificate.
 - **`container/test.sh`,** in the real image: what is closed without a key, Lootnap itself as the computer, and that a removal ends what is open.
 - **`fake-store/cases/page.mjs`, "a computer that is connected",** in the real image, with a screen of its own for the computer: from the link on the page to a
-  store's window and a claim in the computer's window, and out again. Its window is the same one from the first to the last step.
+  store's window and a claim in the computer's window, and out again. Its window is the same one from the first to the last step, also as "Wide layout" goes on
+  and off.
 
 **At the owner's:** a Mac is connected to the container on their server, two machines, and showed its page. That was the first version.
 

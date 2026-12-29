@@ -79,7 +79,8 @@ Lootnap on your Mac or PC can show your server and control it. It then **claims 
 1. On the server's page, choose Settings and **Add a computer**, and copy the link. It works once and for ten minutes.
 2. In Lootnap on your computer, choose Settings and **Use a Lootnap server**, and paste it.
 
-Lootnap looks as before, but its window and the gift box's menu now show and control your server. If the server doesn't answer, the menu says so, and
+Lootnap looks as before, but its window and the gift box's menu now show and control your server. **Wide layout** at the end of Settings shows
+it as a browser does. If the server doesn't answer, the menu says so, and
 after half a day you get a notification. Away from home it works as far as the server's address does, with Tailscale for example. To
 go back, choose Disconnect in the menu. Is a computer lost or sold? Choose Remove next to it on the server's page. **This is new** and hasn't been
 used at a real home yet. The server needs an image from Dec 30 2026 or later.

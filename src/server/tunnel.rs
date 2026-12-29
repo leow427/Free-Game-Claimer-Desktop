@@ -104,6 +104,7 @@ impl Tunnel {
     /// As the server sent it, or why there is none.
     async fn whole_page(&self, path: &str) -> Result<Vec<u8>, String> {
         let client = self.client.as_ref().ok_or("The connection to your server is damaged")?;
+        let path = if path == "/" && client.server.is_wide { "/wide" } else { path };
         let answer = client.request("GET", path.trim_start_matches('/'), "", "").await.map_err(|trouble| trouble.to_string())?;
         if answer.status == 200 {
             return Ok(answer.whole);

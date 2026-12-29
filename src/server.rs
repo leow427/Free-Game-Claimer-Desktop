@@ -41,6 +41,9 @@ pub struct Server {
     /// The SHA-256 of its certificate. None: only one that the system trusts will do.
     certificate: Option<String>,
     key: String,
+    /// The window shows its page as a browser does, wide and with the stores beside it. The next connection starts without.
+    #[serde(default)]
+    is_wide: bool,
 }
 
 /// Of which nothing may be printed: the key.
@@ -114,8 +117,16 @@ pub fn connect(link: &str, data_dir: &Path) -> Result<Server, String> {
     let (mut server, word) = invitation(link)?;
     let answer = Client::new(server.clone()).ask("pair", &json!({ "word": word, "name": computer_name() }));
     server.key = answer.map_err(|trouble| hint(&trouble))?["key"].as_str().filter(|key| secret::is_one(key)).ok_or(NO_LINK)?.into();
-    write_private(&data_dir.join(FILE), &json!(server).to_string()).map_err(|error| format!("The connection was not stored: {error}"))?;
+    server.store(data_dir)?;
     Ok(server)
+}
+
+/// The user's choice in the settings (page/window-server.tsx).
+pub fn set_wide(is_wide: bool, data_dir: &Path) -> Result<(), String> {
+    match connection(data_dir) {
+        Some(Connection::To(server)) => Server { is_wide, ..server }.store(data_dir),
+        _ => Err("this computer is connected to no server".into()),
+    }
 }
 
 /// This computer claims again from now on. The server hears of it if it can.
@@ -151,7 +162,7 @@ fn invitation(link: &str) -> Result<(Server, String), &'static str> {
         return Err(NO_LINK);
     };
     let certificate = Some(certificate.to_string()).filter(|certificate| !certificate.is_empty());
-    let server = Server { host: host.trim_matches(['[', ']']).into(), port, certificate, key: String::new() };
+    let server = Server { host: host.trim_matches(['[', ']']).into(), port, certificate, key: String::new(), is_wide: false };
     Ok((server, word.into()))
 }
 
@@ -160,6 +171,10 @@ impl Server {
     pub fn name(&self) -> String {
         let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
         if self.port == 443 { host } else { format!("{host}:{}", self.port) }
+    }
+
+    fn store(&self, data_dir: &Path) -> Result<(), String> {
+        write_private(&data_dir.join(FILE), &json!(self).to_string()).map_err(|error| format!("The connection was not stored: {error}"))
     }
 
     /// Tells two connections apart, and gives nothing away.
@@ -230,7 +245,7 @@ mod tests {
         let data_dir = std::env::temp_dir().join(format!("lootnap-server-test-{}", std::process::id()));
         std::fs::create_dir_all(&data_dir).unwrap();
         assert_eq!(connection(&data_dir), None);
-        let server = Server { host: "a".into(), port: 1, certificate: None, key: word() };
+        let server = Server { host: "a".into(), port: 1, certificate: None, key: word(), is_wide: false };
         std::fs::write(data_dir.join(FILE), json!(server).to_string()).unwrap();
         assert_eq!(connection(&data_dir), Some(Connection::To(server.clone())));
         assert!(!format!("{server:?}").contains(&word()));
@@ -240,6 +255,22 @@ mod tests {
         }
         disconnect(&Connection::Damaged, &data_dir).unwrap();
         assert_eq!(connection(&data_dir), None);
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[test]
+    fn the_wide_window_is_a_choice_that_ends_with_the_connection() {
+        let data_dir = std::env::temp_dir().join(format!("lootnap-server-test-{}-wide", std::process::id()));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        assert!(set_wide(true, &data_dir).is_err());
+        assert_eq!(connection(&data_dir), None, "it connects nobody");
+        // From before there was a choice.
+        std::fs::write(data_dir.join(FILE), json!({ "host": "a", "port": 1, "certificate": null, "key": word() }).to_string()).unwrap();
+        let Some(Connection::To(narrow)) = connection(&data_dir) else { panic!("connected") };
+        assert!(!narrow.is_wide);
+        set_wide(true, &data_dir).unwrap();
+        let wide = Server { is_wide: true, ..narrow.clone() };
+        assert_eq!((connection(&data_dir), wide.id()), (Some(Connection::To(wide.clone())), narrow.id()));
         std::fs::remove_dir_all(data_dir).unwrap();
     }
 

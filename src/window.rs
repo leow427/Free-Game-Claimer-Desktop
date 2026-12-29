@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use tauri::http::{Response, header};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, RunEvent, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalRect, PhysicalSize, RunEvent, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::attempts::{self, now_ms};
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
@@ -166,7 +166,7 @@ impl Shown {
                 let state = State { starts_at_login, ..State::default() };
                 Shown::Own(Box::new(MainWindow::new(Some(app.clone()), open_storage(), log_path.into(), state)))
             }
-            Some(connection) => Shown::Server(Box::new(ServerPage::new(app, connection, starts_at_login))),
+            Some(connection) => Shown::Server(Box::new(ServerPage::new(app, connection, starts_at_login, data_dir(log_path)))),
         }
     }
 
@@ -176,6 +176,14 @@ impl Shown {
         match self {
             Shown::Own(_) => Url::parse(&own).expect("Lootnap's own address is valid"),
             Shown::Server(server) => server.address(),
+        }
+    }
+
+    /// Of the window, until the user makes it another.
+    fn size(&self) -> LogicalSize<f64> {
+        match self {
+            Shown::Server(server) if server.is_wide() => LogicalSize::new(1100.0, 760.0),
+            _ => LogicalSize::new(360.0, 680.0),
         }
     }
 
@@ -195,6 +203,28 @@ fn data_dir(log_path: &Path) -> &Path {
 /// Whether the main window may go there. `port`: the one its page comes from, or 0 for this computer's own.
 fn may_go_to(url: &Url, port: u16) -> bool {
     if port == 0 { store_window::is_own_page(url) } else { server::window::is_from(url, port) }
+}
+
+/// Where the page of a window goes that is to be `wanted` large, and how large it can be: in the middle of the screen's `area` and not over
+/// its edges. `frame`: what the window has around its page.
+fn in_the_middle(area: &PhysicalRect<i32, u32>, frame: PhysicalSize<u32>, wanted: PhysicalSize<u32>) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+    let fit = |start: i32, room: u32, frame: u32, wanted: u32| {
+        let length = wanted.min(room.saturating_sub(frame));
+        (start + (room.saturating_sub(length + frame) / 2) as i32, length)
+    };
+    let (x, width) = fit(area.position.x, area.size.width, frame.width, wanted.width);
+    let (y, height) = fit(area.position.y, area.size.height, frame.height, wanted.height);
+    (PhysicalPosition::new(x, y), PhysicalSize::new(width, height))
+}
+
+/// For another page than the one it was made for. A window that fills the screen stays as it is.
+fn resize(window: &WebviewWindow, size: LogicalSize<f64>) -> tauri::Result<()> {
+    let Some(screen) = window.current_monitor()?.filter(|_| !window.is_fullscreen().unwrap_or(false)) else { return Ok(()) };
+    let (outer, inner) = (window.outer_size()?, window.inner_size()?);
+    let frame = PhysicalSize::new(outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
+    let (position, size) = in_the_middle(screen.work_area(), frame, size.to_physical(screen.scale_factor()));
+    window.set_size(size)?;
+    window.set_position(position)
 }
 
 /// `log_path`: the attempt log, for a bug report.
@@ -236,9 +266,10 @@ pub fn run(context: tauri::Context, open_storage: impl Fn() -> Storage + Send + 
             let mut shown = Shown::new(&handle, &open_storage, &log_path);
             let port = Arc::new(AtomicU16::new(shown.address().port().unwrap_or(0)));
             let allowed = port.clone();
+            let mut size = shown.size();
             let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(shown.address()))
                 .title(TITLE)
-                .inner_size(360.0, 680.0)
+                .inner_size(size.width, size.height)
                 .min_inner_size(360.0, 320.0)
                 // A small or enlarged screen may be lower than that. Windows would then still place it too far down.
                 .prevent_overflow()
@@ -270,6 +301,10 @@ pub fn run(context: tauri::Context, open_storage: impl Fn() -> Storage + Send + 
                     shown.run(&received, &log_path);
                     shown = Shown::new(&handle, &open_storage, &log_path);
                     port.store(shown.address().port().unwrap_or(0), Ordering::Relaxed);
+                    if shown.size() != size {
+                        size = shown.size();
+                        let _ = resize(&window, size);
+                    }
                     let _ = window.navigate(shown.address());
                 }
             });
@@ -958,6 +993,17 @@ mod tests {
             Some(Destination::Browser(url)) => url,
             other => panic!("{address}: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_window_of_another_size_is_in_the_middle_of_its_screen_and_whole() {
+        // The second of two screens, with a bar of 40 at its top.
+        let area = PhysicalRect { position: PhysicalPosition::new(-1280, 40), size: PhysicalSize::new(1280, 760) };
+        let frame = PhysicalSize::new(0, 30);
+        let place = |width, height| in_the_middle(&area, frame, PhysicalSize::new(width, height));
+        assert_eq!(place(360, 680), (PhysicalPosition::new(-820, 65), PhysicalSize::new(360, 680)));
+        assert_eq!(place(1100, 760), (PhysicalPosition::new(-1190, 40), PhysicalSize::new(1100, 730)));
+        assert_eq!(place(2000, 10), (PhysicalPosition::new(-1280, 400), PhysicalSize::new(1280, 10)));
     }
 
     #[test]

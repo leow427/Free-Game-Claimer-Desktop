@@ -108,6 +108,10 @@ pub fn answer(stream: &UnixStream, events: &Sender<WindowEvent>, computers: &Mut
         ("GET", "/") if computer.is_some() => {
             write(stream, "200 OK", "text/html", window::page("window", &["start", "own", "window", "computer"]).as_bytes())
         }
+        // The page of a browser, for a computer whose user likes that one more.
+        ("GET", "/wide") if computer.is_some() => {
+            write(stream, "200 OK", "text/html", window::page("web", &["start", "own", "web"]).as_bytes())
+        }
         ("GET", "/store") if computer.is_some() => {
             write(stream, "200 OK", "text/html", window::page("web", &["start", "store"]).as_bytes())
         }

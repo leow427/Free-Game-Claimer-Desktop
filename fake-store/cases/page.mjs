@@ -237,6 +237,18 @@ export const cases = [
             // The last two are in the menu that only a browser's page has.
             for (const other of ["Add a computer", "Use a Lootnap server", "Not signed in yet", "Sign in again"]) ok(!page.includes(other), other);
             await computer.show("the window of a connected computer");
+            // The user likes that page more, in the same window, and then changes their mind.
+            await user.click(window, "Wide layout");
+            await user.reads(window, "Not signed in yet", 60_000);
+            await isTheSame();
+            await computer.show("the wide window of a connected computer");
+            await user.click(window, "Wide layout");
+            await until("the ordinary page", async () => {
+                const page = await user.read(window);
+                return page.includes("Wide layout") && !page.includes("Not signed in yet");
+            }, 60_000);
+            await isTheSame();
+            await computer.show("the ordinary window again");
             await visitor.button("Add a computer").waitFor();
             await visitor.page.getByRole("button", { name: /^Remove / }).waitFor();
 
@@ -251,11 +263,11 @@ export const cases = [
             await user.gone("Epic Games");
             await visitor.panel(false);
             await isTheSame();
-            // The window is gone before its process is, and Lootnap refuses a claim until then. The page says this only afterwards.
-            await user.reads(window, "No run yet");
+            // The window is gone before its process is, and Lootnap refuses a claim until then. The browser's page says this only afterwards.
+            await visitor.reads("No run yet");
 
             await user.click(window, "Claim now");
-            await user.reads(window, "Last run, less than an hour ago: claimed: Lantern Keeper", RUN_MS);
+            await user.reads(window, "Check finished: claimed: Lantern Keeper.", RUN_MS);
             deepEqual(store.orders, ["lantern-keeper"]);
             await menuSays("claimed: Lantern Keeper");
             ok(![...user.processes].some(({ name }) => name === "claim"), "the computer claimed too");

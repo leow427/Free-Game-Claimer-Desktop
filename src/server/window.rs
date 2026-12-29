@@ -13,7 +13,7 @@ use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, Theme, Url, WebviewUrl, WindowEvent as SystemEvent};
 
 use super::tunnel::Tunnel;
-use super::{Client, Connection};
+use super::{Client, Connection, Server};
 use crate::container::StoreWindow;
 use crate::window::{BACKGROUND, CLOCK, PROFILE, Page, STARTS_AT_LOGIN_KEY, WINDOW, WindowEvent, open_in_browser, save_csv, tell_tray};
 use crate::{notify, secret, store_window};
@@ -90,7 +90,7 @@ fn address(port: u16, word: &str, path: &str) -> Url {
 }
 
 impl ServerPage {
-    pub fn new(app: &AppHandle, connection: Connection, starts_at_login: Option<bool>) -> ServerPage {
+    pub fn new(app: &AppHandle, connection: Connection, starts_at_login: Option<bool>, data_dir: &Path) -> ServerPage {
         let server = match &connection {
             Connection::To(server) => Some(server.clone()),
             Connection::Damaged => None,
@@ -102,19 +102,21 @@ impl ServerPage {
         let (starts_at_login, is_over) = (Arc::new(Mutex::new(starts_at_login)), Arc::new(Mutex::new(false)));
         let own = {
             let (app, server, starts_at_login, is_over) = (app.clone(), server.clone(), starts_at_login.clone(), is_over.clone());
-            let name = server.as_ref().map(|server| server.name());
+            let data_dir = data_dir.to_path_buf();
             let (store, desktop) = (address(port, &word, "/store"), Arc::new(Mutex::new(Desktop::default())));
             move |call: &Value| {
                 let text = |name: &str| call[name].as_str().ok_or(format!("no {name}"));
                 // The server may not have this computer start anything else.
                 match text("op")? {
-                    "start" => Ok(json!(start_script(name.as_deref(), *lock(&starts_at_login)))),
+                    "start" => Ok(json!(start_script(server.as_ref(), *lock(&starts_at_login)))),
                     "open" => match Url::parse(text("url")?) {
                         Ok(url) if url.scheme() == "https" => open_in_browser(&app, url.as_str()),
                         _ => Err("not a web address".into()),
                     },
                     "saveCsv" => save_csv(text("text")?).map(Value::from),
                     "startAtLogin" => tell_tray(if call["on"] == true { "login-on" } else { "login-off" }),
+                    // The tray then has this window show the other page (`run`).
+                    "wideLayout" => super::set_wide(call["on"] == true, &data_dir).and_then(|()| tell_tray("connected")),
                     "desktop" => {
                         let windows: Vec<StoreWindow> = serde_json::from_value(call["windows"].clone()).map_err(|error| error.to_string())?;
                         let client = server.clone().map(Client::new).ok_or("no server")?;
@@ -138,6 +140,10 @@ impl ServerPage {
 
     pub fn address(&self) -> Url {
         address(self.port, &self.word, "")
+    }
+
+    pub fn is_wide(&self) -> bool {
+        matches!(&self.connection, Connection::To(server) if server.is_wide)
     }
 
     /// Until this computer has another connection, or none any more.
@@ -180,8 +186,14 @@ impl ServerPage {
 }
 
 /// After the server's: what is of this computer in the values that the page starts with (`start_script` in src/window.rs).
-fn start_script(server: Option<&str>, starts_at_login: Option<bool>) -> String {
-    let values = [("GiftBox", json!(notify::GIFT_BOX)), ("StartsAtLogin", json!(starts_at_login)), ("Clock", json!(*CLOCK)), ("Server", json!(server))];
+fn start_script(server: Option<&Server>, starts_at_login: Option<bool>) -> String {
+    let values = [
+        ("GiftBox", json!(notify::GIFT_BOX)),
+        ("StartsAtLogin", json!(starts_at_login)),
+        ("Clock", json!(*CLOCK)),
+        ("Server", json!(server.map(Server::name))),
+        ("IsWide", json!(server.is_some_and(|server| server.is_wide))),
+    ];
     let values = values.map(|(name, value)| format!("var __lootnap{name} = {value};\n")).concat();
     format!("{values}__lootnapStorage[{}] = {};\n", json!(STARTS_AT_LOGIN_KEY), json!(starts_at_login))
 }
@@ -303,10 +315,14 @@ mod tests {
 
     #[test]
     fn the_page_starts_with_what_is_of_this_computer() {
-        let script = start_script(Some("nas:5800"), Some(true));
+        let server = Server { host: "nas".into(), port: 5800, certificate: None, key: "secret".into(), is_wide: true };
+        let script = start_script(Some(&server), Some(true));
         assert!(script.contains("var __lootnapServer = \"nas:5800\";\n") && script.contains(notify::GIFT_BOX));
         assert!(script.ends_with("__lootnapStorage[\"lootnap:startsAtLogin\"] = true;\n"), "{script}");
-        assert!(include_str!("../../dist/window.js").contains("__lootnapServer"));
+        assert!(script.contains("var __lootnapIsWide = true;\n") && !script.contains("secret"));
+        for page in [include_str!("../../dist/window.js"), include_str!("../../dist/web.js")] {
+            assert!(page.contains("__lootnapServer") && page.contains("__lootnapIsWide"));
+        }
     }
 
     #[test]
