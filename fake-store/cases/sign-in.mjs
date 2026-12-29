@@ -19,7 +19,7 @@ export const cases = [
             store.signedIn.clear();
             store.games = [epicGame("Lantern Keeper")];
             const run = app.start(["signin", "epic"]);
-            const window = await app.user.window('Sign in to Epic Games with your email and password, and tick "Remember me"');
+            const window = await app.user.window('Sign in to Epic Games with Google, or with your email and password and "Remember me" ticked');
             ok(window.title.startsWith("www.epicgames.com - "), window.title);
             const fields = { name: "Email Address", button: "Continue" };
             await signIn(app.user, window, fields, "a wrong one");
@@ -86,6 +86,19 @@ export const cases = [
             await app.user.close(window);
             equal(await run.ended, 0);
             ok(app.stored()["local:epicLoggedIn"] !== true);
+        },
+    },
+    {
+        name: "a sign-in window closed by someone who was signed in",
+        async play({ store, app }) {
+            // Epic's page stays on its form for some who are.
+            store.signedIn.clear();
+            const run = app.start(["signin", "epic"], { "local:epicLoggedIn": true });
+            const window = await app.user.window("Sign in to Epic Games");
+            await app.user.reads(window, "Password");
+            await app.user.close(window);
+            equal(await run.ended, 0);
+            equal(app.stored()["local:epicLoggedIn"], true);
         },
     },
 ];

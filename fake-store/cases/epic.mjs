@@ -17,6 +17,13 @@ function announced(title, hoursAgo, schedule) {
         "lootnap:alarms": [...schedule["lootnap:alarms"], unlock],
     };
 }
+async function signInWithGoogle(app) {
+    const run = app.start(["signin", "epic"]);
+    await app.user.click(await app.user.window("Sign in to Epic Games"), "Sign in with Google");
+    equal(await run.ended, 0);
+    equal(app.stored()["local:epicLoggedIn"], true);
+}
+
 const alarmOf = (app, name) => app.stored()["lootnap:alarms"].find((alarm) => alarm.name === name);
 
 export const cases = [
@@ -154,14 +161,49 @@ export const cases = [
         },
     },
     {
-        name: "signed out and not renewed",
+        name: "signed out and renewed with Google",
         async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper")];
+            store.signedIn.clear();
+            store.isKnownToGoogle = true;
+            await signInWithGoogle(app);
+            // Epic ends such a sign-in after 8 hours. Google's own goes on.
+            store.signedIn.clear();
+            const { summary, events } = await app.run({ args: ["--scheduled"], storage: due() });
+            equal(summary, "claimed: Lantern Keeper");
+            equal(events.find(({ event }) => event === "renewal_ended")?.renewed, true);
+            deepEqual(store.orders, ["lantern-keeper"]);
+        },
+    },
+    {
+        name: "signed out, and Google asks who it is",
+        async play({ store, app, server }) {
+            store.games = [epicGame("Lantern Keeper")];
+            store.signedIn.clear();
+            store.isKnownToGoogle = true;
+            await signInWithGoogle(app);
+            store.signedIn.clear();
+            store.isKnownToGoogle = false;
+            const visits = () => server.requests.filter(({ host }) => host === "accounts.google.com").length;
+            const before = visits();
+            const { summary, events } = await app.run({ args: ["--scheduled"], storage: due() });
+            equal(summary, "not signed in, so not claimed: Lantern Keeper");
+            equal(events.find(({ event }) => event === "renewal_ended")?.renewed, false);
+            equal(visits() - before, 1, "the button is pressed once");
+            equal(app.stored()["local:epicLoggedIn"], false);
+            deepEqual(store.orders, []);
+        },
+    },
+    {
+        name: "signed out and not renewed",
+        async play({ store, app, server }) {
             store.games = [epicGame("Lantern Keeper")];
             store.signedIn.clear();
             const { summary, events } = await app.run({ storage: { "local:epicLoggedIn": true } });
             equal(summary, "not signed in, so not claimed: Lantern Keeper");
             equal(events.find(({ event }) => event === "renewal_ended")?.renewed, false);
             deepEqual(store.orders, []);
+            ok(!server.requests.some(({ path }) => path.startsWith("/id/login/google")), "the user never signed in that way");
         },
     },
 ];

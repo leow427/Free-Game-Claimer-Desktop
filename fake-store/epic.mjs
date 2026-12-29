@@ -155,14 +155,20 @@ export function checkout(game) {
         `<template id="priced">${game.price ? paid(game) : app}</template>${inline(checkoutScript, game.id)}</body>`);
 }
 
-/** "Sign in with Google": a popup that goes to Google and comes back to Epic, which tells the page that opened it and closes. */
-const googleButton = `<button type="button" onclick="window.open('/id/login/google', '', 'width=500,height=600')">Sign in with Google</button>
+/**
+ * "Sign in with Google": a popup that goes to Google and comes back to Epic, which tells the page that opened it and closes. The
+ * button's id and its address are the real page's, as of Dec 29 2026.
+ */
+const googleButton = `<button type="button" id="login-with-google"
+    onclick="window.open('/id/login/google/forward', 'sandbox', 'width=400,height=600')">Sign in with Google</button>
 <script>window.addEventListener("message", ({ origin, data }) => {
     if (origin === location.origin && data === "signed-in") location.href = new URLSearchParams(location.search).get("redirectUrl");
 });</script>`;
 
+const GOOGLE_CALLBACK = "https://www.epicgames.com/id/login/google/callback?code=made-up";
+
 const googlePage = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sign in - Google Accounts</title></head><body><h1>Choose an account</h1>
-<button type="button" onclick="location.href = 'https://www.epicgames.com/id/login/google/callback?code=made-up'">Made-up account</button></body></html>`;
+<button type="button" onclick="location.href = '${GOOGLE_CALLBACK}'">Made-up account</button></body></html>`;
 
 const googleCallback = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Epic Games</title></head><body>
 <script>window.opener.postMessage("signed-in", location.origin); window.close();</script></body></html>`;
@@ -209,7 +215,8 @@ function listed(game) {
 const list = (elements) => ({ json: { data: { Catalog: { searchStore: { elements, paging: { count: 40, total: elements.length } } } } } });
 
 /**
- * `store`: { games, signedIn: a Set of store ids, isRenewable, isSessionOld ("Get" leads to the sign-in page, though the header still
+ * `store`: { games, signedIn: a Set of store ids, isRenewable, isKnownToGoogle (it asks
+ * nothing), isSessionOld ("Get" leads to the sign-in page, though the header still
  * shows an account), library: a Set of slugs, orders and clicks: what happened }. A game, apart from slug, title, id and namespace,
  * may have: price in cents, captchaMs (it goes away by itself then, or once solved), isWindowsOnly, saysThanks, hasNoMapping,
  * isDead (its page never answers), startsInDays (announced, not free yet), endsInDays, hangingImage and slowness, how many times
@@ -224,9 +231,10 @@ export function epic(store) {
         "www.epicgames.com": ({ url, body }) => {
             if (url.pathname === "/id/login") return { html: signInPage() };
             if (url.pathname === "/id/api/login") return signIn(store, "epic", body);
-            if (url.pathname === "/id/login/google") return { status: 302, headers: { Location: "https://accounts.google.com/" }, html: "" };
+            if (url.pathname === "/id/login/google/forward") return { status: 302, headers: { Location: "https://accounts.google.com/" }, html: "" };
             if (url.pathname === "/id/login/google/callback") {
                 store.signedIn.add("epic");
+                store.isSessionOld = false;
                 return { html: googleCallback };
             }
             if (url.pathname !== "/id/api/renew") return null;
@@ -236,7 +244,7 @@ export function epic(store) {
             }
             return { json: { isRenewed: store.signedIn.has("epic") && !store.isSessionOld } };
         },
-        "accounts.google.com": () => ({ html: googlePage }),
+        "accounts.google.com": () => (store.isKnownToGoogle ? { status: 302, headers: { Location: GOOGLE_CALLBACK }, html: "" } : { html: googlePage }),
         async "store.epicgames.com"({ method, url, body }) {
             const path = url.pathname.replace(/^\/en-US(?=\/|$)/, "");
             if (method === "HEAD" || path === "" || path === "/") return { headers, html: page(store, "/", "Download and play PC games", "<main></main>") };
