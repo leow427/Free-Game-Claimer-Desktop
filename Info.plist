@@ -5,5 +5,8 @@
     <!-- A tray app: no Dock icon. -->
     <key>LSUIElement</key>
     <true/>
+    <!-- For a Lootnap server at home (docs/server.md). -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Lootnap connects to your Lootnap server on your network.</string>
 </dict>
 </plist>

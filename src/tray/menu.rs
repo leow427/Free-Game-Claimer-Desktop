@@ -31,6 +31,8 @@ pub struct Own {
 
 /// What the menu shows; it is built again only when this changes.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+// A connected computer reads what its server's Lootnap wrote, which may be of another version.
+#[serde(default)]
 pub struct View {
     pub status: Vec<String>,
     /// storage.json cannot be read: the menu is the status and Quit.
@@ -54,6 +56,10 @@ pub struct View {
     pub start_at_login: Option<bool>,
     /// Fab's switch sits under Epic's: signing in to Fab would switch nothing on.
     pub is_epic_off: bool,
+    /// The server that this computer is connected to: the menu is about that one (src/tray/connected.rs).
+    pub server: Option<String>,
+    /// It answers.
+    pub is_reachable: bool,
 }
 
 impl View {
@@ -185,6 +191,8 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         automatic: own.automatic,
         start_at_login: own.start_at_login,
         is_epic_off: *storage.get("local:epicCheck") == false,
+        server: None,
+        is_reachable: false,
     }
 }
 
@@ -194,7 +202,7 @@ pub fn games_with_codes(storage: &Storage) -> Vec<&str> {
 }
 
 /// In whole hours or days, so that the menu is rarely built again.
-fn ago(now: u64, at: u64) -> String {
+pub fn ago(now: u64, at: u64) -> String {
     // A time ahead of now means the clock was set back.
     let hours = now.saturating_sub(at) / (60 * 60 * 1000);
     let (count, unit) = if hours < 24 { (hours, "hour") } else { (hours / 24, "day") };
@@ -236,6 +244,19 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
     }
     if view.is_muted {
         menu = menu.text("notifications", "Turn on notifications…");
+    }
+    if let Some(server) = &view.server {
+        menu = menu
+            .separator()
+            .text("open", "Open Lootnap")
+            .item(&MenuItemBuilder::with_id("claim", "Claim now").enabled(view.is_reachable && !view.is_busy).build(app)?)
+            .separator();
+        if let Some(is_on) = view.start_at_login {
+            menu = menu.item(&CheckMenuItemBuilder::with_id("login", "Start at login").checked(is_on).build(app)?);
+        }
+        // One step more than the others: this computer then claims again.
+        let disconnect = SubmenuBuilder::new(app, format!("Disconnect from {server}")).text("disconnect", "Disconnect, and claim on this computer again");
+        return menu.item(&disconnect.build()?).separator().text("quit", quit_label(false)).build();
     }
     if view.is_unreadable {
         if view.is_damaged {

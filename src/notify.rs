@@ -1,6 +1,6 @@
 //! Desktop notifications, and whether anyone is there to see one.
 
-use crate::container;
+use crate::{container, news};
 #[cfg(target_os = "macos")]
 pub use macos::is_bundled;
 
@@ -71,8 +71,9 @@ pub fn show_answer(title: &str, body: &str) {
 /// The same as `show`; gives whether the system took it.
 pub fn try_show(title: &str, body: &str) -> bool {
     let sent = send(title, body);
-    if let Err(error) = &sent {
-        eprintln!("lootnap: no notification shown ({error}): {title}: {body}");
+    match &sent {
+        Ok(()) => news::keep(title, body),
+        Err(error) => eprintln!("lootnap: no notification shown ({error}): {title}: {body}"),
     }
     sent.is_ok()
 }

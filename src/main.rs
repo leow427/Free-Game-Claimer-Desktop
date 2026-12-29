@@ -5,14 +5,21 @@ mod app_menu;
 mod attempts;
 mod autostart;
 mod claim;
+#[cfg(unix)]
+mod computers;
 mod container;
+#[cfg(unix)]
+mod desktop;
 mod extension;
 mod flow;
+mod news;
 mod notify;
 mod old_name;
 mod pages;
 mod report;
 mod schedule;
+mod secret;
+mod server;
 mod sessions;
 mod signin;
 mod storage;
@@ -39,6 +46,8 @@ const USAGE: &str = "usage: lootnap [--login]                 run the tray app a
        lootnap open STORE               open a store to look around with Lootnap's sign-in; changes no settings
        lootnap update [--from VERSION]  put a newer Lootnap in this one's place, if there is one; only for an installed Lootnap.
                                         --from: the version that is running, which may be another than this one
+       lootnap connect LINK             connect this computer to a Lootnap server, with a link from that one's page: from then on the
+                                        server claims and this computer does not
        lootnap version                  print the version of this program
        lootnap log                      print the claim attempts and their captcha rate";
 
@@ -92,6 +101,11 @@ fn main() {
         Storage::open(path.clone()).unwrap_or_else(|error| fail(&format!("cannot read {}: {error}", path.display())))
     };
 
+    if container::is_inside() {
+        news::keep_in(&data_dir);
+    }
+    let server = server::connection(&data_dir);
+
     #[cfg(target_os = "macos")]
     notify::prepare();
     match args.first().map(String::as_str) {
@@ -115,6 +129,8 @@ fn main() {
             }
             tray::run(context, &data_dir, open_log(), first.is_some());
         }
+        // Whoever asks for it: two computers would claim the same games with the same accounts.
+        Some("claim") if server.is_some() => fail("this computer is connected to a server, which does the claiming"),
         Some("claim") => match claim::parse_args(&args[1..]) {
             Ok(options) => {
                 let _lock = lock_webview(&data_dir);
@@ -132,7 +148,15 @@ fn main() {
         // The tray's, which it talks to over its standard input and output.
         #[cfg(unix)]
         Some("window") if args.len() == 1 && container::is_inside() => window::serve(Storage::open_or_wait(data_dir.join("storage.json")), log_path),
-        Some("window") if args.len() == 1 => window::run(context, open_storage(), log_path),
+        Some("window") if args.len() == 1 => match server {
+            Some(connection) => server::window::run(context, connection),
+            None => window::run(context, open_storage(), log_path),
+        },
+        Some("connect") if server.is_some() => fail("this computer is connected to a server. Disconnect it first, in the menu of Lootnap's icon"),
+        Some("connect") if args.len() == 2 && !container::is_inside() => match server::connect(&args[1], &data_dir) {
+            Ok(server) => println!("Connected to {}. It does the claiming from now on.", server.name()),
+            Err(error) => fail(&format!("{error}.")),
+        },
         // Any other build has nothing to replace, and would take the installed one's place.
         Some("update") if (args.len() == 1 || is_from(&args[1..])) && update::is_installed() => {
             if is_put_in_place(&args[1..]) {

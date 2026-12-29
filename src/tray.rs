@@ -2,6 +2,7 @@
 //! time, by the user's click or the schedule, and shows what they left in storage. The main window (`lootnap window`) is
 //! one more process, which asks for the same things over its standard output.
 
+mod connected;
 mod menu;
 mod queue;
 
@@ -26,6 +27,7 @@ use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, LAST_RUN_KEY, Storage, is_damaged, write_private};
 use crate::window::{IS_CLAIMING_KEY, State, Word, finished_text};
 use crate::{EXIT_BUSY, autostart, container, notify, sessions, update};
+use connected::{Connected, Memory};
 pub use menu::{View, signed_out};
 use menu::Own;
 use queue::{Answer, Asked, Queue};
@@ -65,8 +67,7 @@ pub const SIGN_IN_REQUEST: &str = "signin.request";
 /// Between two looks for it: soon enough for a double-click to feel answered.
 #[cfg(not(target_os = "macos"))]
 const REQUEST_TICK: Duration = Duration::from_millis(500);
-/// A click that only has the "!" beside the gift box shown again.
-#[cfg(target_os = "linux")]
+/// A click that only has the "!" beside the gift box shown again. Ubuntu's.
 const MARK_AGAIN: &str = "mark-again";
 /// Tells the start after an update, which is quiet as at login and waits for the old version to end.
 pub const UPDATED_FLAG: &str = "--updated";
@@ -81,6 +82,9 @@ struct Settings {
     /// Lootnap has turned Start at login on, or the user chose. So it is in a file from before Lootnap did that.
     #[serde(default = "yes")]
     is_login_settled: bool,
+    /// Of a connected computer.
+    #[serde(default)]
+    server: Memory,
 }
 
 fn yes() -> bool {
@@ -275,6 +279,8 @@ struct Tray {
     woke_at: Option<Instant>,
     /// Since when a run is due and there is no network.
     offline_since: Option<Instant>,
+    /// To a server, which does all the claiming (docs/server.md).
+    connected: Option<Connected>,
     shown: Option<View>,
 }
 
@@ -332,6 +338,7 @@ impl Tray {
             last_tick: (now_ms(), Instant::now()),
             woke_at: None,
             offline_since: None,
+            connected: None,
             shown: None,
         }
     }
@@ -390,6 +397,9 @@ impl Tray {
         self.notice_the_end();
         // Before this tray starts anything, which the look could otherwise keep from the lock.
         self.is_held_elsewhere = self.child.is_none() && crate::is_held(&self.data_dir, "webview.lock");
+        if self.follow_server(now) {
+            return;
+        }
         self.start_next();
         self.update_window();
         // The file is read again at the next tick, since it may only be being replaced; no claim run is started without it.
@@ -610,6 +620,9 @@ impl Tray {
     }
 
     fn click(&mut self, id: &str) {
+        if self.click_connected(id) {
+            return;
+        }
         match id {
             #[cfg(target_os = "linux")]
             MARK_AGAIN => {
@@ -752,7 +765,7 @@ impl Tray {
         }
         // The window would end at once. The container's page tells the user itself.
         let settings = self.data_dir.join("storage.json");
-        if !container::is_inside() && Storage::open(settings.clone()).is_err() {
+        if !container::is_inside() && self.connected.is_none() && Storage::open(settings.clone()).is_err() {
             let notice = unreadable_notice(is_damaged(&settings));
             self.is_unreadable_told |= notify::try_show(&notice.title, &notice.body);
             return;
@@ -806,6 +819,10 @@ impl Tray {
             // For whoever only looked around; the notice below then comes at a later close.
             #[cfg(target_os = "macos")]
             notify::ask_permission();
+            // It says that Lootnap goes on claiming.
+            if self.connected.is_some() {
+                return;
+            }
             self.tell(|told| {
                 flow::is_background_notice_due(status.success(), told, notify::is_user_present()).then(background_notice)
             });

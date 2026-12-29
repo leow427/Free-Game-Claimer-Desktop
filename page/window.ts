@@ -1,7 +1,7 @@
 // The main window: upstream's popup, unchanged, with what a browser gives a popup supplied by Lootnap.
 import { call } from "./host";
 import { runEnded } from "./window-browser";
-import { isWebPage, openLink } from "./window-links";
+import { isComputer, isWebPage, openLink, own } from "./window-links";
 import { notice } from "./window-notice";
 import { openProblemReport } from "./window-report";
 import { storageChanged } from "./window-storage";
@@ -18,13 +18,22 @@ const nextCheck = (text: string) => document.documentElement.style.setProperty("
 // What Rust calls. The container's page adds to it (page/web.ts).
 Object.assign(globalThis, { __lootnap: { storageChanged, notice, nextCheck, runEnded, report: () => openProblemReport() } });
 
+async function saveCsv(text: string): Promise<void> {
+    if (!isComputer) return call("saveCsv", { text });
+    try {
+        notice(`Saved ${await own<string>("saveCsv", { text })} in Downloads.`);
+    } catch (error) {
+        notice(`The list was not saved: ${(error as Error).message}.`);
+    }
+}
+
 // Every link leaves the window. `true`: before upstream's own listener on an Android phone, which would open the link a second time and
 // close the page, but leaves alone what is taken care of.
 document.addEventListener("click", async (event) => {
     const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
     // The Claimed tab's CSV is the popup's one download, which a browser can do by itself.
-    if (!link || (link.download && isWebPage)) return;
+    if (!link || (link.download && isWebPage && !isComputer)) return;
     event.preventDefault();
-    if (link.download) await call("saveCsv", { text: await (await fetch(link.href)).text() });
+    if (link.download) await saveCsv(await (await fetch(link.href)).text());
     else await openLink(link.href);
 }, true);

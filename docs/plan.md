@@ -1093,6 +1093,16 @@ its start is started over and over, and nobody gets a message.
 
 **Two things to know:** a container from before this has to be built anew once, and an update reaches containers with the first release after 0.3.0.
 
+## A computer connected to a server (built Dec 29 2026)
+
+The owner asked for it: Lootnap on a Mac or a PC shows and controls the Lootnap on a server, and claims nothing itself. **Decided:** the server is the
+container and nothing else, a computer finds it by its address, and a link that counts once lets it in. No server of ours in between, as RustDesk has
+one. How it works, why, what was tested and the questions for the owner are in [server.md](server.md).
+
+- `lootnap claim` itself refuses while a computer is connected, also when nobody knows any more to what. So nothing on it can claim beside the server.
+- The window is the server's own page. So what the extension gets reaches it with the server's Lootnap, and nothing has to be built twice.
+- The libraries for the connection were all in Lootnap already, for its updates.
+
 ## Less memory while games are claimed (Dec 27 2026)
 
 Lootnap needs the most memory for the few minutes in which a check has store pages open. The owner asked for less, without losing

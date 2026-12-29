@@ -17,7 +17,9 @@ static void send_to_fake_store(WebKitWebContext *context) {
     if (g_object_get_data(G_OBJECT(manager), "fake-store")) return;
     g_object_set_data(G_OBJECT(manager), "fake-store", manager);
     char *address = g_strdup_printf("http://127.0.0.1:%s", getenv("FAKE_STORE_PORT"));
-    WebKitNetworkProxySettings *proxy = webkit_network_proxy_settings_new(address, NULL);
+    // The window of a computer that is connected to a server has its page from there (src/server/tunnel.rs).
+    const char *own[] = {"127.0.0.1", NULL};
+    WebKitNetworkProxySettings *proxy = webkit_network_proxy_settings_new(address, own);
     webkit_website_data_manager_set_network_proxy_settings(manager, WEBKIT_NETWORK_PROXY_MODE_CUSTOM, proxy);
     webkit_website_data_manager_set_tls_errors_policy(manager, WEBKIT_TLS_ERRORS_POLICY_IGNORE);
     webkit_network_proxy_settings_free(proxy);

@@ -178,6 +178,9 @@ breaks later. A new image helps once a repaired version is out. Until then, go b
 **To go back to the image's own version,** stop the container and delete `versions` in `data/xdg/data/io.github.leow427.lootnap`. The next look
 brings the newest release again.
 
+**When only one thing needs a newer image,** that thing asks for it and the updates go on. So it is with connecting a computer
+(`FILES_FOR_COMPUTERS`, [server.md](server.md)).
+
 ### 8. A stop that waits
 
 **What:** when the container is told to stop, a claim that is going on gets time to finish.
@@ -187,6 +190,13 @@ that the next run copes with it and orders nothing twice, so this is about losin
 
 **How:** the base tells every process to end a quarter of a second after the first, the desktop too, and no setting changes that. But it
 waits for a service's own `kill` program before (`services.d/app/kill`), so the wait is there. `SERVICES_GRACETIME` comes too late.
+
+### 9. Lootnap on other computers
+
+**What:** Lootnap on a Mac or a PC can be connected to the one in the container. It then shows and controls that one, and claims nothing itself.
+All about it is in [server.md](server.md).
+
+**Why here too:** it is a second way in, `/computer/`, beside the login. A key opens it, which each computer gets for a link from the page.
 
 ## The big question: Epic
 
@@ -217,7 +227,8 @@ Questions that came up while building, each with the answer it was built with. A
 5. ~~**Start at login** does nothing in a container.~~ It is gone there, in the window and in the menu (the owner, Dec 26 2026).
 6. **Do scheduled runs show their windows?** No, they stay hidden, as on a computer.
 7. **What if Epic refuses the container?** It still comes, for the other stores, and the README says so.
-8. **May Lootnap run on a computer and a server for the same account?** The README advises against it.
+8. **May Lootnap run on a computer and a server for the same account?** The README advises against it. A computer that is
+   [connected](server.md) to the server claims nothing, so that is the way to have both.
 9. **Where does the image come from?** For now the compose file builds it on the user's server from the source. A finished image on
    GitHub's registry, built anew every week for the browser engine's fixes, is a release and waits for the owner's word. Since Dec 29 2026 it is no
    longer needed for new versions of Lootnap, only for the rest of the image. It would help:

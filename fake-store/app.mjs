@@ -12,6 +12,8 @@ const LIMIT_MS = 8 * 60_000;
 const LONG_LIMIT_MS = 25 * 60_000;
 const EXE = process.platform === "win32" ? ".exe" : "";
 const PREFIX = "lootnap-fake-store-";
+/** The screen of another computer: container/play/startapp.sh starts it. */
+const OTHER_DISPLAY = ":9";
 const { version: upstreamVersion } = JSON.parse(
     readFileSync(join(import.meta.dirname, "..", "upstream", "wxt-dev-wxt", "package.json"), "utf8"));
 
@@ -69,6 +71,7 @@ class Run {
 
 export class App {
     output = "";
+    display = process.env.DISPLAY;
     #runs = [];
 
     static async make({ program, work, number, server, isLong }) {
@@ -101,7 +104,17 @@ export class App {
 
     environment() {
         const ways = wayIn.environment({ work: this.work, dir: this.dir, name: this.name, port: this.server.port, userPort: this.user.port });
-        return { ...process.env, LOOTNAP_DATA_DIR: this.dir, ...ways };
+        const { LOOTNAP_CONTAINER, ...elsewhere } = process.env;
+        return { ...(this.isElsewhere ? { ...elsewhere, DISPLAY: this.display } : process.env), LOOTNAP_DATA_DIR: this.dir, ...ways };
+    }
+
+    /** Another copy, as on another computer: in the container an ordinary one, with a main window, an icon and a screen of its own. */
+    async another() {
+        const { exe, work, name, server } = this;
+        const other = await App.make({ program: exe, work, number: `${name.split("-").at(-1)}-other`, server });
+        other.isElsewhere = true;
+        other.display = OTHER_DISPLAY;
+        return other;
     }
 
     /** Any command, such as ["signin", "epic"]; none at all is the app with its icon. `storage`: only for the first process. */
@@ -136,7 +149,7 @@ export class App {
         if (!process.env.CI) return;
         try {
             mkdirSync(dirname(path), { recursive: true });
-            await wayIn.picture(path);
+            await wayIn.picture(path, this.display);
         } catch (error) {
             console.error(`no picture: ${error.message}`);
         }

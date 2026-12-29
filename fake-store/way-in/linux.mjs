@@ -42,7 +42,7 @@ export const linux = {
         GDK_BACKEND: "x11",
     }),
     isLoaded: (complaints) => complaints.includes("redirect: loaded"),
-    picture: (path) => promisify(execFile)("import", ["-window", "root", path]),
+    picture: (path, display) => promisify(execFile)("import", ["-display", display, "-window", "root", path]),
     forget(name) {
         const bus = buses.get(name);
         buses.delete(name);
