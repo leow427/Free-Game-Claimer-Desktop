@@ -54,8 +54,8 @@ Epic ends such a sign-in after 8 hours, and its page has no "Remember me" for it
 sign-in in the same webview lasts for years, though, and the Google button then leads through without a question.
 
 - **Who:** the sign-in window notes in `lootnap:epicSignedInWithGoogle` when Epic's popup to Google closed itself and the user was signed
-  in. Signing in without it takes the note back. For anybody else the button is never pressed: Google may know them
-  under another Epic account.
+  in. Signing in without it takes the note back, unless Epic led on within 20 s: then it still knew the user. For anybody else the
+  button is never pressed: Google may know them under another Epic account.
 - **When:** 10 s after the page opened, since a sign-in that Epic remembers leads on by itself within 9 s. Once per run, and only
   while the page shows neither a security check nor a captcha.
 - **How:** `PRESS_GOOGLE` clicks `#login-with-google`, on `https://www.epicgames.com/id/login` only. The popup it opens is the one a

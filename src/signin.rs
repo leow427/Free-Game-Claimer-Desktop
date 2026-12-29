@@ -37,6 +37,8 @@ const REDEEM_SCRIPTS: [&str; 2] = ["microsoft", "legacygames"];
 
 /// How long the store has to say "signed in" before the window closes: cookies are written up to 5 s late.
 const CLOSE_AFTER: Duration = Duration::from_secs(5);
+/// Epic's sign-in page leads on by itself for a user it still knows. It took up to 9 s.
+const LEADS_ON_WITHIN: Duration = Duration::from_secs(20);
 /// How long the page of a window the user closed has to answer once more.
 const LAST_READING_LIMIT: Duration = Duration::from_secs(1);
 
@@ -285,10 +287,11 @@ fn was_right(store: &Store, was_signed_in: bool, recorded: &Value) -> bool {
     store.platform == attempts::EPIC && was_signed_in && recorded.is_null()
 }
 
-/// Whether a sign-in to Epic went through Google, or None if there was none: in a window to look around the user may have been signed
-/// in all along.
-fn is_through_google(is_with_google: bool, is_about_sign_in: bool) -> Option<bool> {
-    (is_with_google || is_about_sign_in).then_some(is_with_google)
+/// Whether a sign-in to Epic went through Google, or None if there was none: Epic may have known the user all along. `after`: how long
+/// the window was open by then.
+// shortcut: a password filled in faster than that counts as none, ask the page whether it was used if that ever matters.
+fn is_through_google(is_with_google: bool, is_about_sign_in: bool, after: Duration) -> Option<bool> {
+    (is_with_google || is_about_sign_in && after > LEADS_ON_WITHIN).then_some(is_with_google)
 }
 
 /// Whether Google let the user in: its popup then closes itself. One that stays empty is left open or closed by the user.
@@ -435,7 +438,7 @@ impl Signin {
         if is_about_sign_in(self.is_sign_in, self.was_signed_out, self.store, &self.storage) {
             forget_problem(self.store, &mut self.storage);
         }
-        self.keep_sign_in();
+        self.keep_sign_in(started);
         self.tracker.close().iter().chain(&self.popups.rest()).for_each(|event| self.log.record(event));
         self.log.record(&Event::WindowClosed);
     }
@@ -445,14 +448,15 @@ impl Signin {
     }
 
     /// What the window leaves for later runs: that the user is still signed in, and whether Google is the way to do it again.
-    fn keep_sign_in(&mut self) {
+    fn keep_sign_in(&mut self, opened_at: Instant) {
         let login_key = format!("local:{}", self.store.login_key);
         let recorded = self.storage.get(&login_key);
         let kept = if was_right(self.store, self.was_signed_in, recorded) {
             Some((login_key.as_str(), true))
         } else if self.store.platform == attempts::EPIC && *recorded == true {
             let is_about_sign_in = is_about_sign_in(self.is_sign_in, self.was_signed_out, self.store, &self.storage);
-            is_through_google(self.is_with_google, is_about_sign_in).map(|is_google| (WITH_GOOGLE_KEY, is_google))
+            let after = self.signed_in_since.map_or(Duration::ZERO, |since| since.duration_since(opened_at));
+            is_through_google(self.is_with_google, is_about_sign_in, after).map(|is_google| (WITH_GOOGLE_KEY, is_google))
         } else {
             None
         };
@@ -628,10 +632,12 @@ mod tests {
 
     #[test]
     fn google_is_the_way_back_only_for_who_took_it() {
-        assert_eq!(is_through_google(true, true), Some(true));
-        assert_eq!(is_through_google(true, false), Some(true));
-        assert_eq!(is_through_google(false, true), Some(false), "a password or the like");
-        assert_eq!(is_through_google(false, false), None, "no sign-in, so the way in is the one from before");
+        let (soon, later) = (Duration::from_secs(9), Duration::from_secs(40));
+        assert_eq!(is_through_google(true, true, soon), Some(true), "Google asks nothing of a user it knows");
+        assert_eq!(is_through_google(true, false, later), Some(true));
+        assert_eq!(is_through_google(false, true, later), Some(false), "a password or the like");
+        assert_eq!(is_through_google(false, true, soon), None, "Epic still knew the user, so the way in is the one from before");
+        assert_eq!(is_through_google(false, false, later), None, "only looked around");
     }
 
     #[test]

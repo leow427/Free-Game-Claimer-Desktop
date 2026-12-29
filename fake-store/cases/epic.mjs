@@ -184,12 +184,13 @@ export const cases = [
             await signInWithGoogle(app);
             store.signedIn.clear();
             store.isKnownToGoogle = false;
-            const visits = () => server.requests.filter(({ host }) => host === "accounts.google.com").length;
-            const before = visits();
+            // Not Google's own page: Windows asks there for an icon too.
+            const presses = () => server.requests.filter(({ path }) => path === "/id/login/google/forward").length;
+            const before = presses();
             const { summary, events } = await app.run({ args: ["--scheduled"], storage: due() });
             equal(summary, "not signed in, so not claimed: Lantern Keeper");
             equal(events.find(({ event }) => event === "renewal_ended")?.renewed, false);
-            equal(visits() - before, 1, "the button is pressed once");
+            equal(presses() - before, 1, "the button is pressed once");
             equal(app.stored()["local:epicLoggedIn"], false);
             deepEqual(store.orders, []);
         },
