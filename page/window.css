@@ -241,6 +241,11 @@
   border-color: transparent;
 }
 
+/* The owner's wish: seen at once. Not as heavy as "Sign in", which is something to do. */
+.login-status.logged-in {
+  color: var(--brand);
+}
+
 /* Grey, a store nobody has signed in to yet looked fine. */
 .login-status.unchecked,
 .login-status.unchecked:hover {

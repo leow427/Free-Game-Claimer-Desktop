@@ -240,7 +240,8 @@ button {
   font-size: 13px;
 }
 
-.web-stores .needs-user .web-store-state {
+.web-stores .needs-user .web-store-state,
+.web-stores .is-signed-in .web-store-state {
   color: var(--brand);
 }
 

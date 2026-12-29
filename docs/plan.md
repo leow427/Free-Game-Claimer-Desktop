@@ -559,7 +559,7 @@ The owner asked for a window that looks like the extension, as light and fast as
   by hand. Upstream's Android layout makes it fill the window. The script is 141 KB, 44 KB gzipped.
 - **Lootnap's own look on top** (Dec 23 2026, the owner's choice from a mockup; the layout stays upstream's). `page/window.css`
   comes after upstream's stylesheet: the icon's yellow instead of green, warnings in orange since upstream's amber is too
-  close to it, "In library" still green, the header and tabs stay while the page scrolls, and a wide window keeps a 560 px
+  close to it, "In library" still green, "Signed in" yellow instead of grey (the owner, Dec 29 2026), the header and tabs stay while the page scrolls, and a wide window keeps a 560 px
   column. The bundle puts "Lootnap" into upstream's header and fails if that text is gone; upstream's
   icon addresses answer with Lootnap's icon (`dist/logo.svg`, cut from `icons/icon.svg`). Tried in WebKit at 360 and 1100 px.
   Not seen on Windows and Linux, where the title may need two lines beside Donate; the owner would then drop "Desktop".
@@ -1121,6 +1121,8 @@ one. How it works, why, what was tested and the questions for the owner are in [
 - The window stays the one it was and looks as before (**decided** the same day, after the first version had opened a wide one). What it shows comes from the
   server. So what the extension gets reaches it with the server's Lootnap, and nothing has to be built twice.
 - "Wide layout" in its settings shows the wide page after all, for whoever likes it more (the owner's wish, the same day).
+- It counts and lists the games that computer had claimed itself with the server's, so the number at its top does not start again at 0 (the owner, the same
+  day). Only the window adds them up; the server's own list, which it goes by when it claims, stays as it is.
 - The libraries for the connection were all in Lootnap already, for its updates.
 
 ## Less memory while games are claimed (Dec 27 2026)

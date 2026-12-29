@@ -212,8 +212,11 @@ export const cases = [
         const computer = await app.another();
         const { user } = computer;
         try {
-            const run = computer.start([], rested());
+            // It has claimed by itself until now: one of the two from before there was a list.
+            const claimed = { ...listed("Moonlit Orchard"), claimedAt: "2026-12-01T12:00:00.000Z" };
+            const run = computer.start([], { ...rested(), "local:counter": 2, "local:claimHistory": [claimed] });
             const own = await user.window("Lootnap", 60_000);
+            await user.reads(own, "2 games claimed");
             await user.click(own, "Use a Lootnap server");
             await user.type(own, "Link from the server's page", `${link}0`);
             await user.click(own, "Connect");
@@ -227,6 +230,8 @@ export const cases = [
             await user.reads(window, "Your server 127.0.0.1:5800 does the claiming", 60_000);
             await user.reads(window, "Free Games");
             await user.reads(window, "Start at login");
+            await user.reads(window, "2 games claimed");
+            await visitor.reads("0 games claimed");
             const isTheSame = async () => {
                 const windows = await user.windows();
                 equal(windows.length, 1);
@@ -270,6 +275,12 @@ export const cases = [
             await user.reads(window, "Check finished: claimed: Lantern Keeper.", RUN_MS);
             deepEqual(store.orders, ["lantern-keeper"]);
             await menuSays("claimed: Lantern Keeper");
+            // Both of them: how many, and which.
+            await user.click(window, "3 games claimed");
+            await user.reads(window, "Moonlit Orchard");
+            await user.reads(window, "Lantern Keeper");
+            await computer.show("what a connected computer and its server have claimed");
+            await user.click(window, "Settings");
             ok(![...user.processes].some(({ name }) => name === "claim"), "the computer claimed too");
             await user.click(window, "GitHub");
             await until("the computer's browser", () => user.opened.some((address) => address.startsWith("https://github.com/")));

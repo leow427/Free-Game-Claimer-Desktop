@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager, Theme, Url, WebviewUrl, WindowEvent as SystemEve
 use super::tunnel::Tunnel;
 use super::{Client, Connection, Server};
 use crate::container::StoreWindow;
+use crate::storage::Storage;
 use crate::window::{BACKGROUND, CLOCK, PROFILE, Page, STARTS_AT_LOGIN_KEY, WINDOW, WindowEvent, open_in_browser, save_csv, tell_tray};
 use crate::{notify, secret, store_window};
 
@@ -108,7 +109,7 @@ impl ServerPage {
                 let text = |name: &str| call[name].as_str().ok_or(format!("no {name}"));
                 // The server may not have this computer start anything else.
                 match text("op")? {
-                    "start" => Ok(json!(start_script(server.as_ref(), *lock(&starts_at_login)))),
+                    "start" => Ok(json!(start_script(server.as_ref(), *lock(&starts_at_login), &claimed(&data_dir)))),
                     "open" => match Url::parse(text("url")?) {
                         Ok(url) if url.scheme() == "https" => open_in_browser(&app, url.as_str()),
                         _ => Err("not a web address".into()),
@@ -185,14 +186,21 @@ impl ServerPage {
     }
 }
 
+/// What this computer claimed itself, before it had a server. The page adds it to what that one has (page/window-own-claims.ts).
+fn claimed(data_dir: &Path) -> Value {
+    Storage::open(data_dir.join("storage.json"))
+        .map_or(Value::Null, |storage| json!({ "counter": storage.get("local:counter"), "history": storage.get("local:claimHistory") }))
+}
+
 /// After the server's: what is of this computer in the values that the page starts with (`start_script` in src/window.rs).
-fn start_script(server: Option<&Server>, starts_at_login: Option<bool>) -> String {
+fn start_script(server: Option<&Server>, starts_at_login: Option<bool>, claimed: &Value) -> String {
     let values = [
         ("GiftBox", json!(notify::GIFT_BOX)),
         ("StartsAtLogin", json!(starts_at_login)),
         ("Clock", json!(*CLOCK)),
         ("Server", json!(server.map(Server::name))),
         ("IsWide", json!(server.is_some_and(|server| server.is_wide))),
+        ("Claimed", json!(claimed)),
     ];
     let values = values.map(|(name, value)| format!("var __lootnap{name} = {value};\n")).concat();
     format!("{values}__lootnapStorage[{}] = {};\n", json!(STARTS_AT_LOGIN_KEY), json!(starts_at_login))
@@ -316,12 +324,20 @@ mod tests {
     #[test]
     fn the_page_starts_with_what_is_of_this_computer() {
         let server = Server { host: "nas".into(), port: 5800, certificate: None, key: "secret".into(), is_wide: true };
-        let script = start_script(Some(&server), Some(true));
+        let data_dir = std::env::temp_dir().join(format!("lootnap-own-claims-test-{}", std::process::id()));
+        let mut storage = Storage::open(data_dir.join("storage.json")).unwrap();
+        storage.set("local:counter", json!(39)).unwrap();
+        storage.set("local:claimHistory", json!([{ "title": "A" }])).unwrap();
+        let script = start_script(Some(&server), Some(true), &claimed(&data_dir));
+        assert!(script.contains("var __lootnapClaimed = {\"counter\":39,\"history\":[{\"title\":\"A\"}]};\n"), "{script}");
+        std::fs::write(data_dir.join("storage.json"), "damaged").unwrap();
+        assert_eq!(claimed(&data_dir), Value::Null);
+        std::fs::remove_dir_all(data_dir).unwrap();
         assert!(script.contains("var __lootnapServer = \"nas:5800\";\n") && script.contains(notify::GIFT_BOX));
         assert!(script.ends_with("__lootnapStorage[\"lootnap:startsAtLogin\"] = true;\n"), "{script}");
         assert!(script.contains("var __lootnapIsWide = true;\n") && !script.contains("secret"));
         for page in [include_str!("../../dist/window.js"), include_str!("../../dist/web.js")] {
-            assert!(page.contains("__lootnapServer") && page.contains("__lootnapIsWide"));
+            assert!(["Server", "IsWide", "Claimed"].iter().all(|name| page.contains(&format!("__lootnap{name}"))));
         }
     }
 

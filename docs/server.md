@@ -83,6 +83,10 @@ opening Lootnap while a captcha waits: nothing comes up on a computer whose Loot
 
 **Of the computer itself** are Start at login, the names of its icon and its clock. They come after the server's values, in `/own.js`.
 
+So do **the games it had claimed itself**: how many, and its list. The window adds them to the server's, or the number at its top would start again at 0 (the
+owner, Dec 29 2026). It only shows them so (`page/window-own-claims.ts`): the server goes by its own list when it claims, and its page in a browser counts only
+what it claimed. A game that both have is listed once.
+
 A webview refuses the container's certificate, and Tauri has no way to say which one is right. So Lootnap listens at 127.0.0.1 while its window is open, and
 passes everything on to the server, with the key (`src/server/tunnel.rs`). Other programs and websites can reach that port too, so it answers only the window: that one
 starts with a random word in its address and has a cookie from then on.
