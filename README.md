@@ -45,8 +45,7 @@ AppIndicator for it. Without the gift box, start Lootnap again to get its window
 ### On a server at home, with Docker
 
 Lootnap also runs in a container on a home server or NAS, with an Intel, AMD or 64-bit ARM processor and about 1 GB of free memory. You use
-it through a page in your browser. **This is new:** it has claimed its first real games, on Epic and at Prime Gaming, by itself and without
-a captcha.
+it through a page in your browser. **This is new:** it has claimed its first real games by itself, on Epic, on GOG and at Prime Gaming.
 
 1. Save [compose.yaml](container/compose.yaml) in an empty folder on the server. Open it and set a password and your time zone.
 2. Run `docker compose up -d` in that folder. The first time it builds Lootnap, which takes a while and needs 2 GB of free memory and
@@ -57,7 +56,8 @@ a captcha.
    the page. It fits a phone's screen too, but hasn't been tried on a real phone yet.
 
 A server's screen is never looked at, so let Lootnap write to you: `LOOTNAP_NOTIFY_URLS` in `compose.yaml` takes addresses for ntfy, Discord,
-Telegram, email and [many more](https://github.com/caronc/apprise/wiki). When a captcha waits, open the page: the store's window is there.
+Telegram, email and [many more](https://github.com/caronc/apprise/wiki). When a captcha waits, open
+the page and choose Try again: the store's window slides in.
 
 **To meet few captchas:**
 
@@ -139,8 +139,9 @@ store, which lets you look around in a store with Lootnap's sign-in. If you quit
 
 ### When a game needs you
 
-- **A captcha:** Lootnap never solves one for you. Epic's often goes away by itself, so Lootnap waits for that and tries again
-  later. If the game still needs you, it gets its own item in the menu. Choose it, solve the captcha, and Lootnap does the rest.
+- **A captcha:** Lootnap never solves one for you. Epic's often goes away by itself after a few minutes, so Lootnap waits for that and tries again
+  later. Want to solve it right away? Choose Try again in the window, and the store's page comes to the front. If the game still needs you later, it gets
+  its own item in the menu. Choose it, solve the captcha, and Lootnap does the rest.
 - **A store signed you out:** Lootnap tells you, and the menu shows which store. Choose Sign in there again.
 - **Prime Gaming games for Epic:** Amazon has to know your Epic account first. If it doesn't, Lootnap's menu has "Link your Epic
   account at Amazon". Click "Get game" on the page that opens and agree on Epic's page. You only do this once.
