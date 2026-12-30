@@ -241,7 +241,7 @@ fn is_empty(popup: &WebviewWindow) -> bool {
 }
 
 /// In front of every app and kept there: Lootnap has no Dock icon to find a covered window by, and macOS may refuse to
-/// make an app active that the user did not just click.
+/// make an app active that the user did not just click. Not for the main thread, which has to bring the window up meanwhile.
 pub fn raise(window: &WebviewWindow) {
     // GNOME wants a token for it, which a click in the icon's menu comes without, but puts a window in front that is shown anew.
     // Before `unminimize`, which only asks the desktop: GTK shows a window again as it was hidden, and until then that is minimized.
@@ -251,16 +251,14 @@ pub fn raise(window: &WebviewWindow) {
     }
     let _ = window.unminimize();
     let _ = window.show();
-    // Before that `set_focus` does nothing.
-    #[cfg(target_os = "linux")]
-    wait_until(|| window.is_visible());
     let _ = window.set_visible_on_all_workspaces(true);
     let _ = window.set_always_on_top(true);
     let _ = window.set_focus();
+    #[cfg(target_os = "linux")]
+    wait_for_focus(window);
 }
 
-/// The same, but only to get there: the user may cover it, and a sign-in's popup has to come over it. Not for the main thread, which has to
-/// bring the window up meanwhile.
+/// The same, but only to get there: the user may cover it, and a sign-in's popup has to come over it.
 ///
 /// A new window is made hidden for this. On Linux one that is visible at once, and that `raise` then hides and shows again while the desktop
 /// still takes it in, now and then never appears.
@@ -269,18 +267,19 @@ pub fn show(window: &WebviewWindow) {
     static TURN: Mutex<()> = Mutex::new(());
     let _turn = TURN.lock();
     raise(window);
-    // Openbox puts a window that is no longer above the others behind the one in use.
-    #[cfg(target_os = "linux")]
-    wait_until(|| window.is_focused());
+    // On Linux not before it is in use: Openbox puts a window that is no longer above the others behind the one that is.
     lower(window);
 }
 
-/// For what the desktop does in its own time, and may refuse: GNOME does not give every window the focus.
+/// A window takes the focus only once it is there and, if it was made without (`builder`), once it is drawn. A desktop may also refuse it.
 #[cfg(target_os = "linux")]
-fn wait_until(is_so: impl Fn() -> tauri::Result<bool>) {
-    let start = std::time::Instant::now();
-    while !is_so().unwrap_or(true) && start.elapsed() < std::time::Duration::from_millis(500) {
-        std::thread::sleep(std::time::Duration::from_millis(5));
+fn wait_for_focus(window: &WebviewWindow) {
+    for _ in 0..50 {
+        if window.is_focused().unwrap_or(true) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let _ = window.set_focus();
     }
 }
 
