@@ -1,7 +1,8 @@
 // Whether "Signed in" is true: a check with nothing to claim finds out where the user no longer is, and says so.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
-import { HOUR, due } from "../made-up.mjs";
+import { Visitor } from "../browser.mjs";
+import { HOUR, due, rested } from "../made-up.mjs";
 import { until } from "../user.mjs";
 
 const RUN_MS = 3 * 60_000;
@@ -17,6 +18,13 @@ const allSignedIn = () => ({
 });
 const recorded = (app) => Object.fromEntries(Object.entries(STORES).map(([id, key]) => [id, app.stored()[`local:${key}`] ?? null]));
 const looks = (events) => events.filter(({ event }) => event === "sign_in_checked").map((line) => [line.store, line.signed_in]);
+const isKnown = (app, isSignedIn) => Object.values(recorded(app)).every((value) => value === isSignedIn);
+/** No check is due, and each store said an hour ago that the user is signed in. */
+const believed = () => ({ ...rested(), ...allSignedIn(), "lootnap:signInsSeen": Object.fromEntries(Object.keys(STORES).map((id) => [id, Date.now() - HOUR])) });
+/** Since when Lootnap has a proof for every store, 0 if one is missing. */
+const provenSince = (app) => Math.min(...Object.keys(STORES).map((id) => app.stored()["lootnap:signInsSeen"]?.[id] ?? 0));
+/** None of the ordinary runs, which claim: opening the window is no wish to claim something. */
+const claimRuns = (run) => run.events().filter(({ event, trigger }) => event === "claim_run_started" && ["scheduled", "claim now"].includes(trigger));
 const isRequestPage = ({ path }) => path === "/robots.txt";
 const openedAt = ({ pages }, host) => pages.filter((page) => page.host === host && !isRequestPage(page)).length;
 
@@ -162,6 +170,110 @@ export const cases = [
             await until("Epic Games signed out in the menu", async () => (await app.user.menu()).some(({ label }) => label.includes("Signed out, choose Sign in: Epic Games")), RUN_MS, 1000);
             await app.user.reads(main, "Epic Games: you're not signed in, so Lootnap can't claim its free games.");
             await app.show("signed out in the main window");
+        },
+    },
+    {
+        name: "signed in is true: opening the window asks every store, and each one has ended it",
+        isElsewhere,
+        isSlow: true,
+        async play({ store, app, server }) {
+            store.signedIn.clear();
+            const run = app.start([], { ...believed(), "lootnap:sessionsOf": app.sessionsOf });
+            const main = await app.user.window("Lootnap", 60_000);
+            await until("every store signed out", () => isKnown(app, false), 2 * RUN_MS, 500);
+            await until("no store with \"Signed in\" in the window", async () => !(await app.user.read(main)).includes("Signed in"), 10_000);
+            await app.show("signed out of every store");
+            deepEqual([claimRuns(run), pairs(server), store.orders], [[], [], []]);
+        },
+    },
+    {
+        name: "signed in is true: opening the window asks every store, and each one still knows the user",
+        isElsewhere,
+        isSlow: true,
+        async play({ store, app, server }) {
+            const since = Date.now();
+            store.games = [];
+            const run = app.start([], { ...believed(), "lootnap:sessionsOf": app.sessionsOf });
+            const main = await app.user.window("Lootnap", 60_000);
+            // What the window says before that is an hour old.
+            await until("a new proof for every store", async () => {
+                const text = await app.user.read(main);
+                const isProven = provenSince(app) >= since;
+                ok(isProven || !text.includes("Signed in"), `the window calls an old answer "Signed in": ${text.slice(0, 900)}`);
+                return isProven;
+            }, 2 * RUN_MS, 200);
+            await app.user.reads(main, "Signed in");
+            ok(isKnown(app, true), JSON.stringify(recorded(app)));
+            deepEqual([claimRuns(run), pairs(server), store.orders], [[], [], []]);
+        },
+    },
+    {
+        name: "signed in is true: the window stays open, and every store is asked again",
+        isElsewhere,
+        isSlow: true,
+        async play({ store, app }) {
+            const since = Date.now();
+            const run = app.start([], { ...believed(), "lootnap:sessionsOf": app.sessionsOf });
+            const main = await app.user.window("Lootnap", 60_000);
+            await until("a first proof for every store", () => provenSince(app) >= since, 2 * RUN_MS, 500);
+            store.signedIn.clear();
+            await until("every store signed out", () => isKnown(app, false), 4 * RUN_MS, 500);
+            await until("no store with \"Signed in\" in the window", async () => !(await app.user.read(main)).includes("Signed in"), 10_000);
+            deepEqual(claimRuns(run), []);
+        },
+    },
+    {
+        name: "signed in is true: a click waits for no look",
+        isElsewhere,
+        async play({ store, app }) {
+            // Its renewal alone takes a minute.
+            store.signedIn.delete("epic");
+            const run = app.start([], { ...believed(), "lootnap:sessionsOf": app.sessionsOf });
+            const main = await app.user.window("Lootnap", 60_000);
+            await until("a look that is going on", () => run.events().some(({ event }) => event === "renewal_started"), RUN_MS);
+            const clicked = Date.now();
+            await app.user.click(main, "Claim now");
+            await until("the claim run", () => claimRuns(run).length > 0, 15_000);
+            ok(Date.now() - clicked < 15_000);
+        },
+    },
+    {
+        name: "signed in is true: a computer that is connected to a server keeps asking there",
+        isElsewhere: !isElsewhere,
+        isAlone: true,
+        isSlow: true,
+        async play({ store, app }) {
+            const since = Date.now();
+            app.start([], { ...believed(), "lootnap:sessionsOf": app.sessionsOf });
+            const visitor = await Visitor.arrive(app, {});
+            const computer = await app.another();
+            const { user } = computer;
+            try {
+                await visitor.signIn();
+                await visitor.button("Add a computer").click();
+                const link = await visitor.page.locator(".computer-link input").inputValue();
+                computer.start([], rested());
+                const window = await user.window("Lootnap", 60_000);
+                await user.click(window, "Use a Lootnap server");
+                await user.type(window, "Link from the server's page", link);
+                await user.click(window, "Connect");
+                await user.reads(window, "does the claiming", 60_000);
+                await until("a first proof for every store", () => provenSince(app) >= since, 2 * RUN_MS, 500);
+                await user.reads(window, "Signed in");
+                // Only the computer's window is left to look at.
+                await visitor.leave();
+                store.signedIn.clear();
+                await until("every store signed out", () => isKnown(app, false), 4 * RUN_MS, 500);
+                await until("no store with \"Signed in\" in the window", async () => !(await user.read(window)).includes("Signed in"), 10_000);
+                ok(![...user.processes].some(({ name }) => name === "claim"), "the computer asked the stores itself");
+            } catch (error) {
+                console.error(await user.describe());
+                throw error;
+            } finally {
+                await visitor.leave();
+                await computer.stop();
+                await computer.remove();
+            }
         },
     },
 ];

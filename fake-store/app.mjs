@@ -7,8 +7,8 @@ import { dirname, join } from "node:path";
 import { startUser } from "./user.mjs";
 import { wayIn } from "./way-in/index.mjs";
 
-/** For one process. The slowest ordinary case takes 5 minutes. */
-const LIMIT_MS = 8 * 60_000;
+/** For one process. The slowest ordinary case takes 8 minutes: it waits until an open window asks the stores again. */
+const LIMIT_MS = 12 * 60_000;
 const LONG_LIMIT_MS = 25 * 60_000;
 const EXE = process.platform === "win32" ? ".exe" : "";
 const PREFIX = "lootnap-fake-store-";
