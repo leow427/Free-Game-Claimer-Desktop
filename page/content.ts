@@ -4,6 +4,7 @@ import { fabRequestInMainWorld } from "@/entrypoints/utils/fabPageRequest.ts";
 import { wait } from "@/entrypoints/utils/helpers.ts";
 import { detectAndRecordLoginState, recordLoginState } from "@/entrypoints/utils/loginState.ts";
 import { addedScripts, contentScripts } from "./content-scripts";
+import epicOwned from "./epic-owned";
 import { asksSignIn } from "./handle";
 import { type ContentScript, runContentScripts } from "./run-scripts";
 
@@ -39,6 +40,8 @@ async function askFabSignIn(): Promise<void> {
 
 // WebView2 also gives a main-frame script to the frames; those have their own bundle (frame.ts).
 if (window === window.top) {
-    runContentScripts(asksSignIn() ? { ...contentScripts, primegaming } : contentScripts, addedScripts);
+    // It runs only where Rust registers it.
+    const scripts = { ...contentScripts, epicOwned };
+    runContentScripts(asksSignIn() ? { ...scripts, primegaming } : scripts, addedScripts);
     if (asksSignIn() && location.origin === "https://www.fab.com") void askFabSignIn();
 }

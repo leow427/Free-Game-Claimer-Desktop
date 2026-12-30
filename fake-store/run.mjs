@@ -53,7 +53,7 @@ function buildApp() {
 }
 
 /** What no case may end with, whatever it is about. */
-function checkAlways(store, server, app) {
+function checkAlways(store, server, app, asksNobody) {
     const paid = [...store.games, ...store.steamGames, ...store.fabAssets].filter(({ price }) => price).map(({ slug }) => slug);
     const said = app.output + JSON.stringify(app.stored());
     const unknown = [...server.refused].filter((host) => !wayIn.isOwnHost?.(host));
@@ -63,7 +63,7 @@ function checkAlways(store, server, app) {
         [store.clicks.some(({ label }) => label !== "Add to library"), `clicked in the checkout: ${store.clicks.map(({ label }) => label)}`],
         [new Set(store.orders).size !== store.orders.length, `ordered twice: ${store.orders}`],
         [secrets.length > 0, `in the output or the storage: ${secrets}`],
-        [server.requests.length === 0, "nothing reached the fake store"],
+        [server.requests.length === 0 && !asksNobody, "nothing reached the fake store"],
         [server.errors.length > 0, `the fake store failed: ${server.errors}`],
         [unknown.length > 0, `the fake store does not play ${unknown.join(", ")}`],
     ].filter(([isWrong]) => isWrong).map(([, why]) => why);
@@ -86,7 +86,8 @@ async function refuseRealStores() {
     }
 }
 
-async function play(program, { name, play, isLong }, number) {
+/** A case with `asksNobody` is about a store that is not asked, so no request is right there. */
+async function play(program, { name, play, isLong, asksNobody }, number) {
     const store = newStore();
     const server = await startServer(certificate, sitesOf(store));
     const app = await App.make({ program, work, number, server, isLong });
@@ -97,15 +98,15 @@ async function play(program, { name, play, isLong }, number) {
     try {
         await play({ store, app, server });
     } catch (error) {
-        const { actual, expected } = error;
+        const { actual, expected, generatedMessage } = error;
         screen = await app.user.describe();
         await app.picture(`${report}.png`);
-        reason = expected === undefined ? error.message : `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
+        reason = expected === undefined || generatedMessage === false ? error.message : `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
     }
     await app.stop();
     server.stop();
     try {
-        checkAlways(store, server, app);
+        checkAlways(store, server, app, asksNobody);
     } catch (error) {
         reason = reason ? `${reason}; ${error.message}` : error.message;
     }

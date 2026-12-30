@@ -27,8 +27,8 @@ export const cases = [
             await signIn(app.user, window, fields, "a wrong one");
             await app.user.reads(window, "your email or password is wrong");
             equal(app.stored()["local:epicLoggedIn"], undefined);
-            // Within 20 s of the start it could be Epic, still knowing the user.
-            await wait(20_000);
+            // Up to 20 s at Epic's page it could be Epic, still knowing the user. Lootnap counts from its first look at the page, 2 s after the start.
+            await wait(25_000);
             await signIn(app.user, window, fields);
             await app.user.window("Signed in to Epic Games. This window closes by itself.");
             equal(await run.ended, 0);
@@ -75,7 +75,7 @@ export const cases = [
             store.signedIn.clear();
             store.freebies = [freebie("Paper Harbor")];
             const run = app.start(["signin", "indiegala"], { "local:indieGalaCheck": false });
-            const window = await app.user.window("Sign in to IndieGala with your email and password");
+            const window = await app.user.window("Sign in to IndieGala with Google, or with your email and password");
             await signIn(app.user, window, { name: "Email", button: "Login" });
             equal(await run.ended, 0);
             deepEqual([app.stored()["local:indieGalaLoggedIn"], app.stored()["local:indieGalaCheck"]], [true, true]);

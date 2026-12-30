@@ -53,7 +53,7 @@ anything (AGENTS.md): it is an ordinary browser engine on an ordinary desktop, u
 | One Lootnap for each account | The README says to turn a store off in the other one, or both claim the same game at once |
 | A browser engine that lacks nothing | English as its language, which Lootnap is tested with; the base has none. Graphics (computed, or by the server's card with `/dev/dri`), video, fonts and emoji are installed. A bare image leaves them out, and a check that draws something then fails or loops |
 | A new browser engine | Ubuntu 24.04 gets WebKitGTK's newest versions. An image has to be built anew for them |
-| The user's true time zone | `TZ`. A container is in UTC unless told otherwise |
+| The user's true time zone | `TZ`. A container is in UTC unless told otherwise. "Every day at" goes by it too |
 | Somebody to solve the captcha that comes all the same | A message to the phone, then the page |
 
 ## The idea in one picture
@@ -102,6 +102,11 @@ page and the picture are behind the login. The server tells an open page what is
 - **Pasting** goes from the user's own clipboard to the window. A phone gets a button for its keyboard.
 - **Another website** can lead to the page and do nothing more with the user's login (`container/rootfs/etc/lootnap/page.conf`). A reverse proxy
   has to pass the browser's `Host` on, or no store's window comes up.
+- **When the server is gone,** the page says so: after 20 s without a word from it, and within about three seconds once the page is looked at again or the
+  computer wakes up. The server says something every second, since a connection whose other end hangs or is in another network looks open for
+  minutes (`page/web-live.ts`). The page goes on trying by itself. The window of a connected computer does the same.
+- **Whose clock:** the hour of "Every day at" is one of the server's clock (`TZ`). Where the reader's clock shows another time then, the page says both, and
+  its time of the next check is the reader's (`page/server-time.ts`).
 - **If the page is ever wrong,** the whole desktop is still at `/index.html`.
 
 ### 3. A ready-made base
@@ -143,6 +148,9 @@ into it.
 
 **Why:** nobody looks at Lootnap's page all day. Without this a sign-out goes unnoticed and
 Lootnap claims nothing for weeks.
+
+**Without an address** only connected computers (part 9) show what Lootnap has to say. The page's settings say so below "Notify about new games", until
+`LOOTNAP_NOTIFY_URLS` is set.
 
 **Two ways:** a small helper in the container passes Lootnap's notifications on, and Lootnap stays as it is. Or Lootnap sends them itself, which
 is more reliable and also works outside a container, but is new code that sends something out of the app. The README promises

@@ -3,12 +3,17 @@ import "./window";
 import { follow } from "./web-live";
 import { desktop, tell, type Menu, type Store } from "./web-news";
 import "./web-panel";
+import { storeLinks } from "./window-links";
 import { forgetWrites } from "./window-storage";
+import { cameBack, tellAgain } from "./window-visits";
 import "./web.css";
 
-Object.assign((globalThis as any).__lootnap, { desktop, menu: (news: { menu: Menu; stores: Store[] }) => tell(news) });
+Object.assign((globalThis as any).__lootnap, { desktop, storeLinks, menu: (news: { menu: Menu; stores: Store[] }) => tell(news) });
 
 follow((isConnected) => {
-    if (isConnected) forgetWrites();
+    if (isConnected) {
+        forgetWrites();
+        tellAgain();
+    }
     tell({ isConnected });
-});
+}, cameBack);

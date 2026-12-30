@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::computers::Computers;
 use crate::container;
+use crate::notify;
 use crate::server::{KEY_HEADER, REMOVED};
 use crate::window::{self, Page, WindowEvent, file};
 
@@ -124,6 +125,7 @@ pub fn answer(stream: &UnixStream, events: &Sender<WindowEvent>, computers: &Mut
             let (reply, replied) = mpsc::channel();
             let _ = events.send(WindowEvent::Start(Box::new(move |script| drop(reply.send(script)))));
             let script = format!("{}var __lootnapIsComputer = {};\n", replied.recv().unwrap_or_default(), computer.is_some());
+            let script = script + &server_values(computer.is_some());
             write(stream, "200 OK", "text/javascript", script.as_bytes())
         }
         ("GET", "/events") => {
@@ -135,6 +137,13 @@ pub fn answer(stream: &UnixStream, events: &Sender<WindowEvent>, computers: &Mut
         },
         _ => write(stream, "403 Forbidden", "text/plain", b""),
     }
+}
+
+/// Of the page of a server alone: whose clock its hours are of (page/server-time.ts), and whether its notifications go nowhere but to connected
+/// computers (page/web-settings.tsx). One of those has them.
+fn server_values(is_computer: bool) -> String {
+    let zone = std::env::var("TZ").unwrap_or_default();
+    format!("var __lootnapZone = {};\nvar __lootnapIsSilent = {};\n", json!(zone), !is_computer && !notify::is_passed_on())
 }
 
 /// None: the call is about something else. `computer`: the one that asks. Whoever takes it away must not be able to add another with it.
@@ -165,8 +174,8 @@ fn stream_events(mut stream: &UnixStream, page: String, events: &Sender<WindowEv
     while is_welcome() {
         match received.recv_timeout(PULSE) {
             Ok(line) => stream.write_all(format!("data: {line}\n\n").as_bytes())?,
-            // Says nothing, and fails once the page is gone.
-            Err(RecvTimeoutError::Timeout) => stream.write_all(b":\n\n")?,
+            // Fails once the page is gone. The page in turn takes silence for the server's end (page/web-live.ts).
+            Err(RecvTimeoutError::Timeout) => stream.write_all(b"data: [\"pulse\"]\n\n")?,
             // The same page has asked anew.
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
@@ -242,7 +251,8 @@ mod tests {
         std::thread::spawn(move || answer(&server, &events, &computers));
         browser.write_all(request.as_bytes()).unwrap();
         let (mut read, mut byte) = (Vec::new(), [0]);
-        while browser.read(&mut byte).unwrap() == 1 {
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < end && browser.read(&mut byte).unwrap() == 1 {
             read.push(byte[0]);
             if until.is_some_and(|until| read.ends_with(until.as_bytes())) {
                 break;
@@ -376,6 +386,31 @@ mod tests {
         // The browser's end is closed. What comes now must not count as told, not even the first word.
         std::thread::sleep(PULSE + Duration::from_millis(500));
         assert!(!page.tell("notice", &[json!("c")]));
+    }
+
+    /// It takes a connection without a word for a dead one (page/web-live.ts), and a comment does not reach it.
+    #[test]
+    fn a_page_hears_that_the_server_is_there() {
+        let (events, _received) = mpsc::channel();
+        let heard = ask(&events, "GET /events?7f HTTP/1.0\r\n\r\n", Some("data: [\"pulse\"]\n\n"));
+        assert!(heard.ends_with("data: [\"pulse\"]\n\n"), "{heard}");
+    }
+
+    #[test]
+    fn a_servers_page_starts_with_its_clock_and_whom_it_can_tell_something() {
+        // Nobody answers for the rest of the script.
+        let (events, _) = mpsc::channel();
+        let script = ask(&events, "GET /start.js HTTP/1.0\r\n\r\n", None);
+        assert!(script.contains("var __lootnapZone = \"") && script.contains("var __lootnapIsSilent = true;\n"), "{script}");
+    }
+
+    /// Of the page's parts that need no window.
+    #[test]
+    fn the_pages_own_tests_pass() {
+        let node = std::process::Command::new("node").args(["--test", "page/*.test.ts"]).current_dir(env!("CARGO_MANIFEST_DIR")).output();
+        let node = node.expect("the bundle needs Node too");
+        let said = String::from_utf8_lossy(&node.stdout);
+        assert!(node.status.success(), "{said}");
     }
 
     #[test]

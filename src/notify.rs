@@ -98,7 +98,7 @@ pub fn is_allowed() -> bool {
 
 #[cfg(not(target_os = "macos"))]
 pub fn is_allowed() -> bool {
-    true
+    !is_denied()
 }
 
 /// Whether the user said no. Before macOS has asked them, neither this nor `is_allowed` is so.
@@ -107,9 +107,48 @@ pub fn is_denied() -> bool {
     macos::is_bundled() && macos::status().is_ok_and(macos::is_no)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows has no answer for a program it has not met yet.
+#[cfg(target_os = "windows")]
 pub fn is_denied() -> bool {
-    false
+    use windows::UI::Notifications::ToastNotificationManager;
+    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&app_id().into());
+    is_off(notifier.and_then(|notifier| notifier.Setting()).ok().map(|setting| setting.0))
+}
+
+/// `setting`: Windows's NotificationSetting. 1 to 3: off for this app, for this user or by an administrator. 4 is about a store app's manifest.
+#[cfg(any(target_os = "windows", test))]
+fn is_off(setting: Option<i32>) -> bool {
+    matches!(setting, Some(1..=3))
+}
+
+/// GNOME's switch for Lootnap alone. "Do Not Disturb" (`show-banners`) is no such no: what comes meanwhile waits in GNOME's list.
+#[cfg(target_os = "linux")]
+pub fn is_denied() -> bool {
+    use gtk::gio::{Settings, SettingsSchemaSource, prelude::SettingsExt};
+    const OF_AN_APP: &str = "org.gnome.desktop.notifications.application";
+    // The name of Lootnap's entry among the applications (`send`), which GNOME writes in small letters here.
+    const LOOTNAP: &str = "/org/gnome/desktop/notifications/application/lootnap/";
+    // Other desktops may have the schema and go by settings of their own. Without the look, a missing one ends the program.
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.contains("GNOME"))
+        && SettingsSchemaSource::default()
+            .and_then(|source| source.lookup(OF_AN_APP, true))
+            .is_some_and(|schema| schema.has_key("enable"))
+        && !Settings::with_path(OF_AN_APP, LOOTNAP).boolean("enable")
+}
+
+/// What container/rootfs/usr/local/bin/pass-on goes by.
+#[cfg(unix)]
+const ADDRESSES: [&str; 2] = ["LOOTNAP_NOTIFY_URLS", "FGCD_NOTIFY_URLS"];
+
+/// Whether the container's notifications go to a service of the user's. Without one only connected computers show them (src/news.rs).
+#[cfg(unix)]
+pub fn is_passed_on() -> bool {
+    has_address(|name| std::env::var(name).ok())
+}
+
+#[cfg(unix)]
+fn has_address(set: impl Fn(&str) -> Option<String>) -> bool {
+    ADDRESSES.iter().any(|name| set(name).is_some_and(|addresses| !addresses.trim().is_empty()))
 }
 
 #[cfg(target_os = "macos")]
@@ -138,8 +177,7 @@ pub fn ask_permission() {
 #[cfg(target_os = "windows")]
 fn send(title: &str, body: &str) -> Result<(), String> {
     use tauri_winrt_notification::Toast;
-    let name = if has_start_menu_entry() { IDENTIFIER } else { Toast::POWERSHELL_APP_ID };
-    let toast = Toast::new(name).title(title).text2(body).on_activated(|_| {
+    let toast = Toast::new(app_id()).title(title).text2(body).on_activated(|_| {
         clicked();
         Ok(())
     });
@@ -176,8 +214,9 @@ const START_MENU_ENTRY: &str = r"Microsoft\Windows\Start Menu\Programs\Lootnap.l
 /// Windows shows nothing, and says nothing of it, for a program without an entry in the Start menu that gives a name of its
 /// own. So without one, not installed or removed by the user, Lootnap uses PowerShell's.
 #[cfg(target_os = "windows")]
-fn has_start_menu_entry() -> bool {
-    dirs::data_dir().is_some_and(|roaming| roaming.join(START_MENU_ENTRY).exists())
+fn app_id() -> &'static str {
+    let has_entry = dirs::data_dir().is_some_and(|roaming| roaming.join(START_MENU_ENTRY).exists());
+    if has_entry { IDENTIFIER } else { tauri_winrt_notification::Toast::POWERSHELL_APP_ID }
 }
 
 #[cfg(target_os = "macos")]
@@ -386,10 +425,50 @@ pub fn is_user_present() -> bool {
     unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT_EVENT) < 60.0 }
 }
 
-// shortcut: always taken as present, ask the desktop for its idle time once Lootnap is tried there.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+pub fn is_user_present() -> bool {
+    #[repr(C)]
+    struct LastInput {
+        size: u32,
+        time: u32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetLastInputInfo(last: *mut LastInput) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetTickCount() -> u32;
+    }
+    let mut last = LastInput { size: size_of::<LastInput>() as u32, time: 0 };
+    // SAFETY: the struct is Windows' LASTINPUTINFO with its size filled in, and outlives the call.
+    unsafe { GetLastInputInfo(&mut last) == 0 || is_recent(last.time, GetTickCount()) }
+}
+
+/// Both in milliseconds since the computer started, which begin again at 0 after 49 days.
+#[cfg(any(target_os = "windows", test))]
+fn is_recent(input: u32, now: u32) -> bool {
+    now.wrapping_sub(input) < 60_000
+}
+
+// shortcut: always taken as present, ask for the idle time once one way works on most desktops. X11's needs libXss and says nothing on
+// Wayland, and GNOME's and KDE's are each only on their own.
+#[cfg(target_os = "linux")]
 pub fn is_user_present() -> bool {
     true
+}
+
+#[cfg(test)]
+mod presence_test {
+    use super::is_recent;
+
+    #[test]
+    fn who_used_the_computer_in_the_last_minute_is_there() {
+        assert!(is_recent(1_000, 1_000) && is_recent(1_000, 60_999));
+        assert!(!is_recent(1_000, 61_000));
+        assert!(is_recent(u32::MAX - 10, 20), "the count began again meanwhile");
+        assert!(!is_recent(u32::MAX - 60_000, 20));
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -428,7 +507,26 @@ mod tests {
 }
 
 #[cfg(test)]
-mod identifier_test {
+mod tests_on_every_system {
+    #[test]
+    fn windows_says_off_and_nothing_else_does() {
+        // Microsoft's NotificationSetting: for this app, for this user, by an administrator.
+        assert!([1, 2, 3].map(Some).into_iter().all(super::is_off));
+        // On, a store app's manifest, a value from later, and no answer.
+        assert!(![Some(0), Some(4), Some(5), None].into_iter().any(super::is_off));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_container_passes_notifications_on_once_it_has_an_address() {
+        let with = |set: &'static [(&str, &str)]| super::has_address(|name| set.iter().find(|(known, _)| *known == name).map(|(_, value)| value.to_string()));
+        assert!(!with(&[]) && !with(&[("LOOTNAP_NOTIFY_URLS", "")]) && !with(&[("LOOTNAP_NOTIFY_URLS", " ")]));
+        assert!(with(&[("LOOTNAP_NOTIFY_URLS", "ntfy://a")]));
+        assert!(with(&[("LOOTNAP_NOTIFY_URLS", ""), ("FGCD_NOTIFY_URLS", "ntfy://a")]), "from before the new name");
+        let script = include_str!("../container/rootfs/usr/local/bin/pass-on");
+        assert!(super::ADDRESSES.iter().all(|name| script.contains(name)));
+    }
+
     #[test]
     fn notifications_use_the_name_the_installer_gives() {
         let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();

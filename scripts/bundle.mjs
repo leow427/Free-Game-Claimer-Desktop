@@ -115,6 +115,19 @@ const startAtLogin = {
     },
 };
 
+// A store's row says "Checking…" while the store is asked whether the user is still signed in.
+const loginStatus = {
+    name: "lootnap-login-status",
+    setup(build) {
+        const standIn = path.join(root, "page", "window-login-status.tsx");
+        build.onResolve({ filter: /[\\/]LoginStatus\.tsx$/ }, ({ importer }) => (importer === standIn ? undefined : { path: standIn }));
+        build.onEnd(({ metafile }) => {
+            const isIn = Object.keys(metafile.inputs).some((file) => path.resolve(file) === standIn);
+            if (!isIn) throw new Error("upstream's settings no longer have LoginStatus.tsx, so an old sign-in would show as a new one");
+        });
+    },
+};
+
 // Upstream's settings get one more group, the last: Lootnap's own, for a server.
 const serverSettings = {
     name: "lootnap-server-settings",
@@ -123,6 +136,25 @@ const serverSettings = {
             const last = "<PrimeGamingSettings/>";
             const contents = replaceOnce(text, last, `${last}</section><section className="group"><ServerSettings/>`, file);
             return `import { ServerSettings } from ${JSON.stringify(path.join(root, "page", "window-server.tsx"))};\n${contents}`;
+        });
+    },
+};
+
+// On a server's page the hour of "Every day at" is one of the server's clock: for upstream's time of the next check, and for the reader.
+const serverTime = {
+    name: "lootnap-server-time",
+    setup(build) {
+        change(build, "scheduling.ts", (text, file) => {
+            const byHour = replaceOnce(text, "now.getHours() >= claimHour", "serverHour(now) >= claimHour", file);
+            const days = "new Date(date1).toDateString() !== new Date(date2).toDateString()";
+            const contents = replaceOnce(byHour, days, "serverDay(new Date(date1)) !== serverDay(new Date(date2))", file);
+            return `import { serverDay, serverHour } from ${JSON.stringify(path.join(root, "page", "server-time.ts"))};\n${contents}`;
+        });
+        const standIn = path.join(root, "page", "web-settings.tsx");
+        build.onResolve({ filter: /[\\/]FrequencySelect\.tsx$/ }, ({ importer }) => (importer === standIn ? undefined : { path: standIn }));
+        build.onEnd(({ metafile }) => {
+            const isIn = Object.keys(metafile.inputs).some((file) => path.resolve(file) === standIn);
+            if (!isIn) throw new Error("upstream's settings no longer have FrequencySelect.tsx, so a server's page cannot say whose clock the hour is of");
         });
     },
 };
@@ -351,7 +383,7 @@ await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);
 const windowOptions = {
-    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, serverSettings, problemReport],
+    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, loginStatus, serverSettings, serverTime, problemReport],
     alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
     jsx: "automatic",
     jsxImportSource: "preact",

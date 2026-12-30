@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::container;
 use crate::storage::{INSTALLED_KEY, Storage};
 
 pub const ALARMS_KEY: &str = "lootnap:alarms";
@@ -158,10 +159,46 @@ pub fn may_start(is_asked: bool, awake_for: Option<Duration>, is_online: bool, h
     is_asked || (awake_for.is_none_or(|awake| awake >= AWAKE_FOR) && (is_online || held_for >= OFFLINE_LIMIT))
 }
 
-/// Between two looks at both clocks: the wall clock's step and `Instant`'s, which on macOS stands still during sleep
-/// (std uses CLOCK_UPTIME_RAW).
-// shortcut: on Windows `Instant` goes on during sleep, so no sleep is seen; ask the system once Lootnap is tried there.
-pub fn has_slept(wall: Duration, awake: Duration) -> bool {
+/// A clock that stands still during sleep. `Instant` does on macOS and Linux (std uses CLOCK_UPTIME_RAW and CLOCK_MONOTONIC).
+#[cfg(not(target_os = "windows"))]
+pub fn awake_time() -> Duration {
+    static START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+    START.elapsed()
+}
+
+#[cfg(target_os = "windows")]
+pub fn awake_time() -> Duration {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn QueryUnbiasedInterruptTime(time: *mut u64) -> i32;
+    }
+    let mut time = 0;
+    // SAFETY: the number outlives the call, which fails for no other reason than a null pointer.
+    unsafe { QueryUnbiasedInterruptTime(&mut time) };
+    // It counts in steps of 100 nanoseconds.
+    Duration::from_micros(time / 10)
+}
+
+/// Both clocks as they were at the last look.
+pub struct Clocks {
+    wall: u64,
+    awake: Duration,
+}
+
+impl Clocks {
+    pub fn new(now: u64) -> Clocks {
+        Clocks { wall: now, awake: awake_time() }
+    }
+
+    /// Whether the computer has slept since the last look.
+    pub fn have_slept(&mut self, now: u64) -> bool {
+        let before = std::mem::replace(self, Clocks::new(now));
+        has_slept(Duration::from_millis(now.saturating_sub(before.wall)), self.awake.saturating_sub(before.awake))
+    }
+}
+
+/// Between two looks at both clocks: the steps of the wall clock and of `awake_time`.
+fn has_slept(wall: Duration, awake: Duration) -> bool {
     wall.saturating_sub(awake) > SLEPT_FOR
 }
 
@@ -200,10 +237,16 @@ pub fn is_online() -> bool {
     read("route").map_or(true, |ipv4| has_way_out(&ipv4, &read("ipv6_route").unwrap_or_default()))
 }
 
-// shortcut: always taken as online, ask the system if a check without a network bothers someone there.
+/// Also true where only a virtual network of the computer's own is up: Windows then knows of a connection.
 #[cfg(target_os = "windows")]
 pub fn is_online() -> bool {
-    true
+    #[link(name = "wininet")]
+    unsafe extern "system" {
+        fn InternetGetConnectedState(flags: *mut u32, reserved: u32) -> i32;
+    }
+    let mut flags = 0;
+    // SAFETY: the flags outlive the call, and the second number has to be 0.
+    unsafe { InternetGetConnectedState(&mut flags, 0) != 0 }
 }
 
 /// Whether one of Linux's routes leads to any address, as on every network that has the internet behind it.
@@ -234,19 +277,69 @@ fn is_reachable(flags: u32) -> bool {
 /// For the menu and the window.
 pub fn next_check_line(storage: &Storage, is_online: bool, now: u64) -> String {
     let alarms = if has_run(storage) { alarms(storage.get(ALARMS_KEY)) } else { Vec::new() };
-    let line = next_check(&alarms, is_at_start_only(storage), chosen_hour(storage), now);
-    if line == SOON && !is_online { OFFLINE.into() } else { line }
+    line_at(alarms, is_at_start_only(storage), chosen_hour(storage), is_online, local_minute(), now)
+}
+
+/// `minute`: how many of the day have passed where the user is.
+fn line_at(mut alarms: Vec<Alarm>, at_start_only: bool, mut chosen_hour: Option<u64>, is_online: bool, minute: u64, now: u64) -> String {
+    const DAY: u64 = 24 * 60;
+    if let Some(hour) = chosen_hour {
+        let wait = (hour * 60 + DAY - minute % DAY) % DAY * MINUTE_MS;
+        let is_first = |alarm: &Alarm| alarm.is_unlock() && (alarm.is_due(now) || (alarm.scheduled_time as u64) < now + wait);
+        if alarms.iter().any(is_first) {
+            alarms.retain(|alarm| alarm.period_in_minutes.is_none());
+            chosen_hour = None;
+        }
+    }
+    let line = next_check(&alarms, at_start_only, chosen_hour, now);
+    if line == SOON && !is_online { offline_line(container::is_inside()).into() } else { line }
+}
+
+/// The local time of day, in minutes.
+#[cfg(unix)]
+fn local_minute() -> u64 {
+    use std::ffi::{c_int, c_long};
+    // <time.h>: more of them than any system's `tm` has room for. It starts with the second, the minute and the hour.
+    type Tm = [c_long; 16];
+    unsafe extern "C" {
+        fn time(time: *mut i64) -> i64;
+        fn localtime_r(time: *const i64, tm: *mut Tm) -> *mut Tm;
+    }
+    let mut tm: Tm = [0; 16];
+    // SAFETY: both pointers are to values that outlive the calls, and `tm` is larger and as well aligned as the system's.
+    let numbers = unsafe {
+        let now = time(std::ptr::null_mut());
+        localtime_r(&now, &mut tm);
+        *tm.as_ptr().cast::<[c_int; 3]>()
+    };
+    (numbers[2] * 60 + numbers[1]).try_into().unwrap_or(0)
+}
+
+#[cfg(windows)]
+fn local_minute() -> u64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLocalTime(time: *mut [u16; 8]);
+    }
+    let mut time = [0; 8];
+    // SAFETY: a SYSTEMTIME is eight numbers of 16 bits, and this one outlives the call.
+    unsafe { GetLocalTime(&mut time) };
+    u64::from(time[4]) * 60 + u64::from(time[5])
 }
 
 const SOON: &str = "Next check within the hour";
-pub const OFFLINE: &str = "The next check waits for the internet";
+
+/// A server's is read on other computers, which do have it.
+pub fn offline_line(is_server: bool) -> &'static str {
+    if is_server { "The next check waits until the server has internet" } else { "The next check waits for the internet" }
+}
 
 pub fn is_at_start_only(storage: &Storage) -> bool {
     *storage.get("local:claimFrequency") == "browser_start"
 }
 
 /// In whole hours, so that the menu is rarely built again. `chosen_hour`: with one, the alarm that repeats only looks
-/// whether it is that hour yet. An unlock's is left out then: Rust cannot tell whether it comes before that hour.
+/// whether it is that hour yet. An unlock's is left out then: `line_at` knows when it comes before that hour.
 fn next_check(alarms: &[Alarm], at_start_only: bool, chosen_hour: Option<u64>, now: u64) -> String {
     const HOUR_MS: u64 = 60 * MINUTE_MS;
     let next = alarms
@@ -320,6 +413,14 @@ mod tests {
         assert!(!has_slept(tick + Duration::from_secs(10), tick));
         assert!(has_slept(tick + Duration::from_secs(11), tick));
         assert!(!has_slept(Duration::ZERO, tick), "the clock was set back");
+    }
+
+    #[test]
+    fn the_clock_for_it_goes_on_while_the_computer_is_awake() {
+        let before = awake_time();
+        std::thread::sleep(Duration::from_millis(60));
+        let step = awake_time() - before;
+        assert!(step >= Duration::from_millis(40) && step < Duration::from_secs(10), "{step:?}");
     }
 
     #[test]
@@ -412,7 +513,22 @@ mod tests {
         assert_eq!(after_run(vec![check.clone(), unlock.clone()], &[unlock], false, NOW + MINUTE_MS), [check]);
     }
 
-    /// Rust does not know the local time, so not which of the two comes first. That one comes for sure.
+    #[test]
+    fn an_unlock_before_the_chosen_hour_is_the_next_check() {
+        let look = alarm("checkFreeGames", NOW + HOUR / 2, Some(60.0));
+        // It is 10:30 where the user is.
+        let line = |unlock_in: u64, hour: u64| {
+            line_at(vec![look.clone(), alarm(UNLOCK_ALARM, NOW + unlock_in, None)], false, Some(hour), true, 10 * 60 + 30, NOW)
+        };
+        assert_eq!(line(5 * HOUR, 18), "Next check in about 5 hours");
+        assert_eq!(line(10 * MINUTE_MS, 18), "Next check within the hour");
+        assert_eq!(line(8 * HOUR, 18), "Next check at 18:00");
+        assert_eq!(line(8 * HOUR, 9), "Next check in about 8 hours", "nine o'clock is tomorrow");
+        assert_eq!(line(23 * HOUR, 9), "Next check at 9:00");
+        assert!(local_minute() < 24 * 60);
+    }
+
+    /// Days before the unlock.
     #[test]
     fn a_chosen_hour_is_told_whatever_is_announced() {
         let look = alarm("checkFreeGames", NOW + HOUR / 2, Some(60.0));

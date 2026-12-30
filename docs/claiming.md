@@ -45,6 +45,7 @@ lootnap claim https://store.epicgames.com/en-US/p/<slug>   # that Epic game only
 lootnap claim --epic                             # the window's "Try again": Epic only
 lootnap claim --listed <platform> <link>         # a card's "Claim" in the window: that listed game only
 lootnap claim --dry-run                          # Epic only, stops before each order
+lootnap redeem <name>                            # "Try again" at a code: its store's page in a window; the menu knows the name
 ```
 
 - **Claim now** and **an Epic address** show every Epic claim page from the start, since a
@@ -55,8 +56,8 @@ lootnap claim --dry-run                          # Epic only, stops before each 
 - **Scheduled** runs show nothing. They run only when upstream's alarms are due (every 6 hours
   unless changed in the window, and after sleep or a clock change), at least 15 minutes apart. With an interval chosen, a
   check that failed comes again within the hour. A game that needs you is left
-  for you: Lootnap tries it quietly at most 3 times, 20 hours apart (3 when the giveaway ends within a day of the last
-  try), and tells you once a day while you are at the computer, sooner when the giveaway ends within 48 hours. A
+  for you, at once if it is behind an age or PIN gate; otherwise Lootnap tries it quietly at most 3 times, 20 hours apart
+  (3 when the giveaway ends within a day of the last try), and tells you once a day while you are at the computer, sooner when the giveaway ends within 48 hours. A
   captcha or Epic's security check gets upstream's 10 minutes to go away by itself first. For 3 hours after an Epic
   checkout, whichever run made it, the other Epic games wait for a later run, except those with no known end and those
   that end before two more checks (within 12 hours at the default 6, or at hourly checks). Fab's checkout is Epic's, so an asset
@@ -83,7 +84,7 @@ Claim now does not wait, but it shows its windows. To see a scheduled run at onc
 
 `attempts.jsonl` in the data directory (`lootnap log` summarises it): when a run starts and ends
 and why, each message a store page sent by action name, refused messages, shown windows, games
-left for you, claim pages that did not load or answer, tries to renew Epic's sign-in and whether they worked, and missed giveaways. Addresses are logged without their query string; nothing
+left for you, claim pages that did not load or answer, tries to renew Epic's sign-in and whether they worked or why not ([the words](renew-epic-sign-in.md#details-that-matter)), and missed giveaways. Addresses are logged without their query string; nothing
 that identifies an account is kept. When Lootnap starts and the file is over 5 MB, it keeps the newest 2.5 MB; `lootnap log` says from
 which day its totals count. Upstream's own activity log is in `storage.json` under
 `local:activityLog`.

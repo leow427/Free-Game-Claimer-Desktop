@@ -24,18 +24,23 @@ use tauri::window::Color;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalRect, PhysicalSize, RunEvent, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::attempts::{self, now_ms};
+use crate::claim::codes::{self, Redeemable};
+use crate::claim::link;
+use crate::claim::recheck::{self, Asking, CHECKING_KEY, UNCONFIRMED_KEY, Visits};
+use crate::claim::sign_ins;
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
 use crate::server::window::ServerPage;
 use crate::storage::{BADGE_KEY, Change, INSTALLED_KEY, LAST_RUN_KEY, Storage, write_private};
 use crate::store_window::{self, SCHEME};
-use crate::tray::View;
-use crate::upstream::{UPSTREAM, https_host, store_host};
+use crate::tray::{CAME_BACK, OPENED, View, unreadable_text};
+use crate::upstream::{Store, UPSTREAM, https_host, store_host};
 use crate::{autostart, container, news, notify, report, server, tray};
 
 /// From the tray.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[expect(clippy::large_enum_variant, reason = "a few a minute, and none is kept")]
 pub enum Word {
     /// Come to the front.
     Show,
@@ -61,6 +66,7 @@ pub struct State {
     pub signing_in: Option<String>,
     /// None where there is no such thing (src/autostart.rs).
     pub starts_at_login: Option<bool>,
+    pub asking: Asking,
 }
 
 pub const WINDOW: &str = "main";
@@ -70,6 +76,8 @@ const TITLE: &str = "Lootnap";
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src 'self' blob: https://formspree.io/f/mjyyanzn";
 /// The page's cache of game images, apart from the stores' sessions, which only one process may have open.
 pub const PROFILE: [u8; 16] = *b"lootnap's window";
+/// See `MainWindow::show_unreadable`.
+const UNREADABLE_AFTER: Duration = Duration::from_secs(2);
 const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 /// In the container, with the page open nowhere.
 const UNWATCHED_INTERVAL: Duration = Duration::from_secs(5);
@@ -88,6 +96,7 @@ const DONATE_URL: &str = "https://github.com/sponsors/leow427";
 
 type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
 
+#[allow(clippy::large_enum_variant, reason = "a few a minute, and none is kept")]
 pub enum WindowEvent {
     Call(Value, Reply),
     /// A page wants the script with what it starts with.
@@ -101,6 +110,8 @@ pub enum WindowEvent {
     /// See `Word::Finished`.
     #[cfg(unix)]
     Finished,
+    /// The user is back at Lootnap's own window: it has the focus again, or was shown. A page says so itself.
+    CameBack,
     Connection,
 }
 
@@ -163,7 +174,9 @@ impl Shown {
         let starts_at_login = autostart::is_on(&app.config().identifier);
         match server::connection(data_dir(log_path)) {
             None => {
-                let state = State { starts_at_login, ..State::default() };
+                // Until the tray's first word, or an old "Signed in" would show for a moment.
+                let asking = Asking { may_start: schedule::is_online(), ..Asking::default() };
+                let state = State { starts_at_login, asking, ..State::default() };
                 Shown::Own(Box::new(MainWindow::new(Some(app.clone()), open_storage(), log_path.into(), state)))
             }
             Some(connection) => Shown::Server(Box::new(ServerPage::new(app, connection, starts_at_login, data_dir(log_path)))),
@@ -299,6 +312,12 @@ pub fn run(context: tauri::Context, open_storage: impl Fn() -> Storage + Send + 
             #[cfg(target_os = "linux")]
             let builder = builder.data_directory(profile_dir(&handle)?);
             let window = builder.build()?;
+            let focused = events.clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::Focused(true) = event {
+                    let _ = focused.send(WindowEvent::CameBack);
+                }
+            });
             listen_to_tray(window.clone(), events);
             std::thread::spawn(move || {
                 loop {
@@ -390,10 +409,7 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
                     if window.is_visible().is_ok() {
                         let _ = tell_tray("shown");
                     }
-                    if word == Word::Show {
-                        return;
-                    }
-                    WindowEvent::Report
+                    if word == Word::Show { WindowEvent::CameBack } else { WindowEvent::Report }
                 }
                 Word::Finished => {
                     if !window.is_focused().unwrap_or(false) {
@@ -437,9 +453,12 @@ fn page_values(storage: &Storage) -> Map<String, Value> {
     values
 }
 
-/// What the page starts with. The switch for Start at login would show off until the tray's first word.
-fn first_values(storage: &Storage, state: &State) -> Map<String, Value> {
+/// What the page starts with, which is just being opened. The switch for Start at login would show off until the tray's first word.
+fn first_values(storage: &Storage, state: &State, now: u64) -> Map<String, Value> {
+    let just_opened = Visits { opened: Some(now), back: None };
     let mut values = page_values(storage);
+    values.insert(CHECKING_KEY.into(), json!(recheck::checking(storage, &state.asking, just_opened, now)));
+    values.insert(UNCONFIRMED_KEY.into(), json!(recheck::without_answer(storage, just_opened, now)));
     values.insert(STARTS_AT_LOGIN_KEY.into(), json!(state.starts_at_login));
     values
 }
@@ -455,6 +474,24 @@ fn login_values<'a>(storage: &'a Storage, signing_in: Option<&'a str>) -> impl I
     })
 }
 
+/// A store in the menu of the container's page. Not from the tray's menu, which comes later: an old "Signed in" would show between
+/// "Checking…" and the answer.
+fn store_values(storage: &Storage, store: &Store, signing_in: Option<&str>, checking: &[&str], visits: Visits, now: u64) -> Value {
+    let recorded = storage.get(&sign_ins::login_key(store));
+    let is_on = store.is_switched_on(storage);
+    json!({
+        "id": store.id, "name": store.platform, "signedIn": recorded, "isOn": is_on,
+        "isSigningIn": signing_in == Some(&store.id), "isChecking": checking.contains(&store.platform.as_str()),
+        // The user was signed in, and the store has not said for long whether that is still so. None and no time: nobody ever signed in.
+        "isUnknown": match recorded {
+            Value::Null => sign_ins::seen_at(storage, store).is_some(),
+            _ if is_on => recheck::is_without_answer(storage, store, visits, now),
+            // Nobody asks it, so the age counts.
+            _ => *recorded == true && !recheck::is_confirmed(storage, store, now),
+        },
+    })
+}
+
 /// What the page is told of `changes`: what is stored by now, since a write of the page's own may have come after them.
 fn changed_values(changes: &[Change], storage: &Storage, signing_in: Option<&str>) -> Map<String, Value> {
     let mut stored = page_values(storage);
@@ -463,9 +500,10 @@ fn changed_values(changes: &[Change], storage: &Storage, signing_in: Option<&str
     shown.map(|key| (key.clone(), stored.get(key).cloned().unwrap_or_default())).collect()
 }
 
-/// How the last run among `changes` ended.
+/// How the last run among `changes` ended that is worth a word: a check nobody asked for mostly finds nothing.
 fn finished_run(changes: &[Change]) -> Option<String> {
-    changes.iter().rfind(|change| change.key == LAST_RUN_KEY).and_then(|run| finished_text(&run.new))
+    let mut runs = changes.iter().filter(|change| change.key == LAST_RUN_KEY && change.new["isQuiet"] != true);
+    runs.next_back().and_then(|run| finished_text(&run.new))
 }
 
 /// Whether upstream's background is at its checks, in the claim run. The tray's word alone may be a second old, and storage's
@@ -478,7 +516,30 @@ fn is_checking(state: &State, storage: &Storage) -> bool {
 fn next_check(storage: &Storage, is_claiming: bool, is_online: bool, now: u64) -> String {
     let is_waiting = !is_claiming && *storage.get("local:active") != false;
     let line = is_waiting.then(|| schedule::next_check_line(storage, is_online, now));
-    line.filter(|line| line == schedule::OFFLINE).unwrap_or_default()
+    line.filter(|line| line == schedule::offline_line(container::is_inside())).unwrap_or_default()
+}
+
+/// Tells a page that is newly there from one that has connected anew: after it was hidden, a sleep or a lost connection it keeps its id.
+#[derive(Default)]
+struct Openings {
+    /// Pages that got what they start with and are not there yet.
+    expected: Vec<String>,
+}
+
+impl Openings {
+    fn expect(&mut self, page: String) {
+        self.expected.push(page);
+        // One that only asks whether the server is back never comes (page/web-live.ts).
+        if self.expected.len() > 100 {
+            self.expected.remove(0);
+        }
+    }
+
+    fn is_one(&mut self, page: &str) -> bool {
+        let count = self.expected.len();
+        self.expected.retain(|expected| expected != page);
+        self.expected.len() < count
+    }
 }
 
 struct MainWindow {
@@ -491,8 +552,18 @@ struct MainWindow {
     /// Every key a page may have a value of, also one that has gone since.
     known_keys: BTreeSet<String>,
     state: State,
+    openings: Openings,
+    visits: Visits,
+    clocks: schedule::Clocks,
+    /// What the page shows as "Checking…".
+    checking: Vec<&'static str>,
+    /// What it shows as "No answer lately", unless it is one of those.
+    unconfirmed: Map<String, Value>,
     /// What the page shows of the schedule.
     next_check: String,
+    /// Since when storage.json cannot be read, and what the page says of it. What it shows is from before.
+    unreadable_since: Option<Instant>,
+    unreadable: String,
     /// An answer from before the page could show it.
     unsaid: Option<String>,
     /// The form was asked for before the page could show it.
@@ -506,7 +577,7 @@ struct MainWindow {
     desktop: Vec<container::StoreWindow>,
     looked_at_desktop: Option<Instant>,
     /// What the pages show of `menu` and of `desktop`.
-    told: [Value; 2],
+    told: [Value; 3],
 }
 
 impl MainWindow {
@@ -518,7 +589,14 @@ impl MainWindow {
             storage,
             log_path,
             state,
+            openings: Openings::default(),
+            visits: Visits::default(),
+            clocks: schedule::Clocks::new(now_ms()),
+            checking: Vec::new(),
+            unconfirmed: Map::new(),
             next_check: String::new(),
+            unreadable_since: None,
+            unreadable: String::new(),
             unsaid: None,
             is_report_asked: false,
             is_claim_asked: false,
@@ -526,7 +604,7 @@ impl MainWindow {
             menu: View::default(),
             desktop: Vec::new(),
             looked_at_desktop: None,
-            told: [Value::Null, Value::Null],
+            told: Default::default(),
         }
     }
 
@@ -534,7 +612,7 @@ impl MainWindow {
     fn start_script(&self, page: &str) -> String {
         let is_web = self.app.is_none();
         let values = [
-            ("Storage", json!(first_values(&self.storage, &self.state))),
+            ("Storage", json!(first_values(&self.storage, &self.state, now_ms()))),
             ("Page", json!(page)),
             ("GiftBox", json!((!is_web).then_some(notify::GIFT_BOX))),
             ("StartsAtLogin", json!(self.state.starts_at_login)),
@@ -560,13 +638,24 @@ impl MainWindow {
                     self.show_changes();
                     let page = if self.app.is_some() { String::new() } else { store_window::random_hex() };
                     reply(self.start_script(&page));
+                    self.openings.expect(page);
                 }
                 Ok(WindowEvent::Loaded(page)) => {
+                    if self.openings.is_one(&page.id) {
+                        self.visits.opened = Some(now_ms());
+                        let _ = tell_tray(OPENED);
+                    }
                     self.pages.retain(|known| known.id != page.id);
                     self.pages.push(page);
-                    self.told = [Value::Null, Value::Null];
+                    self.told = Default::default();
                     self.next_check.clear();
-                    let finished = self.show_all();
+                    self.unreadable.clear();
+                    let changes = self.read_changes();
+                    // Before the values, and also if nothing changed: the page would show an old "Signed in" until the end of this round.
+                    self.find_checking();
+                    self.tell_checking();
+                    self.show_all();
+                    let finished = finished_run(&changes);
                     self.show_state();
                     let said: Vec<String> = finished.into_iter().chain(self.unsaid.take()).collect();
                     if !said.is_empty() {
@@ -600,18 +689,59 @@ impl MainWindow {
                     }
                 }
                 Ok(WindowEvent::Report) => self.open_report(),
+                Ok(WindowEvent::CameBack) => self.note_back(),
                 Ok(WindowEvent::Connection) if server::connection(data_dir(&self.log_path)).is_some() => return,
                 Ok(WindowEvent::Connection) => {}
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
+            self.note_waking();
             self.show_changes();
+            self.show_checking();
             self.show_next_check();
+            self.show_unreadable();
             if self.app.is_none() {
                 self.show_menu();
                 self.show_desktop();
             }
         }
+    }
+
+    /// Also right after the opening, when it changes nothing.
+    fn note_back(&mut self) {
+        self.visits.back = Some(now_ms());
+        let _ = tell_tray(CAME_BACK);
+    }
+
+    /// Woken with the window in front, the user is back at it, and no system says so. macOS does: it hides the page while the screen is off.
+    /// A page in a browser says it itself.
+    fn note_waking(&mut self) {
+        let has_slept = self.clocks.have_slept(now_ms());
+        let is_shown = |app: &AppHandle| app.get_webview_window(WINDOW).is_some_and(|window| !window.is_minimized().unwrap_or(false));
+        if has_slept && cfg!(not(target_os = "macos")) && self.app.as_ref().is_some_and(is_shown) {
+            self.note_back();
+        }
+    }
+
+    fn show_checking(&mut self) {
+        if self.may_tell() && self.find_checking() {
+            self.tell_checking();
+        }
+    }
+
+    /// Whether that is news.
+    fn find_checking(&mut self) -> bool {
+        let now = now_ms();
+        let checking = recheck::checking(&self.storage, &self.state.asking, self.visits, now);
+        let unconfirmed = recheck::without_answer(&self.storage, self.visits, now);
+        let is_news = checking != self.checking || unconfirmed != self.unconfirmed;
+        (self.checking, self.unconfirmed) = (checking, unconfirmed);
+        is_news
+    }
+
+    fn tell_checking(&mut self) {
+        let shown = [(CHECKING_KEY, json!(self.checking)), (UNCONFIRMED_KEY, json!(self.unconfirmed))];
+        self.tell_page(&Map::from_iter(shown.map(|(key, value)| (key.to_string(), value))));
     }
 
     fn tell(&mut self, name: &str, args: &[Value]) {
@@ -669,18 +799,44 @@ impl MainWindow {
         }
     }
 
+    /// None while the file cannot be read.
+    fn read_changes(&mut self) -> Vec<Change> {
+        match self.storage.refresh() {
+            Ok(changes) => {
+                self.unreadable_since = None;
+                changes
+            }
+            Err(_) => {
+                self.unreadable_since.get_or_insert_with(Instant::now);
+                Vec::new()
+            }
+        }
+    }
+
+    /// The window does not open without that file, and says why. One that is open goes on.
+    fn show_unreadable(&mut self) {
+        // It may only be being replaced.
+        let is_unreadable = self.unreadable_since.is_some_and(|since| since.elapsed() >= UNREADABLE_AFTER);
+        let text = if is_unreadable { unreadable_text(self.storage.is_file_damaged()) } else { String::new() };
+        if self.may_tell() && text != self.unreadable {
+            self.tell("stay", &[json!(text)]);
+            self.unreadable = text;
+        }
+    }
+
     fn show_menu(&mut self) {
-        let stores = UPSTREAM.stores.iter().zip(self.menu.signed_in.iter().chain(std::iter::repeat(&None)));
-        let stores: Vec<Value> = stores
-            .map(|(store, signed_in)| {
-                let is_signing_in = self.state.signing_in.as_ref() == Some(&store.id);
-                json!({
-                    "id": store.id, "name": store.platform, "signedIn": signed_in, "isOn": store.is_switched_on(&self.storage),
-                    "isSigningIn": is_signing_in, "needsEpic": self.menu.needs_epic(store),
-                })
+        let stores: Vec<Value> = UPSTREAM
+            .stores
+            .iter()
+            .map(|store| {
+                let mut shown = store_values(&self.storage, store, self.state.signing_in.as_deref(), &self.checking, self.visits, now_ms());
+                shown["needsEpic"] = json!(self.menu.needs_epic(store));
+                shown
             })
             .collect();
         self.tell_news(0, "menu", json!({ "menu": self.menu, "stores": stores }));
+        // A run may have left a code since the page came.
+        self.tell_news(2, "storeLinks", json!(store_links(&self.storage)));
     }
 
     fn show_desktop(&mut self) {
@@ -701,20 +857,18 @@ impl MainWindow {
         }
     }
 
-    /// Loaded again, the page has the values it first started with. Gives how a run ended that did so before the page loaded.
-    fn show_all(&mut self) -> Option<String> {
-        let changes = self.storage.refresh().unwrap_or_default();
+    /// Loaded again, the page has the values it first started with.
+    fn show_all(&mut self) {
         let mut values: Map<String, Value> = self.known_keys.iter().map(|key| (key.clone(), Value::Null)).collect();
         values.extend(page_values(&self.storage));
         self.known_keys.extend(values.keys().cloned());
         self.tell_page(&values);
-        finished_run(&changes)
     }
 
     fn show_changes(&mut self) {
-        // Those from before the page could take them wait in `storage` for `show_all`.
+        // Those from before the page could take them wait in `storage` until it has loaded.
         if self.may_tell() {
-            let changes = self.storage.refresh().unwrap_or_default();
+            let changes = self.read_changes();
             if let Some(text) = finished_run(&changes) {
                 self.say(&text);
             }
@@ -768,7 +922,12 @@ impl MainWindow {
                 if key == "local:notifyNewGames" && call["value"] == true {
                     notify::ask_permission();
                 }
-                let result = self.storage.set(key, call["value"].clone());
+                let value = &call["value"];
+                let is_switched_on = *value == true && *self.storage.get(key) != true;
+                let result = self.storage.set(key, value.clone());
+                if result.is_ok() && is_switched_on && let Err(error) = recheck::note_switch(&mut self.storage, key, now_ms()) {
+                    eprintln!("lootnap: could not have the store asked: {error}");
+                }
                 self.end_write(call, key, result).map(|_| Value::Null)
             }
             // For a value made from `old`, which another process may have replaced since: false, and the page makes it anew.
@@ -780,6 +939,11 @@ impl MainWindow {
             "isChecking" => {
                 self.show_changes();
                 Ok(json!(is_checking(&self.state, &self.storage)))
+            }
+            // The page can be seen again, or has the focus (page/window-visits.ts).
+            "visible" => {
+                self.note_back();
+                Ok(Value::Null)
             }
             "mayNotify" => Ok(json!(!notify::is_denied())),
             "badge" => self.store(BADGE_KEY, json!(text("text")?)),
@@ -816,6 +980,7 @@ impl MainWindow {
             "open" => match destination(text("url")?, &self.storage).ok_or("not a web address")? {
                 Destination::SignIn(store) => tell_tray(&format!("signin-{store}")),
                 Destination::Visit(store) => tell_tray(&format!("visit-{store}")),
+                Destination::Click(id) => tell_tray(&id),
                 Destination::Browser(url) => match &self.app {
                     // It is the user's browser that asks, and opens it itself.
                     None => Ok(json!(url)),
@@ -938,13 +1103,16 @@ enum Destination {
     SignIn(&'static str),
     /// The same, for its window to look around in.
     Visit(&'static str),
+    /// Another click of the menu's that opens a store's window.
+    Click(String),
     Browser(String),
 }
 
 /// The links that lead to a store window. In a browser the page has to know before it asks.
 fn store_links(storage: &Storage) -> Vec<String> {
     let sign_ins = UPSTREAM.stores.iter().map(|store| sign_in_url(store, storage).into());
-    sign_ins.chain(UPSTREAM.stores.iter().filter_map(|store| store.page_url.clone())).collect()
+    let pages = UPSTREAM.stores.iter().filter_map(|store| store.page_url.clone());
+    sign_ins.chain(pages).chain(link::warned_page(storage).map(String::from)).chain(codes::pages(storage)).collect()
 }
 
 /// Where a link of the popup's leads. A store's sign-in page opens in Lootnap's own window, whose session the claims use.
@@ -957,6 +1125,15 @@ fn destination(address: &str, storage: &Storage) -> Option<Destination> {
     }
     if let Some(store) = UPSTREAM.stores.iter().find(|store| store.page_url.as_deref() == Some(url.as_str())) {
         return Some(Destination::Visit(&store.id));
+    }
+    // "Open" in Prime Gaming's warning that an account is not linked to Amazon.
+    if link::warned_page(storage).as_ref() == Some(&url) {
+        let is_epics = link::is_for_epic(url.path()) && link::page(storage).is_some();
+        return Some(if is_epics { Destination::Visit("prime") } else { Destination::Click("link-store".into()) });
+    }
+    // "Try again" at a code.
+    if Redeemable::on(storage, url.as_str()).is_some() {
+        return Some(Destination::Click(format!("code-{url}")));
     }
     let browser = |address: &str| Some(Destination::Browser(address.into()));
     match (host, url.path()) {
@@ -1033,6 +1210,37 @@ mod tests {
     }
 
     #[test]
+    fn what_waits_at_a_store_opens_lootnaps_own_window() {
+        let mut storage = storage();
+        let code = |platform: &str, page: &str| json!({ "code": "a", "platform": platform, "title": "A", "redeemUrl": page });
+        let (gog, steam) = ("https://www.gog.com/en/redeem?extRedeem=1", "https://store.steampowered.com/account/registerkey?key=a");
+        storage.set("local:pendingRedemptions", json!([code("GOG", gog), code("Steam", steam)])).unwrap();
+        assert_eq!(destination(gog, &storage), Some(Destination::Click(format!("code-{gog}"))));
+        assert_eq!(destination(steam, &storage), Some(Destination::Browser(steam.into())), "nothing redeems it there");
+        assert_eq!(destination("https://www.gog.com/en/redeem?extRedeem=2", &storage), Some(Destination::Browser("https://www.gog.com/en/redeem?extRedeem=2".into())));
+        assert!(store_links(&storage).iter().any(|link| link == gog) && !store_links(&storage).iter().any(|link| link == steam));
+
+        let mut warned = |offer: &str| {
+            let error = json!({ "problem": "action", "detailKey": link::LINK_DETAIL_KEY, "game": offer });
+            storage.set("local:primeGamingClaimHealth", json!({ "lastError": error })).unwrap();
+            let page = format!("https://luna.amazon.com/claims/{offer}");
+            assert!(store_links(&storage).contains(&page), "the container's page has to know it too");
+            destination(&page, &storage)
+        };
+        assert_eq!(warned("a-gog/dp/1"), Some(Destination::Click("link-store".into())));
+        assert_eq!(warned("a-epic/dp/1"), Some(Destination::Click("link-store".into())), "its page is not known");
+        for (key, value) in [
+            (link::LINK_PAGE_KEY, json!("https://luna.amazon.com/claims/a-epic/dp/1")),
+            ("local:primeGamingCheck", json!(true)),
+            ("local:primeGamingClaimEpic", json!(true)),
+            ("local:primeGamingGames", json!([{ "title": "A", "link": "https://luna.amazon.com/claims/a-epic/dp/1" }])),
+        ] {
+            storage.set(key, value).unwrap();
+        }
+        assert_eq!(destination("https://luna.amazon.com/claims/a-epic/dp/1", &storage), Some(Destination::Visit("prime")), "as the menu's item");
+    }
+
+    #[test]
     fn support_and_donations_go_to_lootnaps_developer() {
         assert_eq!(opened("https://svitspindler.com/donate?src=epic-free-games-claim-popup#how-to-donate"), DONATE_URL);
         assert_eq!(opened("https://github.com/spin311/epic-free-games-claim"), REPOSITORY);
@@ -1094,8 +1302,65 @@ mod tests {
         let storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         for (starts_at_login, shown) in [(Some(true), json!(true)), (Some(false), json!(false)), (None, Value::Null)] {
             let state = State { starts_at_login, ..State::default() };
-            assert_eq!(first_values(&storage, &state)[STARTS_AT_LOGIN_KEY], shown, "from the first moment on");
+            assert_eq!(first_values(&storage, &state, 0)[STARTS_AT_LOGIN_KEY], shown, "from the first moment on");
         }
+    }
+
+    #[test]
+    fn the_first_paint_shows_no_old_sign_in() {
+        const NOW: u64 = 1_800_000_000_000;
+        let mut storage = storage();
+        storage.set("local:epicLoggedIn", json!(true)).unwrap();
+        storage.set("lootnap:signInsSeen", json!({ "epic": NOW - 60 * 60_000 })).unwrap();
+        let shown = |may_start: bool| {
+            let state = State { asking: Asking { may_start, ..Asking::default() }, ..State::default() };
+            first_values(&storage, &state, NOW)[CHECKING_KEY].clone()
+        };
+        assert_eq!(shown(true), json!(["Epic Games"]));
+        assert_eq!(shown(false), json!([]), "offline: what was recorded, not \"Checking…\" for as long as that lasts");
+        let unconfirmed = first_values(&storage, &State::default(), NOW)[UNCONFIRMED_KEY].clone();
+        assert_eq!(unconfirmed, json!({ "Epic Games": NOW - 60 * 60_000 }), "and that is not \"Signed in\" either");
+        for key in [CHECKING_KEY, UNCONFIRMED_KEY] {
+            assert!(include_str!("../dist/window.js").contains(&format!("\"{key}\"")));
+        }
+    }
+
+    #[test]
+    fn a_page_that_connects_anew_is_no_opening() {
+        let mut openings = Openings::default();
+        openings.expect("a".into());
+        assert!(openings.is_one("a") && !openings.is_one("a"), "hidden and shown again, asleep, or the connection was lost");
+        openings.expect("only a question".into());
+        assert!(!openings.is_one("a") && !openings.is_one("from before this process"));
+        (0..200).for_each(|n| openings.expect(n.to_string()));
+        assert!(openings.is_one("199") && openings.expected.len() < 101);
+    }
+
+    #[test]
+    fn a_store_that_is_not_known_or_being_asked_is_not_told_as_never_signed_in() {
+        const NOW: u64 = 1_800_000_000_000;
+        let mut storage = storage();
+        let gog = UPSTREAM.stores.iter().find(|store| store.id == "gog").unwrap();
+        let flags = |storage: &Storage, checking: &[&str]| {
+            let shown = store_values(storage, gog, None, checking, Visits { opened: Some(NOW), back: None }, NOW);
+            (shown["signedIn"].clone(), shown["isUnknown"] == true, shown["isChecking"] == true)
+        };
+        assert_eq!(flags(&storage, &[]), (Value::Null, false, false), "nobody ever signed in");
+        storage.set("lootnap:signInsSeen", json!({ "gog": 5 })).unwrap();
+        assert_eq!(flags(&storage, &[]), (Value::Null, true, false));
+        assert_eq!(flags(&storage, &["Steam"]), (Value::Null, true, false));
+        assert_eq!(flags(&storage, &["GOG"]), (Value::Null, true, true));
+        storage.set("local:gogLoggedIn", json!(false)).unwrap();
+        assert_eq!(flags(&storage, &[]), (json!(false), false, false));
+        storage.set("local:gogLoggedIn", json!(true)).unwrap();
+        assert_eq!(flags(&storage, &[]), (json!(true), true, false), "it said so long ago");
+        storage.set("lootnap:signInsSeen", json!({ "gog": NOW - 1 })).unwrap();
+        assert_eq!(flags(&storage, &[]), (json!(true), false, false));
+        let shown = |storage: &Storage| store_values(storage, gog, None, &[], Visits { opened: Some(NOW - 60 * 60_000), back: None }, NOW)["isUnknown"] == true;
+        storage.set("lootnap:signInsSeen", json!({ "gog": NOW - 61 * 60_000 })).unwrap();
+        assert!(shown(&storage), "switched off, so nobody has asked it for an hour");
+        storage.set("local:gogCheck", json!(true)).unwrap();
+        assert!(!shown(&storage), "it was fresh when the window was opened");
     }
 
     #[test]
@@ -1125,7 +1390,7 @@ mod tests {
 
     #[test]
     fn the_trays_words_arrive_as_one_line_each() {
-        for word in [Word::Show, Word::Report, Word::Connection, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: Some(true) }), Word::Say("a\nb".into()), Word::Finished] {
+        for word in [Word::Show, Word::Report, Word::Connection, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: Some(true), asking: Asking { running: vec!["epic".into()], tried: [("epic".to_string(), 5)].into(), may_start: true } }), Word::Say("a\nb".into()), Word::Finished] {
             let line = serde_json::to_string(&word).unwrap();
             assert!(!line.contains('\n'));
             assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);
@@ -1172,6 +1437,8 @@ mod tests {
         run.set("local:counter", json!(1)).unwrap();
         assert_eq!(finished_run(&window.refresh().unwrap()).unwrap(), "Check finished: claimed Some Game.");
         assert_eq!(finished_run(&window.refresh().unwrap()), None, "once");
+        run.set(LAST_RUN_KEY, json!({ "at": 3, "summary": "nothing new", "isQuiet": true })).unwrap();
+        assert_eq!(finished_run(&window.refresh().unwrap()), None, "nobody asked for it");
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
@@ -1202,6 +1469,55 @@ mod tests {
         // Answered after all that came before it.
         asked(events, json!({ "op": "mayNotify" })).unwrap();
         hears.try_iter().filter(|(told, _)| told == name).map(|(_, args)| args).collect()
+    }
+
+    /// Has a page start, load, and be told all that it is told then. What it shows of Epic at each step, as page/window-login-status.tsx does.
+    fn labels_of_an_opening(events: &Sender<WindowEvent>) -> Vec<&'static str> {
+        let (reply, script) = mpsc::channel();
+        events.send(WindowEvent::Start(Box::new(move |script| reply.send(script).unwrap()))).unwrap();
+        let script = script.recv().unwrap();
+        let start = |name: &str| -> Value {
+            let line = script.lines().find_map(|line| line.strip_prefix(&format!("var __lootnap{name} = "))).unwrap();
+            serde_json::from_str(line.trim_end_matches(';')).unwrap()
+        };
+        let mut values = start("Storage").as_object().unwrap().clone();
+        let label = |values: &Map<String, Value>| {
+            if values[CHECKING_KEY].as_array().unwrap().contains(&json!("Epic Games")) {
+                "Checking…"
+            } else if values[UNCONFIRMED_KEY].get("Epic Games").is_some() {
+                "No answer lately"
+            } else if values["local:epicLoggedIn"] == true {
+                "Signed in"
+            } else {
+                "Signed out"
+            }
+        };
+        let mut labels = vec![label(&values)];
+        let hears = visited(events, start("Page").as_str().unwrap());
+        for told in heard(events, &hears, "storageChanged") {
+            values.extend(told[0].as_object().unwrap().clone());
+            labels.push(label(&values));
+        }
+        labels
+    }
+
+    #[test]
+    fn a_page_that_opens_never_shows_an_old_signed_in() {
+        let last_said_an_hour_ago = || {
+            let mut storage = storage();
+            storage.set("local:epicLoggedIn", json!(true)).unwrap();
+            storage.set("lootnap:signInsSeen", json!({ "epic": now_ms() - 61 * 60_000 })).unwrap();
+            served(storage)
+        };
+        let is_right = |labels: &[&str]| labels.len() > 2 && labels.iter().all(|label| *label == "No answer lately");
+        let first = labels_of_an_opening(&last_said_an_hour_ago());
+
+        let events = last_said_an_hour_ago();
+        // Its answer was new when it opened, and it has only connected anew.
+        let open = visited(&events, "open since the morning");
+        heard(&events, &open, "storageChanged");
+        let second = labels_of_an_opening(&events);
+        assert!(is_right(&first) && is_right(&second), "the first page: {first:?}, one beside another: {second:?}");
     }
 
     #[test]
@@ -1276,6 +1592,36 @@ mod tests {
         let told = heard(&events, &hears, "storageChanged");
         assert!(told.iter().any(|args| args[0]["local:counter"] == 7), "{told:?}");
         std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_open_window_says_that_its_settings_cannot_be_read_any_more() {
+        let (directory, window, mut run) = window_and_run("lost");
+        run.set("local:counter", json!(1)).unwrap();
+        let events = served(window);
+        let hears = visited(&events, "a");
+        let path = directory.join("storage.json");
+        let hear = || {
+            let end = Instant::now() + UNREADABLE_AFTER * 3;
+            std::iter::from_fn(|| hears.recv_timeout(end.saturating_duration_since(Instant::now())).ok()).find(|(name, _)| name == "stay").map(|(_, args)| args)
+        };
+        std::fs::write(&path, "{ damaged").unwrap();
+        let said = hear().expect("the window says so")[0].as_str().unwrap().to_string();
+        assert!(said.starts_with("Lootnap claims nothing now. ") && said.contains("damaged"), "{said}");
+        std::fs::write(&path, r#"{ "local:counter": 7 }"#).unwrap();
+        assert_eq!(hear().unwrap(), json!([""]), "all is well again");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// Imported by its address, so the bundler does not notice one that is missing.
+    #[test]
+    fn the_window_finds_upstreams_rules_that_it_loads_only_when_needed() {
+        let (page, rules) = (include_str!("../dist/window.js"), include_str!("../dist/schedule.js"));
+        let exported = &rules[rules.rfind("export{").unwrap()..];
+        for name in ["initializeAlarms", "handleNotifySwitch", "showRunResult"] {
+            assert!(page.contains(&format!(".{name}(")) && exported.contains(name), "{name}");
+        }
     }
 
     #[test]

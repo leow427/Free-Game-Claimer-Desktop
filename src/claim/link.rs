@@ -7,7 +7,7 @@ use tauri::Url;
 use super::listed;
 use crate::attempts::parse_utc;
 use crate::storage::Storage;
-use crate::upstream::{UPSTREAM, https_host, store_host};
+use crate::upstream::{https_host, prime, store_host};
 
 /// The page of an offer that was not claimed for it, without its query.
 pub const LINK_PAGE_KEY: &str = "lootnap:epicLinkPage";
@@ -21,7 +21,7 @@ pub const LINK_DETAIL_KEY: &str = "healthPrimeLinkAccount";
 /// What `LINK_PAGE_KEY` is to hold after a run that began at `since` and in which upstream itself found the link missing: a
 /// scheduled one reads it from Amazon's list and opens no such offer, so no page says so.
 pub fn warned_of(storage: &Storage, since: u64) -> Option<Value> {
-    let store = UPSTREAM.stores.iter().find(|store| store.id == "prime")?;
+    let store = prime();
     let error = &storage.get(&format!("local:{}", store.claim_health_key))["lastError"];
     let is_new = error["detailKey"] == LINK_DETAIL_KEY && error["at"].as_str().and_then(parse_utc).is_some_and(|at| at >= since);
     if !is_new || !storage.get(LINK_PAGE_KEY).is_null() {
@@ -67,6 +67,16 @@ pub fn page(storage: &Storage) -> Option<Url> {
         .find(|page| listed::find_game(storage, page).is_some_and(|game| game["claimed"] != true))
 }
 
+/// Where the main window's warning about a missing link leads: upstream's `primeOfferUrl` in its HealthStatus. An account at any store
+/// may be the missing one.
+pub fn warned_page(storage: &Storage) -> Option<Url> {
+    let health = storage.get(&format!("local:{}", prime().claim_health_key));
+    let offer = health["lastError"]["game"].as_str().filter(|_| health["lastError"]["detailKey"] == LINK_DETAIL_KEY)?;
+    let page = format!("https://luna.amazon.com/claims/{offer}");
+    store_host(&page)?;
+    Url::parse(&page).ok()
+}
+
 /// Whether the store window, now at `url`, shows that the offer of `page` was claimed: upstream's `isClaimSuccessUrl`.
 pub fn is_claimed_at(page: &Url, url: &Url) -> bool {
     url.origin() == page.origin() && url.path().trim_end_matches('/') == format!("{}/details", page.path().trim_end_matches('/'))
@@ -75,6 +85,7 @@ pub fn is_claimed_at(page: &Url, url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::upstream::UPSTREAM;
 
     const PAGE: &str = "https://luna.amazon.com/claims/a-epic/dp/1";
 
@@ -90,6 +101,22 @@ mod tests {
         for address in ["about:blank", "http://www.epicgames.com/", "https://epicgames.com.evil.example/", "https://notepicgames.com/", "https://www.amazon.com/"] {
             assert!(!is_epics(&url(address)), "{address}");
         }
+    }
+
+    #[test]
+    fn the_windows_warning_leads_to_the_offer_whose_account_is_missing() {
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        assert_eq!(warned_page(&storage), None);
+        let mut warned = |detail: &str| {
+            let error = json!({ "problem": "action", "detail": "GOG", "detailKey": detail, "at": "2026-12-30T10:00:00.000Z", "game": "a-gog/dp/1" });
+            storage.set("local:primeGamingClaimHealth", json!({ "lastOkAt": null, "lastError": error })).unwrap();
+            warned_page(&storage).map(String::from)
+        };
+        assert_eq!(warned(LINK_DETAIL_KEY).as_deref(), Some("https://luna.amazon.com/claims/a-gog/dp/1"));
+        assert_eq!(warned("healthFabTerms"), None);
+        let source = include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/primeGamingApi.ts");
+        assert!(source.contains("return offerKey ? `${LUNA_CLAIM_BASE}/${offerKey}`") && source.contains("LUNA_CLAIM_BASE = \"https://luna.amazon.com/claims\""));
     }
 
     #[test]

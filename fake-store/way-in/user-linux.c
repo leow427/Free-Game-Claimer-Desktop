@@ -233,6 +233,13 @@ static void hear(const char *line) {
     else if (!strcmp(what, "close")) {
         answer(question, jsc_value_new_boolean(json, TRUE), NULL);
         gtk_window_close(GTK_WINDOW(window));
+    } else if (!strcmp(what, "leave")) {
+        answer(question, jsc_value_new_boolean(json, TRUE), NULL);
+        gtk_window_iconify(GTK_WINDOW(window));
+    } else if (!strcmp(what, "back")) {
+        answer(question, jsc_value_new_boolean(json, TRUE), NULL);
+        gtk_window_deiconify(GTK_WINDOW(window));
+        gtk_window_present(GTK_WINDOW(window));
     } else if (!g_object_get_data(G_OBJECT(find_in(window, WEBKIT_TYPE_WEB_VIEW)), "has-page")) {
         // See redirect-linux.c.
         answer(question, NULL, NULL);

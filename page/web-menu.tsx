@@ -6,51 +6,66 @@ import PendingRedemptions from "@/entrypoints/components/PendingRedemptions.tsx"
 import { Platforms } from "@/entrypoints/enums/platforms.ts";
 import { useStorageValue } from "@/entrypoints/hooks/useStorage.ts";
 import { EPIC_SIGN_OUTS_KEY, keepsSigningOut } from "@/entrypoints/utils/epicSignOuts.ts";
-import { t } from "@/entrypoints/utils/i18n.ts";
+import { healthKey, type PlatformHealth } from "@/entrypoints/utils/health.ts";
+import { formatLocale, t } from "@/entrypoints/utils/i18n.ts";
 import { CARD_CLAIM_AT_KEY, isListOnly, isSignOutShown, LIST_ONLY_KEY } from "@/entrypoints/utils/listOnly.ts";
+import { storeNeedsYou } from "@/entrypoints/utils/runResult.ts";
 import { call } from "./host";
+import { withYourTime } from "./server-time";
 import { show, shownWindow, useNews, type News, type Store } from "./web-news";
 
 const click = (id: string) => () => void call("click", { id });
 
-type Listed = Store & { needsSignIn: boolean };
+type Listed = Store & { needsSignIn: boolean; hasProblem: boolean };
+
+/** Those with a warning in the settings. Not by the mark on Lootnap's icon, which goes away as this page opens. */
+function useProblems(): Platforms[] {
+    return Object.values(Platforms).filter((store) => {
+        const check = useStorageValue<PlatformHealth>(healthKey(store, "check"));
+        const claim = useStorageValue<PlatformHealth>(healthKey(store, "claim"));
+        return storeNeedsYou(check, claim, null);
+    });
+}
 
 /** As upstream's notice: while games are only listed, only a claim from a game's card needs a sign-in. */
 function useStores({ stores }: News): Listed[] {
     const isOnlyListing = isListOnly(useStorageValue<unknown>(LIST_ONLY_KEY));
     const claimedAt = useStorageValue<unknown>(CARD_CLAIM_AT_KEY);
+    const problems = useProblems();
     return stores.map((store) => {
         const isShown = isSignOutShown(isOnlyListing, claimedAt, store.name as Platforms, new Date());
-        return { ...store, needsSignIn: store.isOn && store.signedIn !== true && !store.isSigningIn && isShown };
+        const isSaid = !store.isChecking && !store.isUnknown;
+        const hasProblem = store.isOn && problems.includes(store.name as Platforms);
+        return { ...store, hasProblem, needsSignIn: store.isOn && store.signedIn !== true && isSaid && !store.isSigningIn && isShown };
     });
 }
 
 const listed = (names: string[]): string => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-/** The one thing the user came to know, then what else there is to say. `status`: what this page has no button or list for. */
+/** The one thing the user came to know, then what else there is to say. */
 function describe({ isConnected, menu, windows }: News, stores: Listed[]): string[] {
-    if (!isConnected) return ["No connection to your server", "This page tries again by itself."];
+    if (!isConnected) return ["No connection to your server", "This page tries again by itself. What it shows may be out of date."];
     if (!menu) return ["\u00a0"];
     if (menu.is_unreadable) return [menu.is_damaged ? "Lootnap's settings are damaged" : "Lootnap can't read its settings", ...menu.status];
     if (windows.some(({ needs_user }) => needs_user)) return ["A store's window needs you"];
-    if (menu.is_claiming) return ["Checking the stores…"];
+    if (menu.is_claiming) return [menu.has_claim ? "Claiming…" : "Checking the stores…"];
     if (menu.is_busy) return [menu.status[0]];
-    const { waiting, codes, status } = menu;
-    const [lastRun, nextCheck] = status;
+    const { waiting, codes, last_check: lastCheck, next_check: nextCheck } = menu;
     const signedOut = stores.filter(({ needsSignIn }) => needsSignIn).map(({ name }) => name);
-    if (waiting.length > 0) return [waiting.length === 1 ? `${waiting[0][0]} waits for you` : `${waiting.length} games wait for you`, lastRun, nextCheck];
-    if (menu.needs_link) return ["Amazon has to know your Epic account", lastRun, nextCheck];
-    if (codes.length > 0) return [codes.length === 1 ? "A code waits for you" : "Codes wait for you", lastRun, nextCheck];
-    if (signedOut.length > 0) return [`Sign in to ${listed(signedOut)}`, lastRun, nextCheck];
-    if (menu.needs_user) return ["A store had a problem", "Settings shows which one.", lastRun, nextCheck];
-    return [menu.automatic ? "Nothing needs you" : "Lootnap is paused", lastRun, nextCheck];
+    if (waiting.length > 0) return [waiting.length === 1 ? `${waiting[0][0]} waits for you` : `${waiting.length} games wait for you`, lastCheck, nextCheck];
+    if (menu.needs_link) return ["Amazon has to know your Epic account", lastCheck, nextCheck];
+    if (codes.length > 0) return [codes.length === 1 ? "A code waits for you" : "Codes wait for you", lastCheck, nextCheck];
+    if (signedOut.length > 0) return [`Sign in to ${listed(signedOut)}`, lastCheck, nextCheck];
+    if (stores.some(({ hasProblem }) => hasProblem)) return ["A store had a problem", "Settings shows which one.", lastCheck, nextCheck];
+    return [menu.automatic ? "Nothing needs you" : "Lootnap is paused", lastCheck, nextCheck];
 }
 
 function State({ news, stores }: { news: News; stores: Listed[] }) {
     const { menu, windows } = news;
     const [headline, ...lines] = describe(news, stores);
     const isAsked = windows.some(({ needs_user }) => needs_user);
-    const needsUser = menu?.needs_user || stores.some(({ needsSignIn }) => needsSignIn) || isAsked;
+    const needsMenu = menu && (menu.is_unreadable || menu.waiting.length > 0 || menu.needs_link || menu.codes.length > 0);
+    const needsUser = needsMenu || stores.some(({ needsSignIn, hasProblem }) => needsSignIn || hasProblem) || isAsked;
     // As upstream's note says it.
     const isEpicForgetful = keepsSigningOut(useStorageValue<unknown>(EPIC_SIGN_OUTS_KEY), new Date());
     const needsEpic = stores.some(({ name, needsSignIn }) => name === Platforms.Epic && needsSignIn);
@@ -58,7 +73,7 @@ function State({ news, stores }: { news: News; stores: Listed[] }) {
     return (
         <section className={`web-state${needsUser ? " needs-user" : ""}`}>
             <h2 role="status">{headline}</h2>
-            {lines.map((line) => <p key={line}>{line}</p>)}
+            {lines.map((line) => <p key={line}>{withYourTime(line, new Date(), formatLocale())}</p>)}
             {needsEpic && isEpicForgetful && <p>{t("epicSignOutHint")}</p>}
             <div className="web-actions">
                 {isPutAway && (
@@ -85,10 +100,12 @@ function State({ news, stores }: { news: News; stores: Listed[] }) {
 
 const SIGNED_IN = "Signed in";
 
-function stateOf({ isOn, signedIn, isSigningIn, needsEpic }: Store): string {
+function stateOf({ isOn, signedIn, isSigningIn, isChecking, isUnknown, needsEpic }: Store): string {
     if (isSigningIn) return "Signing in…";
     if (needsEpic) return "Switch on Epic Games first";
-    if (!isOn) return signedIn ? "Signed in, switched off" : "Switched off";
+    if (!isOn) return signedIn && !isUnknown ? "Signed in, switched off" : "Switched off";
+    if (isChecking) return "Checking…";
+    if (isUnknown) return "No answer lately";
     return signedIn === null ? "Not signed in yet" : signedIn ? SIGNED_IN : "Signed out";
 }
 

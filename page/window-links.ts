@@ -4,12 +4,15 @@
 import { call } from "./host";
 import { notice } from "./window-notice";
 
-// The addresses that lead to a store window. From Rust, like the page's first values; null in Lootnap's own window.
+// The addresses that lead to a store window. From Rust, like the page's first values, and again when they change; null in Lootnap's own
+// window.
 declare const __lootnapStoreLinks: string[] | null;
 // Only the container's page has it (src/web.rs).
 declare const __lootnapIsComputer: boolean | undefined;
 
 export const isWebPage = __lootnapStoreLinks !== null;
+let links = __lootnapStoreLinks;
+export const storeLinks = (changed: string[]): void => void (links = changed);
 export const isComputer = typeof __lootnapIsComputer !== "undefined" && __lootnapIsComputer;
 
 /** What the connected computer does, and not its server (src/server/window.rs). */
@@ -17,7 +20,7 @@ export const own = <T>(op: string, args: Record<string, unknown>): Promise<T> =>
 
 // `url`: a promise if it takes a moment to make, since the tab cannot wait for it.
 export async function openLink(url: string | Promise<string>): Promise<void> {
-    const isStoreWindow = typeof url === "string" && __lootnapStoreLinks?.includes(url);
+    const isStoreWindow = typeof url === "string" && links?.includes(url);
     const tab = isWebPage && !isComputer && !isStoreWindow ? window.open("about:blank", "_blank") : null;
     let address: string | null = null;
     try {

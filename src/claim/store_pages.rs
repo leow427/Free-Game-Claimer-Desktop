@@ -10,7 +10,7 @@ use super::codes::{self, CODES_KEY};
 use super::game::{Claim, NOT_REACHED, Next, OTHER_ATTEMPTS_KEYS, Report};
 use super::{link, listed, sign_ins};
 use super::options::Trigger;
-use super::renewal::{EPIC_LOGIN_KEY, reported_sign_in};
+use super::renewal::reported_sign_in;
 use super::tabs::{EPIC_ATTEMPTS_KEY, LAST_EPIC_CHECKOUT_KEY, Reload};
 use super::{Host, HostEvent, NOBODY_LISTENS};
 use crate::attempts::{Event, now_ms};
@@ -186,18 +186,17 @@ impl Host {
         let answer = |value: Value| json!({ "page": entry.page, "id": entry.id, "value": value });
         if tab.is_renewal {
             return match reported_sign_in(&host, &entry) {
-                Some(true) => {
-                    if let Err(error) = self.store_for_page(&entry.key, entry.value) {
-                        let _ = writeln!(std::io::stderr(), "lootnap: could not save {EPIC_LOGIN_KEY}: {error}");
-                    }
-                    self.end_renewal(true);
-                }
+                Some(true) => self.note_renewed(),
                 // The page may still move on.
                 Some(false) => self.answer_entry(id, answer(Value::Null)),
                 None => self.refuse(id, &entry, "entry from the sign-in page that is not its sign-in state"),
             };
         }
         if let Some(store) = self.sign_ins.store_in(id) {
+            if let Some((key, is_owned)) = self.sign_ins.read_product(page, &entry) {
+                self.note_product(&key, is_owned);
+                return self.answer_entry(id, answer(Value::Null));
+            }
             return match sign_ins::reported_sign_in(store, &host, &entry) {
                 Some(is_signed_in) => self.sign_ins.answer(is_signed_in),
                 None => self.refuse(id, &entry, "entry from a look's page that is not its sign-in state"),
@@ -243,6 +242,10 @@ impl Host {
 
     pub fn pass_on(&mut self, PageMessage { tab, host, message, sender, answer_to }: PageMessage) {
         let (_, page, id) = answer_to.clone();
+        let message = match self.tabs.get(&tab).and_then(|tab| tab.claim.as_ref()) {
+            Some(claim) => claim.with_missing_link(message),
+            None => message,
+        };
         self.send_to_background(&message, &sender, Some(answer_to));
         self.follow_claim(tab, &host, &message);
         // Upstream would wait for this tab for 15 minutes. A user who sees it may go on in it.
@@ -401,7 +404,7 @@ impl Host {
                 self.pending.settle(key);
             } else if claim.waits_for_user(result) && !is_dry_run {
                 let is_quiet = self.trigger == Trigger::Scheduled;
-                self.pending.needs_user(key, &claim.title, claim.ends_at, is_quiet, claim.opened_at);
+                self.pending.needs_user(key, &claim.title, claim.ends_at, is_quiet, claim.opened_at).has_gate = claim.has_gate;
                 self.log.record(&Event::NeedsUser { product: key.clone(), quiet: is_quiet });
             }
             self.save_pending();

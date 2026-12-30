@@ -2,7 +2,7 @@
 //! Nothing is started at once; the system reads it at the next login.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::container;
 use crate::update::{is_installed, own_exe};
@@ -11,10 +11,10 @@ use crate::update::{is_installed, own_exe};
 pub const LOGIN_FLAG: &str = "--login";
 
 /// `id`: the app's bundle identifier, so a test build never touches the installed app's entry. An entry that starts
-/// something else, such as this app before it was moved, is not on. None in the container, where nobody logs in: the server
-/// starts it.
+/// something else, such as this app before it was moved, is not on, nor one that is off in the system's own list. None in the
+/// container, where nobody logs in: the server starts it.
 pub fn is_on(id: &str) -> Option<bool> {
-    (!container::is_inside()).then(|| own_exe().is_ok_and(|exe| platform::is_on(&exe, id)))
+    (!container::is_inside()).then(|| own_exe().is_ok_and(|exe| starts(&exe, id)))
 }
 
 /// Whether this Lootnap may turn itself on: the user's own, not a development build or a test copy, which nobody wants to meet
@@ -30,24 +30,53 @@ pub fn is_users_own() -> bool {
 
 /// This program's entry takes the place of the one under the identifier `old`, if there is one. If the user has switched that
 /// off in the system's own list, which knows it by its old name only, there is none from now on.
-// shortcut: macOS tells no app what is off in its Login Items, so there Lootnap is on again; its SMAppService could tell.
 pub fn replace(old: &str, id: &str) -> io::Result<()> {
     if platform::is_there(old) && !platform::is_switched_off(old) {
-        set(true, id)?;
+        write(id)?;
     }
     platform::remove(old)
 }
 
-/// Whether that entry starts the program at `exe`.
-#[cfg(not(target_os = "windows"))]
+/// Whether the system starts the program at `exe` by that entry.
 pub fn starts(exe: &Path, id: &str) -> bool {
-    platform::is_on(exe, id)
+    platform::is_on(exe, id) && !platform::is_switched_off(id)
+}
+
+/// At the start: an app that was moved takes its entry along. `before`: the path that this gave the last time. Gives the one to keep
+/// from now on, or None to keep what there is.
+pub fn follow_move(before: Option<&Path>, id: &str) -> io::Result<Option<PathBuf>> {
+    let exe = own_exe()?;
+    // The settings hold only text.
+    if !is_by_default() || is_temporary(&exe) || exe.to_str().is_none() {
+        return Ok(None);
+    }
+    follow(before, exe, id)
+}
+
+fn follow(before: Option<&Path>, exe: PathBuf, id: &str) -> io::Result<Option<PathBuf>> {
+    if let Some(before) = before.filter(|before| *before != exe && platform::is_on(before, id)) {
+        // A second copy, or the user wants none. Asked again at the next start, since either may change.
+        if before.exists() || platform::is_switched_off(id) {
+            return Ok(None);
+        }
+        platform::add(&exe, id)?;
+    }
+    Ok(Some(exe))
 }
 
 pub fn set(on: bool, id: &str) -> io::Result<()> {
     if !on {
         return platform::remove(id);
     }
+    write(id)?;
+    // Only the user can change that on macOS.
+    if platform::is_switched_off(id) {
+        return Err(io::Error::other("turn it on in System Settings, General, Login Items"));
+    }
+    Ok(())
+}
+
+fn write(id: &str) -> io::Result<()> {
     let exe = own_exe()?;
     if is_temporary(&exe) {
         return Err(io::Error::other("move the app to the Applications folder first"));
@@ -64,7 +93,6 @@ fn is_temporary(exe: &Path) -> bool {
 mod platform {
     use super::*;
     use std::fs;
-    use std::path::PathBuf;
 
     pub fn is_on(exe: &Path, id: &str) -> bool {
         path(id).and_then(|path| fs::read_to_string(path).ok()).is_some_and(|text| text == entry(exe, id))
@@ -74,11 +102,44 @@ mod platform {
         path(id).is_some_and(|path| path.exists())
     }
 
+    /// In System Settings, Login Items. The entry stays as it is then.
+    #[cfg(target_os = "macos")]
+    pub fn is_switched_off(id: &str) -> bool {
+        use objc2::rc::{Retained, autoreleasepool};
+        use objc2::runtime::{AnyClass, NSObject};
+        use objc2::{class, msg_send};
+        use objc2_foundation::NSString;
+
+        #[link(name = "ServiceManagement", kind = "framework")]
+        unsafe extern "C" {}
+        let (Some(path), Some(service)) = (path(id), AnyClass::get(c"SMAppService")) else {
+            return false;
+        };
+        autoreleasepool(|_| {
+            let path = NSString::from_str(&path.to_string_lossy());
+            // SAFETY: both are class methods with these signatures, in NSURL.h and SMAppService.h; the status is an NSInteger.
+            let status: isize = unsafe {
+                let url: Retained<NSObject> = msg_send![class!(NSURL), fileURLWithPath: &*path];
+                msg_send![service, statusForLegacyURL: &*url]
+            };
+            says_status_off(status)
+        })
+    }
+
+    /// SMAppServiceStatusRequiresApproval: the user took back their consent. The others are no such word: macOS also says "not found"
+    /// when it could not look.
+    #[cfg(target_os = "macos")]
+    pub fn says_status_off(status: isize) -> bool {
+        status == 2
+    }
+
     /// GNOME's and the other desktops' lists of what starts at login write it into the entry.
+    #[cfg(not(target_os = "macos"))]
     pub fn is_switched_off(id: &str) -> bool {
         path(id).and_then(|path| fs::read_to_string(path).ok()).is_some_and(|text| says_off(&text))
     }
 
+    #[cfg(any(not(target_os = "macos"), test))]
     pub fn says_off(entry: &str) -> bool {
         entry.lines().any(|line| ["Hidden=true", "X-GNOME-Autostart-enabled=false"].contains(&line.replace(' ', "").as_str()))
     }
@@ -185,7 +246,11 @@ mod platform {
     }
 
     pub fn add(exe: &Path, id: &str) -> io::Result<()> {
-        reg(&["add", RUN_KEY, "/v", id, "/d", &entry(exe), "/f"]).map(|_| ())
+        reg(&["add", RUN_KEY, "/v", id, "/d", &entry(exe), "/f"])?;
+        if is_switched_off(id) {
+            reg(&["delete", APPROVED_KEY, "/v", id, "/f"])?;
+        }
+        Ok(())
     }
 
     pub fn remove(id: &str) -> io::Result<()> {
@@ -199,10 +264,18 @@ mod platform {
 #[cfg(all(test, target_os = "windows"))]
 mod windows_tests {
     use super::*;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    /// The tests here change the same two lists, and reg.exe can pass over an entry while another one is being taken out.
+    fn alone() -> MutexGuard<'static, ()> {
+        static LISTS: Mutex<()> = Mutex::new(());
+        LISTS.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     /// In the registry of whoever runs the tests, under names of its own.
     #[test]
     fn what_was_switched_off_in_windows_list_stays_off() {
+        let _alone = alone();
         let (old, new) = ("lootnap.test.old", "lootnap.test.new");
         let is_brought_over = |approved: Option<&str>| {
             set(true, old).unwrap();
@@ -219,6 +292,19 @@ mod windows_tests {
         assert!(is_brought_over(Some("020000000000000000000000")));
         assert!(!is_brought_over(Some("0300000058C1A2B3C4D5DA01")));
         platform::reg(&["delete", platform::APPROVED_KEY, "/v", old, "/f"]).unwrap();
+    }
+
+    #[test]
+    fn what_windows_list_has_off_is_not_on_until_it_is_switched_on_again() {
+        let _alone = alone();
+        let id = "lootnap.test.off";
+        set(true, id).unwrap();
+        assert_eq!(is_on(id), Some(true));
+        platform::reg(&["add", platform::APPROVED_KEY, "/v", id, "/t", "REG_BINARY", "/d", "0300000058C1A2B3C4D5DA01", "/f"]).unwrap();
+        assert_eq!(is_on(id), Some(false));
+        set(true, id).unwrap();
+        assert_eq!(is_on(id), Some(true));
+        set(false, id).unwrap();
     }
 }
 
@@ -263,12 +349,31 @@ mod tests {
         assert!(!is_temporary(Path::new("/Applications/F G.app/Contents/MacOS/lootnap")));
     }
 
+    /// SMAppService.h: 0 is not registered, 1 enabled, 2 requires approval, 3 not found.
+    #[test]
+    fn only_the_users_own_no_in_system_settings_is_off() {
+        assert!(platform::says_status_off(2));
+        for status in [0, 1, 3] {
+            assert!(!platform::says_status_off(status), "{status}");
+        }
+    }
+
     #[test]
     fn on_then_off_in_a_scratch_home() {
-        let home = std::env::temp_dir().join(format!("lootnap-autostart-home-{}", std::process::id()));
+        in_a_scratch_home("on_then_off_leaves_nothing");
+    }
+
+    #[test]
+    fn a_moved_app_in_a_scratch_home() {
+        in_a_scratch_home("a_moved_app_takes_its_entry_along");
+    }
+
+    /// Runs that test below with HOME pointing at a scratch directory.
+    fn in_a_scratch_home(test: &str) {
+        let home = std::env::temp_dir().join(format!("lootnap-autostart-home-{test}-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--ignored", "--exact", "autostart::tests::on_then_off_leaves_nothing"])
+            .args(["--ignored", "--exact", &format!("autostart::tests::{test}")])
             .env("HOME", &home)
             .output()
             .unwrap();
@@ -277,7 +382,31 @@ mod tests {
         std::fs::remove_dir_all(home).unwrap();
     }
 
-    /// Writes to `$HOME/Library/LaunchAgents`: the test above runs it with HOME pointing at a scratch directory.
+    /// Writes to `$HOME/Library/LaunchAgents`, like the one below: only for `in_a_scratch_home`.
+    #[test]
+    #[ignore]
+    fn a_moved_app_takes_its_entry_along() {
+        let (id, old, new) = ("x.test", Path::new("/nonexistent/lootnap"), Path::new("/Applications/Lootnap.app/Contents/MacOS/lootnap"));
+        let kept = Some(new.to_path_buf());
+        let follow = |before, new: &Path, id| super::follow(before, new.to_path_buf(), id);
+        assert_eq!(follow(None, new, id).unwrap(), kept, "the first time");
+        assert_eq!(follow(Some(old), new, id).unwrap(), kept);
+        assert!(!platform::is_there(id), "it was off, and stays so");
+
+        platform::add(old, id).unwrap();
+        assert_eq!(follow(Some(old), new, id).unwrap(), kept);
+        assert!(platform::is_on(new, id));
+
+        let still_there = std::env::current_exe().unwrap();
+        platform::add(&still_there, id).unwrap();
+        assert_eq!(follow(Some(&still_there), new, id).unwrap(), None, "a second copy; the first may go later");
+        assert!(platform::is_on(&still_there, id));
+
+        platform::add(Path::new("/elsewhere/lootnap"), id).unwrap();
+        assert_eq!(follow(Some(old), new, id).unwrap(), kept);
+        assert!(platform::is_on(Path::new("/elsewhere/lootnap"), id), "somebody else's");
+    }
+
     #[test]
     #[ignore]
     fn on_then_off_leaves_nothing() {

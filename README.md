@@ -111,12 +111,15 @@ don't want that, turn off Start at login in the window or in the gift box's menu
 Your computer has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
 
 **Sign in with your email and password,** at Steam with your account name. "Sign in with Google" opens as well; if it doesn't let you in, use your
-password. Epic forgets a sign-in with Google after 8 hours. Since 0.4.0 Lootnap then signs in through Google again by itself, and tells you if Epic or
-Google asks for more. Did you sign in before 0.4.0? Do it once more, so that it can: click the gift box, then Sign in, then Epic Games. That works while
-it still says Signed in, too. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is
+password. Epic forgets a sign-in with Google after 8 hours. Since 0.4.0 Lootnap then tries to sign in through Google again by itself, and tells you if it
+can't. So far that has only worked with a made-up store, not yet with the real Epic. Did you sign in before 0.4.0? Do it once more, so that it can try: click
+the gift box, then Sign in, then Epic Games. That works while it still says Signed in, too. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is
 a way to get one.
 
-**If a store signs you out,** the next check notices, also when nothing is free there. Lootnap then tells you and shows Sign in next to that store.
+**If a store signs you out,** Lootnap notices. It asks every store you use whether you're still signed in when you open its window, and each time it claims by
+itself, which is every 6 hours unless you change that. Come back to a window you left open, and it asks each store again whose last answer is over an hour
+old. While a store is asked, its line says Checking…, not an old Signed in, and No answer lately if the store doesn't answer. If you're signed out, Lootnap
+tells you and shows Sign in next to that store.
 
 **The menu** also has Claim now, the result of the last run, Claim automatically, which you can turn off for a while, and Open
 store, which lets you look around in a store with Lootnap's sign-in. If you quit while Lootnap claims, it finishes that run first.
@@ -130,9 +133,9 @@ store, which lets you look around in a store with Lootnap's sign-in. If you quit
   accepted once, and **Lootnap accepts it for you** if you haven't yet. Fab uses your Epic account, but you sign in to it separately.
   It's new in Lootnap and hasn't been tried with a real account yet.
 - **Prime Gaming** needs Amazon Prime. No Epic account? Untick Epic under Prime Gaming in the window.
-- **IndieGala:** sign in with your email and password. Its Google button brought us back to the home page, signed out. It may email
-  you a code when your internet address changes, as when a VPN goes on or off. If it refuses you in an ordinary browser too, Lootnap
-  is not the cause. Signing in also turns on its daily Wheel of Fortune. You can untick it in the window.
+- **IndieGala:** sign in with Google, or with your email and password. Google has worked for us, but once its button only brought us back to
+  the home page, signed out. If that happens to you, use your password. IndieGala may email you a code when your internet address changes,
+  as when a VPN goes on or off. If it refuses you in an ordinary browser too, Lootnap is not the cause. Signing in also turns on its daily Wheel of Fortune. You can untick it in the window.
 
 ### When a game needs you
 

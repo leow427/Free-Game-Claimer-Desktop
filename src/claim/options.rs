@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::upstream::{epic_product_key, store_host};
+use crate::upstream::{UPSTREAM, epic_product_key, store_host};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Trigger {
@@ -11,6 +11,9 @@ pub enum Trigger {
     /// The user asked for it, so a claim's window is shown.
     ClaimNow,
     DryRun,
+    /// By the tray, only to ask the stores whether the user is still signed in. It claims nothing, and the tray ends it whenever
+    /// something else is to start.
+    SignIns,
 }
 
 impl Trigger {
@@ -20,13 +23,18 @@ impl Trigger {
             Trigger::Scheduled => "scheduled",
             Trigger::ClaimNow => "claim now",
             Trigger::DryRun => "dry run",
+            Trigger::SignIns => "sign-ins",
         }
     }
 
     /// Whether it may open that page of upstream's. Fab's claims need no script that could stop before the order: the background
     /// itself has its page add an asset or accept Fab's licence agreement.
     pub fn may_open(self, address: &str) -> bool {
-        self != Trigger::DryRun || epic_product_key(address).is_some()
+        match self {
+            Trigger::Scheduled | Trigger::ClaimNow => true,
+            Trigger::DryRun => epic_product_key(address).is_some(),
+            Trigger::SignIns => false,
+        }
     }
 
     /// What upstream's popup would ask the background for at the start; a scheduled run's alarms ask by themselves.
@@ -36,6 +44,8 @@ impl Trigger {
             Trigger::Scheduled => return None,
             Trigger::ClaimNow if !has_product => "claim",
             Trigger::ClaimNow | Trigger::DryRun => "retryEpicClaim",
+            // It asks those that are not recorded as signed in, as in the extension when its popup opens.
+            Trigger::SignIns => "recheckLogins",
         };
         Some(json!({ "target": "background", "action": action }))
     }
@@ -48,6 +58,8 @@ pub struct ClaimOptions {
     pub product: Option<String>,
     /// What the main window's button would send upstream's background, in place of "claim".
     pub message: Option<Value>,
+    /// Of `Trigger::SignIns`: the stores to ask, by id. Empty: all without a fresh proof.
+    pub stores: Vec<String>,
 }
 
 impl ClaimOptions {
@@ -58,11 +70,14 @@ impl ClaimOptions {
 }
 
 pub fn parse_args(args: &[String]) -> Result<ClaimOptions, String> {
-    let mut options = ClaimOptions { trigger: Trigger::ClaimNow, product: None, message: None };
+    let mut options = ClaimOptions { trigger: Trigger::ClaimNow, product: None, message: None, stores: Vec::new() };
     match args {
         [only] if only == "--epic" => {
             options.message = Some(json!({ "target": "background", "action": "retryEpicClaim" }));
             return Ok(options);
+        }
+        [sign_ins, stores @ ..] if sign_ins == "--sign-ins" && stores.iter().all(|id| UPSTREAM.stores.iter().any(|store| store.id == *id)) => {
+            return Ok(ClaimOptions { trigger: Trigger::SignIns, stores: stores.to_vec(), ..options });
         }
         // Upstream claims it only if it is in that store's list.
         [listed, platform, link] if listed == "--listed" => {
@@ -100,17 +115,20 @@ mod tests {
 
     #[test]
     fn claim_arguments_are_read() {
-        assert_eq!(parse(&[]).unwrap(), ClaimOptions { trigger: Trigger::ClaimNow, product: None, message: None });
+        assert_eq!(parse(&[]).unwrap(), ClaimOptions { trigger: Trigger::ClaimNow, product: None, message: None, stores: Vec::new() });
         assert_eq!(parse(&["--epic"]).unwrap().message.unwrap()["action"], "retryEpicClaim");
         let listed = parse(&["--listed", "Steam", "https://store.steampowered.com/app/1/A/"]).unwrap();
         assert_eq!((listed.trigger, &listed.message.unwrap()["data"]["platform"]), (Trigger::ClaimNow, &json!("Steam")));
         assert_eq!(parse(&["--scheduled"]).unwrap().trigger, Trigger::Scheduled);
         let options = parse(&["--dry-run", "https://store.epicgames.com/en-US/p/some-game"]).unwrap();
-        assert_eq!(options, ClaimOptions { trigger: Trigger::DryRun, product: Some("p/some-game".into()), message: None });
+        assert_eq!(options, ClaimOptions { trigger: Trigger::DryRun, product: Some("p/some-game".into()), message: None, stores: Vec::new() });
         for args in [
             &["--nope"][..],
             &["--listed", "Steam", "https://evil.example/app/1"],
             &["--epic", "--scheduled"],
+            &["--sign-ins", "nowhere"],
+            &["--sign-ins", "--scheduled"],
+            &["--sign-ins", "https://store.epicgames.com/p/a"],
             &["https://example.com/p/x"],
             &["--dry-run", "--scheduled"],
             &["--scheduled", "https://store.epicgames.com/p/a"],
@@ -137,6 +155,17 @@ mod tests {
         for address in ["https://www.fab.com/limited-time-free", "https://store.steampowered.com/app/1/A/", "https://www.gog.com/"] {
             assert!(!Trigger::DryRun.may_open(address), "{address}");
             assert!(Trigger::Scheduled.may_open(address) && Trigger::ClaimNow.may_open(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn a_look_at_the_sign_ins_claims_nothing() {
+        let options = parse(&["--sign-ins"]).unwrap();
+        assert_eq!(options, ClaimOptions { trigger: Trigger::SignIns, product: None, message: None, stores: Vec::new() });
+        assert_eq!(parse(&["--sign-ins", "epic", "gog"]).unwrap(), ClaimOptions { stores: vec!["epic".into(), "gog".into()], ..parse(&["--sign-ins"]).unwrap() });
+        assert_eq!(options.trigger.first_message(false).unwrap()["action"], "recheckLogins");
+        for address in ["https://store.epicgames.com/en-US/p/a", "https://www.fab.com/limited-time-free", "https://www.gog.com/"] {
+            assert!(!options.trigger.may_open(address), "{address}");
         }
     }
 

@@ -1,6 +1,6 @@
 [package]
 name = "lootnap"
-version = "0.4.1"
+version = "0.4.2"
 default-run = "lootnap"
 edition = "2024"
 description = "Background service that claims free games from Epic, Steam and other stores"
@@ -35,6 +35,8 @@ tauri-plugin-updater = { version = "2.14.1", default-features = false, features 
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tauri-winrt-notification = "0.8"
+# The version that one uses. Only for whether notifications are switched off.
+windows = { version = "0.62", features = ["UI_Notifications"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"

@@ -70,6 +70,13 @@ impl Desktop {
     }
 }
 
+/// The user is back at the window. Before its page has loaded there is nothing to tell: that is an opening.
+fn come_back(page: Option<&Page>) {
+    if let Some(page) = page {
+        page.tell("cameBack", &[]);
+    }
+}
+
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().expect("no thread ends with it")
 }
@@ -165,6 +172,7 @@ impl ServerPage {
                 }
                 WindowEvent::Say(text) => self.tell("notice", json!(text)),
                 WindowEvent::Report => self.tell("report", Value::Null),
+                WindowEvent::CameBack => come_back(self.page.as_ref()),
                 // Of this computer's own page, which is just making way.
                 WindowEvent::Call(_, reply) => reply(Err("this computer is connected to a server".into())),
                 WindowEvent::Connection if super::connection(data_dir).as_ref() != Some(&self.connection) => break,
@@ -342,6 +350,15 @@ mod tests {
             assert!(["Server", "IsWide", "Claimed"].iter().all(|name| page.contains(&format!("__lootnap{name}"))));
             assert!(page.contains("(\"disconnect\",{})"), "its button in the settings");
         }
+    }
+
+    #[test]
+    fn the_page_hears_that_the_user_is_back() {
+        let (heard, hears) = std::sync::mpsc::channel();
+        come_back(None);
+        come_back(Some(&Page::new(String::new(), move |name, args| heard.send((name.to_string(), args.len())).is_ok())));
+        assert_eq!(hears.try_iter().collect::<Vec<_>>(), [("cameBack".to_string(), 0)]);
+        assert!(include_str!("../../dist/window.js").contains("cameBack:"));
     }
 
     #[test]

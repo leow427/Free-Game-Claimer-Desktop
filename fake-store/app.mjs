@@ -1,14 +1,14 @@
 // A copy of the ordinary app under a name and with a data folder of its own, and its processes.
 
 import { spawn } from "node:child_process";
-import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { startUser } from "./user.mjs";
 import { wayIn } from "./way-in/index.mjs";
 
-/** For one process. The slowest ordinary case takes 5 minutes. */
-const LIMIT_MS = 8 * 60_000;
+/** For one process. The slowest ordinary case takes 8 minutes: it waits until an open window asks the stores again. */
+const LIMIT_MS = 12 * 60_000;
 const LONG_LIMIT_MS = 25 * 60_000;
 const EXE = process.platform === "win32" ? ".exe" : "";
 const PREFIX = "lootnap-fake-store-";
@@ -97,15 +97,16 @@ export class App {
         return existsSync(this.#file()) ? JSON.parse(readFileSync(this.#file(), "utf8")) : {};
     }
 
-    /** Only while no process of the app runs. */
+    /** Only while no process of the app writes. One that runs reads the file again, and never half of it. */
     store(values) {
-        writeFileSync(this.#file(), JSON.stringify({ ...this.stored(), ...values }));
+        writeFileSync(`${this.#file()}.new`, JSON.stringify({ ...this.stored(), ...values }));
+        renameSync(`${this.#file()}.new`, this.#file());
     }
 
     /** Whose sign-ins it records. At its start the app with its icon forgets those of another (src/sessions.rs). */
     get sessionsOf() {
         if (process.platform === "darwin") return this.name;
-        // Read only here: the container for these tests does not have the file. The ending is that of a test copy (src/main.rs).
+        // The ending is that of a test copy (src/main.rs).
         return `${JSON.parse(readFileSync(join(import.meta.dirname, "..", "tauri.conf.json"), "utf8")).identifier}.test`;
     }
 
@@ -139,8 +140,9 @@ export class App {
     async run({ args = [], storage, when, then } = {}) {
         const run = this.start(["claim", ...args], storage);
         const watch = when && setInterval(() => {
-            const claimed = run.events().filter(({ event, outcome }) => event === "attempt_ended" && outcome === "claimed").length;
-            if (!when({ claimed })) return;
+            const events = run.events();
+            const claimed = events.filter(({ event, outcome }) => event === "attempt_ended" && outcome === "claimed").length;
+            if (!when({ claimed, events })) return;
             clearInterval(watch);
             then();
         }, 50);

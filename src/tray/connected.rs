@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::menu::{self, View, ago};
 use super::queue::Queue;
 use super::{ACTIVE_KEY, TITLE, Tray, open_in_browser};
+use crate::news::News;
 use crate::notify::{self, Notice};
 use crate::server::{self, Client, Connection, Status, Trouble, Watch};
 use crate::upstream::store_host;
@@ -16,13 +17,19 @@ use crate::window::Word;
 
 /// Questions without an answer, one every half a minute (INTERVAL in src/server/watch.rs), until the menu says that the server is away.
 const MISSES_SHOWN: u32 = 3;
+/// So old, the last answer says nothing of now: this computer slept.
+const STALE_MS: u64 = 2 * 60_000;
 /// Until the user gets a notification: 12 hours of them.
 const MISSES_TOLD: u32 = 12 * 60 * 2;
 /// Between two times that a count of them is stored: a computer that is on for some hours a day has to get there too.
 const MISSES_STORED: u32 = 20;
 /// Older notifications of the server's say nothing that still holds.
 const NEWS_MS: u64 = 24 * 60 * 60_000;
+/// A store's window that waits for the user is closed by then: upstream gives a captcha 10 minutes.
+const CALL_MS: u64 = 15 * 60_000;
 const MAX_NEWS: usize = 3;
+/// The end of what a claim run says when it brings a store's window forward (src/claim/store_pages.rs).
+const CALL: &str = "Do it on Lootnap's page.";
 
 /// What the tray keeps of its server over its own restarts.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,13 +57,19 @@ impl Memory {
             return Vec::new();
         };
         let is_new = |at: u64| at > seen && at + NEWS_MS > status.now;
+        let still_holds = |news: &&News| is_new(news.at) && !is_over(news, status);
         let new: Vec<Notice> =
-            status.news.iter().filter(|news| is_new(news.at)).map(|news| Notice::new(&news.title, notify::on_a_computer(&news.body))).collect();
+            status.news.iter().filter(still_holds).map(|news| Notice::new(&news.title, notify::on_a_computer(&news.body))).collect();
         new.into_iter().rev().take(MAX_NEWS).rev().collect()
     }
 
     fn miss(&mut self) {
         self.misses = self.misses.saturating_add(1);
+    }
+
+    /// A time ahead of now means that the clock was set back.
+    fn is_stale(&self, now: u64) -> bool {
+        self.heard_at.is_some_and(|at| now.saturating_sub(at) > STALE_MS)
     }
 
     fn is_lost(&self) -> bool {
@@ -81,6 +94,20 @@ impl Memory {
     }
 }
 
+/// Whether what the server asked the user for is no longer needed. Its menu, which comes with the news, says what still is.
+fn is_over(news: &News, status: &Status) -> bool {
+    let menu = &status.menu;
+    // The menu may be a moment behind the news.
+    if news.at + CALL_MS > status.now {
+        return false;
+    }
+    // Empty until its icon's part has looked at the stores.
+    let has_looked = !menu.signed_in.is_empty();
+    let is_signed_in = news.title.starts_with("Sign in to ") && !menu.signed_in.contains(&Some(false));
+    let is_settled = [" needs you", " games need you"].iter().any(|end| news.title.ends_with(end)) && menu.waiting.is_empty();
+    news.body.ends_with(CALL) || has_looked && (is_signed_in || is_settled)
+}
+
 /// While there is one, this computer claims nothing.
 pub struct Connected {
     connection: Connection,
@@ -90,6 +117,8 @@ pub struct Connected {
     status: Option<Status>,
     /// Why it did not answer the last time.
     trouble: Option<Trouble>,
+    /// See `Memory::is_stale`, at the last look.
+    was_stale: bool,
 }
 
 impl Connected {
@@ -98,7 +127,7 @@ impl Connected {
             Connection::To(server) => Some(Watch::start(server.clone())),
             Connection::Damaged => None,
         };
-        Connected { connection, watch, status: None, trouble: None }
+        Connected { connection, watch, status: None, trouble: None, was_stale: false }
     }
 
     fn view(&self, memory: &Memory, start_at_login: Option<bool>, is_muted: bool, now: u64) -> View {
@@ -122,14 +151,14 @@ impl Connected {
                 let first = [format!("No connection to {name}"), trouble.to_string()];
                 View { status: first.into_iter().chain(heard).chain([nothing_claimed.into()]).collect(), needs_user: true, ..own }
             }
-            (.., Some(Status { menu, .. })) => View {
-                status: [format!("Connected to {name}")].into_iter().chain(menu.status.iter().cloned()).collect(),
+            (.., Some(Status { menu, .. })) if !memory.is_stale(now) => View {
+                status: [format!("Connected to {name}")].into_iter().chain(menu.status.iter().map(|line| with_servers_clock(line))).collect(),
                 start_at_login,
                 is_muted,
                 server: own.server,
                 ..menu.clone()
             },
-            (.., None) => View { status: vec![format!("Connecting to {name}…")], ..own },
+            _ => View { status: vec![format!("Connecting to {name}…")], ..own },
         };
         if is_muted {
             view.status.push("Notifications are off, so Lootnap can't tell you when it needs you".into());
@@ -162,6 +191,11 @@ impl Tray {
                 }
             };
         }
+        let is_stale = self.settings.server.is_stale(now);
+        if is_stale && !connected.was_stale {
+            connected.watch.iter().for_each(Watch::ask_again);
+        }
+        connected.was_stale = is_stale;
         let view = connected.view(&self.settings.server, self.start_at_login, self.are_notices_denied, now);
         let lost = self.settings.server.notice(connected.trouble.as_ref());
         for notice in notices {
@@ -247,6 +281,11 @@ impl Tray {
     }
 }
 
+/// The hour in that line is one of the server's clock.
+fn with_servers_clock(line: &str) -> String {
+    if line.starts_with("Next check at ") { format!("{line} (server's time)") } else { line.into() }
+}
+
 /// Those that mean the same here as without a server.
 const OWN_CLICKS: [&str; 8] = ["open", "shown", menu::REPORT, "login", "login-on", "login-off", "notifications", super::MARK_AGAIN];
 
@@ -265,7 +304,7 @@ fn calls_for(id: &str, menu: Option<&View>) -> Option<Vec<Value>> {
 }
 
 fn opens_a_store(id: &str) -> bool {
-    id == "link-epic" || ["signin-", "visit-", "claim-"].iter().any(|start| id.starts_with(start))
+    id == "link-epic" || ["signin-", "visit-", "claim-", "code-"].iter().any(|start| id.starts_with(start))
 }
 
 /// What became of a click, from the thread that asked the server. Empty: it does it.
@@ -290,7 +329,7 @@ fn lost_notice(trouble: &Trouble) -> Notice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::news::News;
+    use crate::flow::{self, Pending, Told};
 
     const NOW: u64 = 1_800_000_000_000;
 
@@ -325,6 +364,45 @@ mod tests {
     }
 
     #[test]
+    fn a_call_for_help_is_shown_only_while_it_may_hold() {
+        assert!(include_str!("../claim/store_pages.rs").contains(CALL));
+        let call = &format!("A: the store shows a captcha. {CALL}");
+        let heard = |age_ms: u64, title: &str, body: &str, menu: &View| {
+            let news = vec![News { at: NOW - age_ms, title: title.into(), body: body.into() }];
+            let mut memory = Memory { seen: Some(1), ..Memory::default() };
+            memory.hear(&Status { news, menu: menu.clone(), ..status(&[]) }, NOW).len()
+        };
+        let menu = |is_epic_in: bool, waiting: &[&str]| View {
+            signed_in: vec![Some(is_epic_in), None],
+            waiting: waiting.iter().map(|title| (title.to_string(), String::new())).collect(),
+            ..View::default()
+        };
+        let (idle, minute) = (menu(true, &[]), 60_000);
+        assert_eq!(heard(14 * minute, "Lootnap needs you", call, &idle), 1);
+        assert_eq!(heard(15 * minute, "Lootnap needs you", call, &idle), 0, "its window is closed");
+        assert_eq!(heard(600 * minute, "Lootnap", "Claimed: A.", &idle), 1, "that stays true");
+
+        let mut told = Told::default();
+        let sign_in = flow::signed_out_notice(&["Epic Games"], &mut told, true).unwrap();
+        assert_eq!(heard(600 * minute, &sign_in.title, &sign_in.body, &menu(false, &[])), 1, "still so");
+        assert_eq!(heard(600 * minute, &sign_in.title, &sign_in.body, &idle), 0, "signed in since");
+        assert_eq!(heard(600 * minute, &sign_in.title, &sign_in.body, &View::default()), 1, "the server has not looked yet");
+        assert_eq!(heard(minute, &sign_in.title, &sign_in.body, &idle), 1, "the menu may be behind");
+
+        for games in [&["A"][..], &["A", "B"]] {
+            let mut pending = Pending::default();
+            for game in games {
+                for _ in 0..3 {
+                    pending.needs_user(game, game, None, true, NOW);
+                }
+            }
+            let waits = flow::notice(Some(&pending), &mut told.clone(), true, NOW).unwrap();
+            assert_eq!(heard(600 * minute, &waits.title, &waits.body, &menu(true, games)), 1, "still so");
+            assert_eq!(heard(600 * minute, &waits.title, &waits.body, &idle), 0, "claimed since");
+        }
+    }
+
+    #[test]
     fn a_server_that_is_silent_is_told_of_in_time_and_once_until_it_is_back() {
         let mut memory = Memory::of("a".into());
         memory.hear(&status(&[]), NOW);
@@ -349,7 +427,7 @@ mod tests {
 
     fn connected(status: Option<Status>, trouble: Option<Trouble>) -> Connected {
         let server = serde_json::from_value(json!({ "host": "nas", "port": 5800, "key": "" })).unwrap();
-        Connected { connection: Connection::To(server), watch: None, status, trouble }
+        Connected { connection: Connection::To(server), watch: None, status, trouble, was_stale: false }
     }
 
     #[test]
@@ -362,7 +440,7 @@ mod tests {
         assert_eq!(view(connected(None, None), &Memory::default()).status, ["Connecting to nas:5800…"]);
 
         let away = || Some(Trouble::Away("x".into()));
-        let once = view(connected(Some(status(&[])), away()), &Memory { misses: 1, ..lost.clone() });
+        let once = view(connected(Some(status(&[])), away()), &Memory { misses: 1, heard_at: Some(NOW - 60_000), ..Memory::default() });
         assert_eq!(once.status, ["Connected to nas:5800", "Last run"], "one lost answer is nothing");
         let gone = view(connected(Some(status(&[])), away()), &lost);
         let expected = ["No connection to nas:5800", "The server does not answer (x)", "Last heard from it 2 hours ago", "This computer claims nothing meanwhile"];
@@ -372,8 +450,32 @@ mod tests {
         let offline = view(connected(None, Some(Trouble::Offline)), &lost);
         assert!(!offline.needs_user && offline.status == ["This computer is offline"]);
         assert!(view(connected(None, Some(Trouble::Removed)), &Memory::default()).needs_user);
-        let damaged = Connected { connection: Connection::Damaged, watch: None, status: None, trouble: None };
+        let damaged = Connected { connection: Connection::Damaged, watch: None, status: None, trouble: None, was_stale: false };
         assert!(damaged.view(&Memory::default(), None, true, NOW).status.len() == 3);
+    }
+
+    #[test]
+    fn after_a_sleep_the_menu_does_not_say_what_the_server_said_before_it() {
+        let shown = |heard_at: u64, misses: u32, trouble: Option<Trouble>| {
+            let memory = Memory { heard_at: Some(heard_at), misses, ..Memory::default() };
+            connected(Some(status(&[])), trouble).view(&memory, Some(true), false, NOW).status
+        };
+        let away = || Some(Trouble::Away("x".into()));
+        let hours = 8 * 60 * 60_000;
+        assert_eq!(shown(NOW - hours, 0, None), ["Connecting to nas:5800…"]);
+        assert_eq!(shown(NOW - hours, 1, away()), ["Connecting to nas:5800…"], "the network is not back yet");
+        assert_eq!(shown(NOW - hours, MISSES_SHOWN, away())[0], "No connection to nas:5800");
+        for heard_at in [NOW - STALE_MS, NOW + hours] {
+            assert_eq!(shown(heard_at, 0, None), ["Connected to nas:5800", "Last run"], "{heard_at}");
+        }
+    }
+
+    #[test]
+    fn an_hour_the_server_names_is_one_of_its_own_clock() {
+        let menu = View { status: ["Last run", "Next check at 18:00"].map(String::from).into(), ..View::default() };
+        let shown = connected(Some(Status { menu, ..status(&[]) }), None).view(&Memory::default(), Some(true), false, NOW);
+        assert_eq!(shown.status, ["Connected to nas:5800", "Last run", "Next check at 18:00 (server's time)"]);
+        assert_eq!(with_servers_clock("Next check in about 2 hours"), "Next check in about 2 hours");
     }
 
     #[test]
@@ -396,10 +498,11 @@ mod tests {
     #[test]
     fn the_server_does_what_its_menu_offers_and_nothing_else() {
         let page = "https://store.epicgames.com/p/a";
-        let menu = View { automatic: true, waiting: vec![("A".into(), page.into())], ..View::default() };
+        let code = "https://www.gog.com/en/redeem?extRedeem=1";
+        let menu = View { automatic: true, waiting: vec![("A".into(), page.into())], redeemable: vec![code.into()], ..View::default() };
         let calls = |id: &str| calls_for(id, Some(&menu));
         let click = |id: &str| Some(vec![json!({ "op": "click", "id": id })]);
-        for id in ["signin-epic", "visit-steam", &format!("claim-{page}")] {
+        for id in ["signin-epic", "visit-steam", &format!("claim-{page}"), &format!("code-{code}")] {
             assert_eq!(calls(id), click(id));
             assert!(opens_a_store(id));
         }

@@ -155,6 +155,16 @@ static void answer(NSDictionary *question) {
         reply(@YES, nil);
         return [window performClose:nil];
     }
+    if ([what isEqual:@"leave"]) {
+        reply(@YES, nil);
+        return [window miniaturize:nil];
+    }
+    if ([what isEqual:@"back"]) {
+        reply(@YES, nil);
+        [window deminiaturize:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        return [window makeKeyAndOrderFront:nil];
+    }
     NSString *script = [NSString stringWithFormat:@"JSON.stringify([%@])", question[@"script"]];
     [page_in(window.contentView) evaluateJavaScript:script completionHandler:^(NSString *json, NSError *error) {
         if (error) return reply(nil, error.userInfo[@"WKJavaScriptExceptionMessage"] ?: error.localizedDescription);

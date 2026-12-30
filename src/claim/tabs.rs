@@ -10,12 +10,13 @@ use super::game::Claim;
 use super::mailbox::Mailbox;
 use super::options::Trigger;
 use super::page::Page;
-use super::renewal::is_google_sign_in;
+use super::renewal::{End, is_google_sign_in};
 use super::summary::HELD;
 use super::{Host, HostEvent, fab, listed};
 use crate::attempts::{Event, now_ms};
 use crate::extension::respond;
 use crate::flow::QuietTry;
+use crate::signin::popups::Step;
 use crate::{container, store_window};
 use crate::upstream::{UPSTREAM, epic_product_key, https_host, store_host};
 
@@ -260,7 +261,13 @@ impl Host {
                 return NewWindowResponse::Deny;
             }
             let label = format!("{}google", store_window::POPUP_PREFIX);
-            store_window::open_popup(&app, &opener, &label, features, false, |_| {})
+            let (steps, name) = (popups.clone(), label.clone());
+            let on_page = move |url| drop(steps.send(HostEvent::PopupStep(name.clone(), Step::At(url))));
+            let response = store_window::open_popup(&app, &opener, &label, features, false, on_page);
+            if let NewWindowResponse::Create { .. } = response {
+                let _ = popups.send(HostEvent::PopupStep(label, Step::Opened { is_google: Some(true) }));
+            }
+            response
         };
         let options = store_window::Options {
             label: &label,
@@ -318,7 +325,7 @@ impl Host {
     pub fn close_tab(&mut self, id: u64) {
         // First, while the claim tab is still there to note that it was signed out.
         if self.renewal.as_ref().is_some_and(|renewal| renewal.window == id || renewal.kept.as_ref().is_some_and(|kept| kept.tab == id)) {
-            self.end_renewal(false);
+            self.end_renewal(End::WindowGone);
         }
         let Some(tab) = self.tabs.remove(&id) else {
             return;

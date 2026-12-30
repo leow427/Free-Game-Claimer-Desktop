@@ -99,11 +99,13 @@ Start at login, change its layout, disconnect it, and show a store's window.
 The icon's part asks for the server's status every 30 s: what its menu says and offers, and its last messages. The menu is the ordinary one, about the server,
 with Start at login of the computer and "Disconnect". The server does what is chosen in it. While the server is away, only what the computer can do itself is left.
 
-- **After three questions without an answer** the menu says so, with a "!" beside the gift box. Windows has no place for that one.
+- **After three questions without an answer** the menu says so, with a "!" beside the gift box. On Windows the icon itself then has a red dot.
+- **After a sleep** the last answer may be hours old. Once it is over 2 minutes old the menu says "Connecting to …" instead, and the server is asked at once.
 - **After 12 hours of them** there is a notification, once until the server is back. Not sooner, since a laptop that leaves the house each morning would say it each
   morning. Not later, since the shortest giveaways last a day. Only questions count that were asked while the computer had a network, so a night asleep is none.
   It says what the trouble is: something else that answers at the server's address is not a server that is off.
 - **A computer that was removed on the server's page** hears of it at once, since that does not pass.
+- **An hour in the menu is the server's:** "Next check at 18:00 (server's time)".
 - **"Alive" is not "claims".** So the menu always says when the last run was, and a store that signed the user out shows as it does on the server.
 - **The server's notifications** come up on the computer as well: a claimed game, a captcha, a sign-in that is over. The server keeps the last 50.
 

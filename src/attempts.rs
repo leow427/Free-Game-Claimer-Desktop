@@ -119,10 +119,17 @@ pub enum Event {
     /// A claim there needs the user's Epic account linked to the store's.
     LinkNeeded { store: String },
     /// Epic's sign-in page was opened hidden, to sign the user in by itself.
-    RenewalStarted { store: String },
+    /// `with_google`: that is the known way in, so its button may be pressed.
+    RenewalStarted { store: String, with_google: bool },
     /// Lootnap pressed the Google button there, for a user who signs in that way.
     GooglePressed { store: String },
-    RenewalEnded { store: String, renewed: bool },
+    /// `reason`: why it did not work (`why_not` in src/claim/renewal.rs).
+    RenewalEnded {
+        store: String,
+        renewed: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<&'static str>,
+    },
     /// Whether a store's own page, or Fab's answer, showed the user as signed in; null if neither came.
     SignInChecked { store: String, signed_in: Option<bool> },
     GiveawayMissed { title: String },
@@ -304,6 +311,15 @@ mod tests {
     fn a_look_without_an_answer_is_logged_as_one() {
         let line = log_line(&Event::SignInChecked { store: "GOG".into(), signed_in: None }, 0);
         assert_eq!(line, r#"{"at":"1970-01-01T00:00:00.000Z","event":"sign_in_checked","signed_in":null,"store":"GOG"}"#);
+    }
+
+    #[test]
+    fn a_renewal_says_how_it_began_and_only_a_failed_one_why() {
+        let line = |event: Event| log_line(&event, 0).replace(r#""at":"1970-01-01T00:00:00.000Z","#, "");
+        let ended = |renewed, reason| line(Event::RenewalEnded { store: EPIC.into(), renewed, reason });
+        assert_eq!(line(Event::RenewalStarted { store: EPIC.into(), with_google: true }), r#"{"event":"renewal_started","store":"Epic Games","with_google":true}"#);
+        assert_eq!(ended(true, None), r#"{"event":"renewal_ended","renewed":true,"store":"Epic Games"}"#);
+        assert_eq!(ended(false, Some("no_popup")), r#"{"event":"renewal_ended","reason":"no_popup","renewed":false,"store":"Epic Games"}"#);
     }
 
     #[test]

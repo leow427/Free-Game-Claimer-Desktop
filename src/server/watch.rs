@@ -48,7 +48,7 @@ impl Watch {
     }
 }
 
-/// On Windows `schedule::is_online` cannot tell. This only has the system look for a way to addresses that are nobody's: nothing is sent.
+/// `schedule::is_online` also counts networks that lead nowhere else, as a virtual one on Windows. This only has the system look for a way to addresses that are nobody's: nothing is sent.
 fn has_way_out() -> bool {
     let ways = [("0.0.0.0:0", "192.0.2.1:9"), ("[::]:0", "[2001:db8::1]:9")];
     ways.iter().any(|(own, other)| UdpSocket::bind(own).and_then(|socket| socket.connect(other)).is_ok())

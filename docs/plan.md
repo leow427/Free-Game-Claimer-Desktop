@@ -305,7 +305,8 @@ them has been needed live yet.
 
 - **A scheduled run waits a captcha out** instead of closing the page at once. It only waits: nothing is clicked while
   the captcha is up. Epic's security check ("Just a moment…") gets the same: upstream waits up to 10 minutes, then
-  closes the page, and the game counts as needing the user. Epic's age or PIN gate still closes at once.
+  closes the page, and the game counts as needing the user. Epic's age or PIN gate closes at once,
+  and since 0.4.2 (Dec 30 2026) the user is asked the first time already: no quiet try gets past it.
 - **Scheduled runs keep Epic checkouts 3 hours apart**, across runs and whatever started the last one, also the user's own in a
   store window. A game is held
   for a later run while the last checkout is closer than that and two more checks fit before the giveaway ends, by the
@@ -614,7 +615,14 @@ The owner asked for a window that looks like the extension, as light and fast as
 - **Before the first run** the page is given the welcome card and "Every 6 hours" without storing them.
 - **The time of the next check is upstream's own** since the extension's 4.4.0 ("Checked at 22:40, next at 04:40"), worked out by its code
   from the alarms Lootnap keeps. Lootnap adds a line only for what the extension cannot know: that a check waits for the internet. The
-  icon's menu, which the extension does not have, keeps saying "in about 4 hours", beside how long ago the last run was.
+  icon's menu, which the extension does not have, keeps saying "in about 4 hours", beside how long ago the last check was.
+  An unlock Epic has announced counts there too, also when it comes before a chosen hour (0.4.2).
+- **The mark beside the icon is the extension's badge** (0.4.2): "!" when Lootnap needs the user, else the number claimed since the window was last open, or
+  waiting while games are only listed, and "…" during a run. Not its "✓", which would be there most of the time and say nothing. Windows has no place for a text, so there the icon gets a red dot for
+  the "!". The icon's tooltip says it in words everywhere.
+- **"paused" and the welcome card's "Claim now"** are shown since 0.4.2. In a narrow window "paused" stands under the switch's name. That
+  "Claim now" comes once the user is signed in to a store that is on, since before that it finds nothing and closes the card for good.
+- **Settings that cannot be read any more while the window is open** are said in it, as when it opens (0.4.2).
 - **A store's warning goes when it is dismissed or its switch goes off** (4.4.0). Upstream's background does that, and none runs beside the
   window, so `page/window-storage.ts` and `page/window-browser.ts` do it with upstream's rule.
 - **While games are only listed, being signed out is no problem** (4.4.0, upstream's `isSignOutShown`), except for a day after a claim
@@ -626,8 +634,10 @@ The owner asked for a window that looks like the extension, as light and fast as
 - **Links:** Log in opens Lootnap's sign-in window, also when clicked during a run: the tray opens each one asked for when
   the run has ended. Donate, Contact and the GitHub link go to Lootnap's developer and repository, not upstream's (the
   owner's decision). Upstream's buttons for a problem open Lootnap's own form, see "Bug reports". Other https links open in the default browser.
-- **Left out:** upstream's sign-in recheck when the popup opens (`recheckLogins`), which would need a webview for
-  each store; and upstream's translations, since the rest of Lootnap is English only.
+- **The extension's recheck of the sign-ins when its popup opens** (`recheckLogins`) was left out until Dec 30 2026. Now a run of its own does
+  it, for every store and not only those that are not signed in. The owner decided the same day: once when the window is opened, again when the user comes
+  back and the last answer is over an hour old, and in each automatic run. No timer ([signed-in.md](signed-in.md)).
+- **Left out:** upstream's translations, since the rest of Lootnap is English only.
 
 Measured on a release build: the window has its content 314 to 328 ms after launch (about 1 s the first time). The
 window's process uses 38 MB, WebKit's helper processes not counted. The tray uses 23 MB, 24 MB before this change.
@@ -741,8 +751,10 @@ The debug copy read only the code and the message on the page, never a field, an
 
 The owner made an account under a different email address, with IndieGala's Google button.
 
-- **Google's button does not sign in to Lootnap's window:** it led back to the home page, signed out, twice (20:30). Chrome did the same
-  with the old account.
+- **Google's button did not sign in to Lootnap's window that evening:** it led back to the home page, signed out, twice (20:30). Chrome did
+  the same with the old account. **It works since:** the owner signed in with it, and says so on Dec 30. The server's log has one sign-in
+  window of IndieGala, on Dec 29 at 21:13 UTC, and the next scheduled run claimed 8 freebies there from 22:13 on. Why it failed on Dec 26 is
+  not known. So the window and the README name Google first, and the password for when it leads back signed out.
 - **An account made with Google has no password, and IndieGala's settings page cannot give it one.** It answers "Error [e510] - Current
   password is wrong" and has no field for a current password. Others with a Google account
   [met](https://forums.indiegala.com/threads/getting-e510-error-when-changing-account-details.25969/)
@@ -963,6 +975,12 @@ The owner kept being signed out of Epic, on the server and before that on the Ma
 
 **Decided by the owner:** Google stays a way to sign in, and it has to last. So the renewal now presses Epic's Google button for a user
 who signed in with it ([renew-epic-sign-in.md](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)). It is tried against the fake store only so far.
+
+**The first real try could not work (Dec 30 2026, 10:46 UTC, the owner's server).** The run opened Epic's sign-in page, pressed nothing and gave up after 60 s. Lootnap
+did not know that this user signs in with Google: that sign-in was made at 18:31 the evening before, with a build from before the note on it existed, and the
+newer one was installed at 21:20. Two separate looks gave the same answer, from the log (no `google_pressed`, an end after 60.2 s, while a press
+starts the 60 s anew) and from copies of the settings, which had no note until the owner signed in with Google again at 11:43. **Not known:** whether the press
+would have led back in, and what Epic's page showed, since the log said only `(other)`. No renewal through Google has been seen at the real Epic yet.
 
 **A sign-in window could also make Lootnap forget a sign-in that was fine.** Opening one clears "signed in", and Epic's page stays on its
 form for some who are signed in, so closing it left "not known". For Epic it is now put back.

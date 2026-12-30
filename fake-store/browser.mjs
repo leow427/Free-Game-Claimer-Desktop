@@ -33,6 +33,14 @@ export class Visitor {
 
     goAway = () => this.page.close();
 
+    /** Another tab in front of the page, or the page again. A browser without a screen shows all its pages at once, so the page is told. */
+    look = (isLooking) => this.page.evaluate((isLooking) => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => !isLooking });
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (isLooking ? "visible" : "hidden") });
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event(isLooking ? "focus" : "blur"));
+    }, isLooking);
+
     async signIn(password = process.env.WEB_AUTHENTICATION_PASSWORD) {
         await this.page.getByLabel("Password").fill(password);
         await this.page.getByRole("button", { name: "Sign in" }).click();

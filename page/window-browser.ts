@@ -62,6 +62,14 @@ export async function setWarningsAside(platform: Platforms, why: HealthSetAsideR
     }
 }
 
+// What needs the user after a warning went away, as upstream's background works it out for its icon. A claim run that is going on does it at
+// its end.
+export async function showRunResult(): Promise<void> {
+    if (await call("isChecking")) return;
+    const schedule = "/schedule.js";
+    await (await import(schedule)).showRunResult();
+}
+
 // The messages the popup sends its background. None runs in this window: Rust has the tray start a claim run where upstream
 // would start one. A claim run that is going on has a background of its own, which hears none of them.
 async function sendMessage({ action, data }: Message): Promise<unknown> {
@@ -86,10 +94,8 @@ async function sendMessage({ action, data }: Message): Promise<unknown> {
             return true;
         case "dismissHealthWarning":
             await setWarningsAside(data.platform, "dismissed", data.at);
-            // The tray's "!", as when this window opens. A claim run that is going on sets it at its end.
-            return (await call("isChecking")) ? undefined : call("badge", { text: "" });
-        // It would need a page of each store, so a webview per store each time the window opens. The sign-in window
-        // and every claim run record the sign-ins, and a claim run whether the account has Prime.
+            return showRunResult();
+        // Rust has every store asked when the window opens, not only those that are not signed in (src/claim/recheck.rs).
         case "recheckLogins":
             return undefined;
         default:

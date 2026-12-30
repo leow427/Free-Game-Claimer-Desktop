@@ -45,7 +45,7 @@ function details(asset) {
  * clicks }. An asset, apart from slug, title, uid and id, may have: isFree (Fab adds it without a checkout), price in cents (what
  * the checkout asks for it), captchaMs and saysThanks as in epic.mjs. `fabAdded`: the slugs Fab added without one.
  * `isFabRenewedByItsPage`: loading Fab's own page signs the user in again. `isFabChecking`: it shows only a security check.
- * `isFabEndless`: it never finishes loading. */
+ * `isFabEndless`: it never finishes loading. `fabLateMs`: so long after Epic sent the user back it knows them. */
 export function fab(store) {
     const byUid = (uid) => store.fabAssets.find((asset) => asset.uid === uid);
     // Epic's checkout knows an asset by either of its ids.
@@ -57,7 +57,7 @@ export function fab(store) {
             if (pathname === "/i/blades/free_content_blade") return { json: { tiles: store.fabAssets.map((asset) => ({ listing: details(asset) })) } };
             if (pathname === "/login") return redirect(`https://www.epicgames.com/id/login?redirectUrl=${encodeURIComponent("https://www.fab.com/signed-in")}`);
             if (pathname === "/signed-in") {
-                if (store.signedIn.has("epic")) store.signedIn.add("fab");
+                if (store.signedIn.has("epic")) setTimeout(() => store.signedIn.add("fab"), store.fabLateMs ?? 0);
                 return redirect(FREE_PAGE);
             }
             if (pathname === FREE_PAGE && store.isFabRenewedByItsPage) store.signedIn.add("fab");

@@ -29,7 +29,9 @@ pub struct Store {
     /// Where "Open store" leads, if not to the sign-in page.
     pub page_url: Option<String>,
     pub login_key: String,
-    /// Upstream's record of how its claims went.
+    /// Upstream's record of how its lookups of the store's games went.
+    pub check_health_key: String,
+    /// The same of its claims.
     pub claim_health_key: String,
     pub toggles: Vec<String>,
     pub toggles_with_gog: Vec<String>,
@@ -82,6 +84,10 @@ impl Script {
     }
 }
 
+pub fn prime() -> &'static Store {
+    UPSTREAM.stores.iter().find(|store| store.id == "prime").expect("Prime Gaming is a store")
+}
+
 /// The host of a plain https address on the default port; none for anything else.
 pub fn https_host(url: &Url) -> Option<&str> {
     let is_plain = url.scheme() == "https" && url.port().is_none() && url.username().is_empty() && url.password().is_none();
@@ -114,6 +120,11 @@ pub fn epic_product_key(address: &str) -> Option<String> {
         [kind @ ("p" | "bundle"), slug] | [kind @ ("p" | "bundle"), slug, ""] if is_slug(slug) => Some(format!("{kind}/{slug}")),
         _ => None,
     }
+}
+
+/// The page of the game with that key.
+pub fn epic_page(key: &str) -> String {
+    format!("https://store.epicgames.com/en-US/{key}")
 }
 
 /// utils/epicOrderTotal.ts, CHECKOUT_PATH's locale: "en", "en-US", "zh-Hans".

@@ -23,4 +23,6 @@ function Store() {
 
 Object.assign(globalThis, { __lootnap: { desktop, notice } });
 createRoot(document.getElementById("root")!).render(<Store/>);
+// Not the id that Rust gave it, so that this window counts as no opening of Lootnap, at which every store is asked (`Openings`, src/window.rs).
+(globalThis as any).__lootnapPage = `store-${(globalThis as any).__lootnapPage}`;
 follow((isConnected) => stay(isConnected ? "" : AWAY));

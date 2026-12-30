@@ -77,7 +77,7 @@ function ageCheck(store, game) {
 }
 
 /**
- * `store`: { steamGames, signedIn: a Set of store ids, library: a Set of slugs, orders }. A game has title, slug, appId, subId,
+ * `store`: { steamGames, signedIn: a Set of store ids, library: a Set of slugs, orders, isSteamRefusing (every page says 403) }. A game has title, slug, appId, subId,
  * price and listedPrice in cents (what its page and the search say), and may have hasAgeCheck, and failures: how many
  * requests for its licence fail before one works.
  */
@@ -88,6 +88,7 @@ export function steam(store) {
         [IMAGES]: () => image,
         async "store.steampowered.com"({ method, url, body }) {
             const path = url.pathname;
+            if (store.isSteamRefusing) return { status: 403, html: "<h1>Access Denied</h1>" };
             if (path === "/") return page(store, "Welcome to Steam", "<h1>Featured and recommended</h1>");
             if (path === "/search/") return list(store);
             // Like the real one it does not say whether the visitor is signed in.

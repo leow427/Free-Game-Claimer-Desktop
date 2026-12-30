@@ -60,6 +60,8 @@ public static class Hands {
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32")] static extern bool ShowWindowAsync(IntPtr window, int how);
+    [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32")] static extern bool ClientToScreen(IntPtr window, ref Point point);
@@ -71,7 +73,10 @@ public static class Hands {
     [DllImport("user32")] static extern IntPtr GetSubMenu(IntPtr menu, int item);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr menu, uint item, StringBuilder text, int size, uint flags);
 
+    [DllImport("user32")] static extern void mouse_event(uint flags, uint right, uint down, uint data, UIntPtr extra);
+
     const uint BY_POSITION = 0x400, GREYED = 0x1 | 0x2, CHECKED = 0x8, SEPARATOR = 0x800;
+    const int SW_MINIMIZE = 6, SW_RESTORE = 9;
     const uint WM_CLOSE = 0x10, WM_CANCELMODE = 0x1F, WM_COPYDATA = 0x4A, WM_COMMAND = 0x111, WM_RBUTTONUP = 0x205, MN_GETHMENU = 0x1E1;
     /// From the tray-icon crate: what the taskbar sends it for its icon.
     const uint WM_USER_TRAYICON = 6002;
@@ -165,6 +170,11 @@ public static class Hands {
         return said.Kind == (IntPtr)1 ? (IntPtr)1 : said.Kind == (IntPtr)3 ? (IntPtr)0x200020 : IntPtr.Zero;
     }
 
+    /// Lootnap tells what it was not asked for only while somebody uses the keyboard or the mouse. A move by nothing counts for Windows.
+    static void UseMouse() {
+        for (;; Thread.Sleep(15000)) mouse_event(1, 0, 0, 0, UIntPtr.Zero);
+    }
+
     static void BeTaskbar() {
         WindowClass taskbar = new WindowClass { Procedure = taskbarProcedure, Name = "Shell_TrayWnd" };
         RegisterClass(ref taskbar);
@@ -213,12 +223,19 @@ public static class Hands {
         return true;
     }
 
+    static object Back(IntPtr window) {
+        ShowWindowAsync(window, SW_RESTORE);
+        return SetForegroundWindow(window);
+    }
+
     static object Do(Dictionary<string, object> question) {
         int pid = question.ContainsKey("pid") ? Convert.ToInt32(question["pid"]) : 0;
         switch ((string)question["do"]) {
             case "processes": return Processes();
             case "windows": return Windows(pid);
             case "close": return PostMessage((IntPtr)Convert.ToInt64(question["window"]), WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            case "leave": return ShowWindowAsync((IntPtr)Convert.ToInt64(question["window"]), SW_MINIMIZE);
+            case "back": return Back((IntPtr)Convert.ToInt64(question["window"]));
             case "menu": return Menu(pid, IconOf(pid));
             case "choose": return Choose(pid, ((System.Collections.IEnumerable)question["path"]).Cast<object>());
             default: throw new Exception("unknown: " + question["do"]);
@@ -230,6 +247,7 @@ public static class Hands {
         // One for each case: another's goes when that case ends. On a desktop with a taskbar of its own the menu cases fail, since
         // Windows hides a new program's icon behind the ^ arrow.
         if (Process.GetProcessesByName("explorer").Length == 0) new Thread(BeTaskbar) { IsBackground = true }.Start();
+        new Thread(UseMouse) { IsBackground = true }.Start();
         JavaScriptSerializer json = new JavaScriptSerializer();
         System.IO.StreamReader questions = new System.IO.StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         System.IO.StreamWriter answers = new System.IO.StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
