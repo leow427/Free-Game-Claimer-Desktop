@@ -644,6 +644,10 @@ The owner asked for a window that looks like the extension, as light and fast as
 - **"paused" and the welcome card's "Claim now"** are shown since 0.4.2. In a narrow window "paused" stands under the switch's name. That
   "Claim now" comes once the user is signed in to a store that is on, since before that it finds nothing and closes the card for good.
 - **Settings that cannot be read any more while the window is open** are said in it, as when it opens (0.4.2).
+- **"What's new" tells of Lootnap's own changes** (0.4.3, the owner's wish of Dec 30 2026: users should see in the app what got better). The extension's card came up only for its own
+  news, so 0.4.0 to 0.4.2 were never in it. `page/whats-new.ts` stands in for upstream's `utils/whatsNew.ts`, in the window and in the background: a few lines on this version, once for
+  everyone who updates and never for a new user. The extension's lines follow for who has not read them, and "Read more" opens the release's page. Each release writes its own
+  ([releasing.md](releasing.md#making-a-release)).
 - **A store's warning goes when it is dismissed or its switch goes off** (4.4.0). Upstream's background does that, and none runs beside the
   window, so `page/window-storage.ts` and `page/window-browser.ts` do it with upstream's rule.
 - **While games are only listed, being signed out is no problem** (4.4.0, upstream's `isSignOutShown`), except for a day after a claim
