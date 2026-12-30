@@ -207,8 +207,8 @@ export const cases = [
             const window = await app.user.window("Sign in to Epic Games");
             await app.user.click(window, "Sign in with Google");
             await app.user.reads(window, "no Epic Games account for that Google account");
-            // Sooner it could be Google's sign-in, with an Epic that is slow.
-            await wait(42_000);
+            // Up to 40 s after Google's popup it could be Google's sign-in, with an Epic that is slow. Lootnap's clock may be 2 s behind.
+            await wait(50_000);
             await app.user.type(window, "Email Address", ACCOUNT.email);
             await app.user.type(window, "Password", ACCOUNT.password);
             await app.user.click(window, "Continue");
