@@ -1113,6 +1113,8 @@ its start is started over and over, and nobody gets a message.
 
 ## The first claim in the container (Dec 29 2026)
 
+(The second came 41 minutes later: [a Prime Gaming code for GOG](#the-extensions-441-dec-30-2026).)
+
 **It works:** at 22:59:35 UTC a scheduled run in the container on the owner's server claimed Calico (Android) at Epic. It took 14 s, met no captcha and showed no
 window. So it was also the first claim on Epic under Linux, and the first real one with the extension's 4.4.0.
 
@@ -1264,7 +1266,11 @@ A small version, but three of its changes would each have broken Lootnap, and th
 - **For Safari only,** so not in Lootnap: a notice about access to sites, no notifications and no Donate button. No new setting and no "What's new" card.
 - **Fab's sign-in shows before its first check:** Lootnap's sign-in window already did that.
 
-**Not verified:** anything at a real store with it. The fake store plays the code for GOG; Microsoft's and Legacy Games' it does not have.
+**The first real claim with it worked** (Dec 29 2026, 23:41 UTC, in the container on the owner's server): a scheduled run claimed Construction Simulator 3 at Prime Gaming
+and redeemed its code at GOG, the new way. 15 s from Amazon's page to GOG's yes, no captcha, no window, and no code was left on the list. The time of the check was moved
+forward by hand, as [for the one at Epic](#the-first-claim-in-the-container-dec-29-2026). The same run read all five stores without an error.
+
+**Not verified:** a claim at Epic with it, and a code for Microsoft or Legacy Games, which the fake store does not have either.
 
 ## Renamed to Lootnap (Dec 27 2026)
 
