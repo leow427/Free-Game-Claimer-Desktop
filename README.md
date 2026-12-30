@@ -113,10 +113,10 @@ Your computer has to be awake and you have to be logged in to it. A check missed
 **Sign in with your email and password,** at Steam with your account name. That lasts longest. "Sign in with Google" opens as well; if it doesn't let you in,
 use your password. No password yet? "Forgot password" on the store's page is a way to get one. Apple, Facebook, console accounts and passkeys are not tested.
 
-**Google at Epic doesn't last.** Epic forgets such a sign-in after 8 hours. Lootnap then tries to sign in through Google again by itself, and tells you if it
-can't. So far that has only worked with a made-up store, not yet with the real Epic. **Does Epic send you a code when you sign in?** Then use your email and
-password there, with "Remember me" ticked: with Google, Epic may want a new code each time, and only you can enter it. Since 0.4.3 Lootnap stops trying when it
-sees that, so you don't get one code after the other. Leave Epic's two-step sign-in on, though: Epic asks for it before it gives away some of its games.
+**At Epic, don't use Google.** Your email and password with "Remember me" ticked are the way we recommend, on every computer and on a server: such a sign-in lasted
+six days and more, while Epic forgets one with Google after 8 hours. If you do use Google, Lootnap then tries to sign in through it again by itself, and tells you
+if it can't. So far that has only worked with a made-up store. It can't work if Epic sends you a code when you sign in, because only you can enter that. Since
+0.4.3 Lootnap stops trying when it sees that, so you don't get one code after the other. Leave Epic's two-step sign-in on, though: Epic asks for it before it gives away some of its games.
 
 **If a store signs you out,** Lootnap notices. It asks every store you use whether you're still signed in when you open its window, and each time it claims by
 itself, which is every 6 hours unless you change that. Come back to a window you left open, and it asks each store again whose last answer is over an hour

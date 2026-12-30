@@ -34,8 +34,8 @@ it only when a captcha or a store needs them; and when updates reach them. What 
   once. Questions 1 and 2 below are what is not known yet.
 - [ ] **See a sign-in with Google renewed at the real Epic** ([what it does](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)). It needs an account of
   which Epic wants no code. The owner's gets one by text each time, so [the try of Dec 30 2026](plan.md#a-sign-in-with-google-ends-after-8-hours-dec-29-2026) failed.
-- [ ] **See Epic's page for a code in the log** ([why](renew-epic-sign-in.md#epic-wants-a-code-dec-30-2026)). Its path and field are known from other projects
-  only. The next time somebody signs in to Epic with a code, there should be a `page` line with `/id/login/mfa`.
+- [ ] **See Epic's page for a code in the log** ([why](renew-epic-sign-in.md#epic-wants-a-code-dec-30-2026)). Its path was in the log of the owner's
+  Mac on Dec 20 2026, after a password. Whether it is the same after Google is open: the next such sign-in should leave a `page` line with `/id/login/mfa`.
 - [ ] **See whether the front pages of Steam and GOG renew a sign-in by themselves** ([signed-in.md](signed-in.md)). That a look finds an ended sign-in was seen at
   the real Epic on Dec 30 2026 at 10:46 UTC, on the owner's server: `signed_in`: false after 8 s.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.

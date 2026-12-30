@@ -21,7 +21,7 @@ export const cases = [
             store.games = [epicGame("Lantern Keeper")];
             // It was Google the last time, and no run has noticed yet that this is over.
             const run = app.start(["signin", "epic"], { "local:epicLoggedIn": true, "lootnap:epicSignedInWithGoogle": true });
-            const window = await app.user.window('Sign in to Epic Games with Google, or with your email and password and "Remember me" ticked');
+            const window = await app.user.window('Sign in to Epic Games with your email and password, and tick "Remember me": with Google, Epic signs you out after 8 hours');
             ok(window.title.startsWith("www.epicgames.com - "), window.title);
             const fields = { name: "Email Address", button: "Continue" };
             await signIn(app.user, window, fields, "a wrong one");

@@ -90,6 +90,9 @@ own check with a claim tab, every 12 hours at most.
 
 ## Signed in with Google (Dec 29 2026)
 
+**Lootnap recommends email and password with "Remember me" for Epic** (the owner, Dec 31 2026), in the title of its window, the README and on the website. Google stays
+a way in, and what follows is for whoever takes it.
+
 Epic ends such a sign-in after 8 hours, and its page has no "Remember me" for it, so nothing above can renew it. Google's own
 sign-in in the same webview lasts for years, though, and the Google button then leads through without a question.
 
@@ -125,8 +128,9 @@ With two-factor sign-in turned on, Epic sends a code after Google too, by text o
 three tries after it would have sent more, and all of that again 8 hours after the next sign-in. What Lootnap does about it:
 
 - **How it is known:** the page is at `/id/login/mfa` on `https://www.epicgames.com`, or is under `/id/login` and has the field
-  `input[name="code-input-0"]`. `src/probe.js` gives both the path `/id/login/mfa`. Three other public projects use these two for it. **Not confirmed:**
-  nobody has seen the real page in Lootnap yet. The log's `page` lines will tell.
+  `input[name="code-input-0"]`. `src/probe.js` gives both the path `/id/login/mfa`. Three other public projects use these two for it. **The path is the real
+  one:** the log of the owner's Mac has it from the first sign-in there, on Dec 20 2026 at 17:36 UTC, after a new password was set. **Not confirmed:** that Epic asks at
+  the same page after Google. The log's `page` lines will tell.
 - **In a renewal** it ends the renewal at once, and the note becomes `"code"`. Somebody who signs in another way keeps their note. No other try
   follows until the user signs in. If they do so with Google and a code, a later renewal only opens Epic's page, which may still know them, and presses nothing.
 - **If the page is another one,** Google's popup closes and Epic keeps the user at its sign-in page: `popup_closed`. The note becomes `"stuck"`, which

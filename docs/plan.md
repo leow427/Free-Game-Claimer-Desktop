@@ -1024,6 +1024,10 @@ end at that code, which is the user's to enter. Three more tries would have sent
 ([renew-epic-sign-in.md](renew-epic-sign-in.md#epic-wants-a-code-dec-30-2026)). Advising to turn two-factor sign-in off is no way out: Epic's help says that it is needed for some
 of its free games.
 
+**Email and password are the recommended way for Epic, on every system (the owner, Dec 31 2026).** The owner asked whether the Mac had the problem too. It had: its log says "signed
+out" of Epic on Dec 22 and again on Dec 23, and since the sign-in without Google on the evening of the 23rd it held until Epic was turned off there on the 29th. So the title of
+Epic's and Fab's sign-in window, the README, the website and the "What's new" card name email and password. Google stays possible, and is renewed as before.
+
 **A sign-in window could also make Lootnap forget a sign-in that was fine.** Opening one clears "signed in", and Epic's page stays on its
 form for some who are signed in, so closing it left "not known". For Epic it is now put back.
 
