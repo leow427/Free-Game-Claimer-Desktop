@@ -78,6 +78,8 @@ page_and_window() {
     done
     is "Lootnap answers its page" "$(visit -H "$json" -d "$ask" "$page/call")" '{"value":true}'
     is "but no form of another page" "$(visit -o /dev/null -w '%{http_code}' -d "$ask" "$page/call")" 403
+    is "its page knows whose clock the hours are of, and that notifications have a way out" \
+        "$(visit "$page/start.js" | grep -c '^var __lootnapZone = "Etc/UTC";$\|^var __lootnapIsSilent = false;$')" 2
     # It stays open, so curl's time is up.
     if [[ $(visit -N -m 4 "$page/events?test") == *'data: ["hello",'* ]]; then ok "Lootnap tells its page what is new"; else bad "Lootnap tells its page what is new"; fi
     for path in /call /events?test /websockify /index.html; do

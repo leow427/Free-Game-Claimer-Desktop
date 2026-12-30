@@ -5,7 +5,7 @@ import { desktop, tell, type Menu, type Store } from "./web-news";
 import "./web-panel";
 import { storeLinks } from "./window-links";
 import { forgetWrites } from "./window-storage";
-import { tellAgain } from "./window-visits";
+import { cameBack, tellAgain } from "./window-visits";
 import "./web.css";
 
 Object.assign((globalThis as any).__lootnap, { desktop, storeLinks, menu: (news: { menu: Menu; stores: Store[] }) => tell(news) });
@@ -16,4 +16,4 @@ follow((isConnected) => {
         tellAgain();
     }
     tell({ isConnected });
-});
+}, cameBack);

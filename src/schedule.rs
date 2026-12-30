@@ -179,8 +179,26 @@ pub fn awake_time() -> Duration {
     Duration::from_micros(time / 10)
 }
 
+/// Both clocks as they were at the last look.
+pub struct Clocks {
+    wall: u64,
+    awake: Duration,
+}
+
+impl Clocks {
+    pub fn new(now: u64) -> Clocks {
+        Clocks { wall: now, awake: awake_time() }
+    }
+
+    /// Whether the computer has slept since the last look.
+    pub fn have_slept(&mut self, now: u64) -> bool {
+        let before = std::mem::replace(self, Clocks::new(now));
+        has_slept(Duration::from_millis(now.saturating_sub(before.wall)), self.awake.saturating_sub(before.awake))
+    }
+}
+
 /// Between two looks at both clocks: the steps of the wall clock and of `awake_time`.
-pub fn has_slept(wall: Duration, awake: Duration) -> bool {
+fn has_slept(wall: Duration, awake: Duration) -> bool {
     wall.saturating_sub(awake) > SLEPT_FOR
 }
 

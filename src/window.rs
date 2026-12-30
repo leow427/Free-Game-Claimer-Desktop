@@ -554,6 +554,7 @@ struct MainWindow {
     state: State,
     openings: Openings,
     visits: Visits,
+    clocks: schedule::Clocks,
     /// What the page shows as "Checking…".
     checking: Vec<&'static str>,
     /// What it shows as "No answer lately", unless it is one of those.
@@ -590,6 +591,7 @@ impl MainWindow {
             state,
             openings: Openings::default(),
             visits: Visits::default(),
+            clocks: schedule::Clocks::new(now_ms()),
             checking: Vec::new(),
             unconfirmed: Map::new(),
             next_check: String::new(),
@@ -689,6 +691,7 @@ impl MainWindow {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
+            self.note_waking();
             self.show_changes();
             self.show_checking();
             self.show_next_check();
@@ -704,6 +707,16 @@ impl MainWindow {
     fn note_back(&mut self) {
         self.visits.back = Some(now_ms());
         let _ = tell_tray(CAME_BACK);
+    }
+
+    /// Woken with the window in front, the user is back at it, and no system says so. macOS does: it hides the page while the screen is off.
+    /// A page in a browser says it itself.
+    fn note_waking(&mut self) {
+        let has_slept = self.clocks.have_slept(now_ms());
+        let is_shown = |app: &AppHandle| app.get_webview_window(WINDOW).is_some_and(|window| !window.is_minimized().unwrap_or(false));
+        if has_slept && cfg!(not(target_os = "macos")) && self.app.as_ref().is_some_and(is_shown) {
+            self.note_back();
+        }
     }
 
     fn show_checking(&mut self) {

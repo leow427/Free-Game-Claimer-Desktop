@@ -19,7 +19,7 @@ services:
     environment:
       # At least 8 characters. The name to sign in with is lootnap. Write a $ as $$, here and below.
       WEB_AUTHENTICATION_PASSWORD: ""
-      # Yours, as in https://en.wikipedia.org/wiki/List_of_tz_database_time_zones. The stores see it too.
+      # Yours, as in https://en.wikipedia.org/wiki/List_of_tz_database_time_zones. "Every day at" goes by it, and the stores see it too.
       TZ: Etc/UTC
       # Who owns the files in ./data: what `id -u` and `id -g` say.
       USER_ID: 1000

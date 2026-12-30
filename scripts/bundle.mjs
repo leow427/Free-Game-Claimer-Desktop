@@ -140,6 +140,25 @@ const serverSettings = {
     },
 };
 
+// On a server's page the hour of "Every day at" is one of the server's clock: for upstream's time of the next check, and for the reader.
+const serverTime = {
+    name: "lootnap-server-time",
+    setup(build) {
+        change(build, "scheduling.ts", (text, file) => {
+            const byHour = replaceOnce(text, "now.getHours() >= claimHour", "serverHour(now) >= claimHour", file);
+            const days = "new Date(date1).toDateString() !== new Date(date2).toDateString()";
+            const contents = replaceOnce(byHour, days, "serverDay(new Date(date1)) !== serverDay(new Date(date2))", file);
+            return `import { serverDay, serverHour } from ${JSON.stringify(path.join(root, "page", "server-time.ts"))};\n${contents}`;
+        });
+        const standIn = path.join(root, "page", "web-settings.tsx");
+        build.onResolve({ filter: /[\\/]FrequencySelect\.tsx$/ }, ({ importer }) => (importer === standIn ? undefined : { path: standIn }));
+        build.onEnd(({ metafile }) => {
+            const isIn = Object.keys(metafile.inputs).some((file) => path.resolve(file) === standIn);
+            if (!isIn) throw new Error("upstream's settings no longer have FrequencySelect.tsx, so a server's page cannot say whose clock the hour is of");
+        });
+    },
+};
+
 // In the container upstream's note on stores that are signed out becomes the page's menu, which has them and more.
 const webMenu = {
     name: "lootnap-web-menu",
@@ -364,7 +383,7 @@ await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);
 const windowOptions = {
-    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, loginStatus, serverSettings, problemReport],
+    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, loginStatus, serverSettings, serverTime, problemReport],
     alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
     jsx: "automatic",
     jsxImportSource: "preact",

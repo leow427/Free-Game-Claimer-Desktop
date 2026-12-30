@@ -7,10 +7,11 @@ import { Platforms } from "@/entrypoints/enums/platforms.ts";
 import { useStorageValue } from "@/entrypoints/hooks/useStorage.ts";
 import { EPIC_SIGN_OUTS_KEY, keepsSigningOut } from "@/entrypoints/utils/epicSignOuts.ts";
 import { healthKey, type PlatformHealth } from "@/entrypoints/utils/health.ts";
-import { t } from "@/entrypoints/utils/i18n.ts";
+import { formatLocale, t } from "@/entrypoints/utils/i18n.ts";
 import { CARD_CLAIM_AT_KEY, isListOnly, isSignOutShown, LIST_ONLY_KEY } from "@/entrypoints/utils/listOnly.ts";
 import { storeNeedsYou } from "@/entrypoints/utils/runResult.ts";
 import { call } from "./host";
+import { withYourTime } from "./server-time";
 import { show, shownWindow, useNews, type News, type Store } from "./web-news";
 
 const click = (id: string) => () => void call("click", { id });
@@ -43,7 +44,7 @@ const listed = (names: string[]): string => (names.length < 2 ? names.join() : `
 
 /** The one thing the user came to know, then what else there is to say. */
 function describe({ isConnected, menu, windows }: News, stores: Listed[]): string[] {
-    if (!isConnected) return ["No connection to your server", "This page tries again by itself."];
+    if (!isConnected) return ["No connection to your server", "This page tries again by itself. What it shows may be out of date."];
     if (!menu) return ["\u00a0"];
     if (menu.is_unreadable) return [menu.is_damaged ? "Lootnap's settings are damaged" : "Lootnap can't read its settings", ...menu.status];
     if (windows.some(({ needs_user }) => needs_user)) return ["A store's window needs you"];
@@ -72,7 +73,7 @@ function State({ news, stores }: { news: News; stores: Listed[] }) {
     return (
         <section className={`web-state${needsUser ? " needs-user" : ""}`}>
             <h2 role="status">{headline}</h2>
-            {lines.map((line) => <p key={line}>{line}</p>)}
+            {lines.map((line) => <p key={line}>{withYourTime(line, new Date(), formatLocale())}</p>)}
             {needsEpic && isEpicForgetful && <p>{t("epicSignOutHint")}</p>}
             <div className="web-actions">
                 {isPutAway && (

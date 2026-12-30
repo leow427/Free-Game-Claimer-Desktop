@@ -297,7 +297,7 @@ struct Tray {
     /// When the three above and `start_at_login` were last set anew.
     notices_looked_at: Option<Instant>,
     /// The wall clock and `schedule::awake_time` at the last tick.
-    last_tick: (u64, Duration),
+    clocks: schedule::Clocks,
     /// None: no sleep since the start.
     woke_at: Option<Instant>,
     /// Since when a run is due and there is no network.
@@ -363,7 +363,7 @@ impl Tray {
             are_notices_denied: false,
             did_notice_fail: false,
             notices_looked_at: None,
-            last_tick: (now_ms(), schedule::awake_time()),
+            clocks: schedule::Clocks::new(now_ms()),
             woke_at: None,
             offline_since: None,
             connected: None,
@@ -601,9 +601,7 @@ impl Tray {
     }
 
     fn look_at_the_clocks(&mut self, now: u64) {
-        let (last_now, last_awake) = std::mem::replace(&mut self.last_tick, (now, schedule::awake_time()));
-        let awake_for = self.last_tick.1.saturating_sub(last_awake);
-        if schedule::has_slept(Duration::from_millis(now.saturating_sub(last_now)), awake_for) {
+        if self.clocks.have_slept(now) {
             self.woke_at = Some(Instant::now());
         }
     }

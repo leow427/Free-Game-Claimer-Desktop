@@ -49,6 +49,7 @@ A run of its own does it, `lootnap claim --sign-ins`, which the tray starts:
   minimized or on another desktop.
 - A page of the server's, in a browser or in a connected computer's window, says so itself when it can be seen again or its window has the
   focus. Without a network right after a sleep, it says so once it is connected.
+- The computer wakes with the window or page in front all along: no system calls that focus or visible, so both compare the clocks for it.
 - A page that only connects anew, after a lost connection or an update of the server's process, is neither.
 - The window of a store on a connected computer is no opening either. The server asks the stores, never the connected computer.
 

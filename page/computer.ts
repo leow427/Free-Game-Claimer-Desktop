@@ -13,4 +13,4 @@ follow((isConnected) => {
         lootnap.tellAgain();
     }
     lootnap.stay(isConnected ? "" : AWAY);
-});
+}, lootnap.cameBack);

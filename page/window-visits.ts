@@ -5,7 +5,7 @@ import { isWebPage } from "./window-links";
 
 let isUntold = false;
 
-async function tell(): Promise<void> {
+export async function cameBack(): Promise<void> {
     isUntold = true;
     try {
         await call("visible");
@@ -16,7 +16,7 @@ async function tell(): Promise<void> {
 }
 
 /** The page has its connection again, which alone is no coming back. */
-export const tellAgain = (): void => void (isUntold && tell());
+export const tellAgain = (): void => void (isUntold && cameBack());
 
-document.addEventListener("visibilitychange", () => void (document.hidden || tell()));
-if (isWebPage) window.addEventListener("focus", () => void tell());
+document.addEventListener("visibilitychange", () => void (document.hidden || cameBack()));
+if (isWebPage) window.addEventListener("focus", () => void cameBack());
