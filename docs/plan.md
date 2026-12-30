@@ -432,6 +432,21 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 - **Not tried:** a claim at a real store with 4.4.0, anything at Epic with it, Fab with a real account, the update from 0.2.0 to 0.3.0 with
   the public files, and the installers for Windows and Ubuntu opened by hand.
 
+## 0.4.0 is out (Dec 30 2026)
+
+- [The release](https://github.com/leow427/Lootnap/releases/tag/v0.4.0) is commit c09bb0b. It has [computers that show a server](server.md), [the renewal of Epic's
+  sign-in through Google](renew-epic-sign-in.md), [updates in the container](container.md#7-lootnap-updates-itself) and [the extension's
+  4.4.1](#the-extensions-441-dec-30-2026). It is the first with a package for ARM.
+- **A container updated itself from it, the first time from a real release.** The one on the owner's server, built from `main` as 0.3.0, had 0.4.0 in place within 2 s
+  of its start and ran as that 2 s later, with its settings, its claims and all five recorded sign-ins. Its daily look was brought forward by hand: with the container stopped,
+  `looked_for_update` in `tray.json` was set back by 25 hours. The connected Mac's window found it again by itself.
+- **`docker exec … lootnap version` goes on naming the image's version,** since `version` answers before the hand-over to the newer one. The log's last `app_started` says what runs.
+- **Checked before:** the five update signatures, over the files and over the version, and that a changed file is refused; the app in the .dmg and the one in the update are
+  the same, signed, notarized and for both processors; the owner's Mac ran the app from the .dmg; the program in the Ubuntu package started in a container.
+  **After:** the public files have the same checksums, and the website's Docker page is new.
+- **Not tried:** the update from the public 0.3.0 on a Mac, Windows or Ubuntu desktop, the installers for Windows and Ubuntu opened by hand, the renewal through Google at the
+  real Epic, and Fab with a real account.
+
 ## The website (Dec 24 2026, new design Dec 27 2026)
 
 `site/` is for people who only want to install Lootnap: one page, and a second one for Docker. Plain HTML, CSS and a small script for each, with no build step. Any
