@@ -447,6 +447,20 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 - **Not tried:** the update from the public 0.3.0 on a Mac, Windows or Ubuntu desktop, the installers for Windows and Ubuntu opened by hand, the renewal through Google at the
   real Epic, and Fab with a real account.
 
+## 0.4.1 is out (Dec 30 2026)
+
+- [The release](https://github.com/leow427/Lootnap/releases/tag/v0.4.1) is commit 211420f. It makes one thing right: [whether "Signed in" is true](signed-in.md).
+- **The bug.** The owner's window said "Signed in" at Epic hours after Epic had ended the sign-in. What a store last said was kept without an end, and a check that found
+  nothing to claim asked no store again. Epic, Steam, IndieGala and Fab were wrong until the next claim, GOG for up to a day. Prime Gaming was right.
+- **Now** each check asks the stores it has no recent proof for, tells the user of a sign-out at once, and what nobody could confirm for a day is no longer called "Signed in".
+- **Tested** with the fake stores on macOS, Windows and Linux, twelve cases. Those for the bug itself and for what the reviews found failed on the code before.
+- **Checked before:** the same as for 0.4.0. **After:** the public files have the same checksums. The owner's Mac runs the app from the public .dmg, and their server updated
+  itself within 3 s of its start, its daily look brought forward by hand as for 0.4.0.
+- **Not tried:** a look at a real store that has ended a sign-in, whether the front pages of Steam and GOG renew one by themselves, Fab with a real account, and the installers
+  for Windows and Ubuntu opened by hand.
+- **Two traps for tests of the sign-ins.** A test copy that starts with recorded sign-ins needs its own name in `lootnap:sessionsOf`, or the tray forgets them at its start and the
+  test fails, or passes, for the wrong reason. The name ends in `.test` on Linux and Windows. And the container that plays the fake stores has no `tauri.conf.json`, so nothing may read it on import.
+
 ## The website (Dec 24 2026, new design Dec 27 2026)
 
 `site/` is for people who only want to install Lootnap: one page, and a second one for Docker. Plain HTML, CSS and a small script for each, with no build step. Any
