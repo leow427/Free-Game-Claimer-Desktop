@@ -82,7 +82,8 @@ export const cases = [
     {
         name: "the main window, put away, comes back from the menu",
         isElsewhere,
-        async play({ app }) {
+        async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper")];
             const { user } = app;
             const { main } = await open(app);
             // More than once: on Linux it was a matter of milliseconds whether it came back (`raise` in src/store_window.rs).
@@ -92,6 +93,9 @@ export const cases = [
                 await user.choose("Open Lootnap");
                 await user.window(MAIN);
             }
+            await user.click(main, "Claim now");
+            await user.reads(main, "Check finished: claimed: Lantern Keeper.", RUN_MS);
+            deepEqual(store.orders, ["lantern-keeper"]);
         },
     },
     {
