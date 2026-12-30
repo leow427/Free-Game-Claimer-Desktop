@@ -1131,8 +1131,8 @@ page's start 13 times, and each was made up for.
 
 **Seen in the pictures** of a captcha, a sign-in and the main window on each system, looked at by an AI that did not know Lootnap: with a
 captcha it is clear what to do and what follows, and nothing covers it. The main window says "Checking…" for up to a second after "Check
-finished". On the bare Linux desktop of GitHub's machines (Openbox) a sign-in window opens behind the main window; on Ubuntu's it came
-to the front.
+finished". On the bare Linux desktop of GitHub's machines (Openbox) a sign-in window opened behind the main window up to 0.4.2; on Ubuntu's it
+came to the front.
 
 ## A container for servers (built Dec 26 2026)
 

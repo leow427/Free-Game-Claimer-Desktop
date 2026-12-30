@@ -105,8 +105,6 @@ Claim now and scheduled runs include it from then on.
   file builds it on the user's server. Lootnap itself is updated without it.
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in Lootnap's window and the form the other time. If
   it cannot be passed there, Epic does not work on Linux.
-- [ ] **A sign-in window behind the main window on Linux desktops other than GNOME.** Openbox leaves it there, seen in the fake store's
-  pictures; KDE and Xfce were not tried. The captcha's window is in front there too.
 - [ ] **Look at the macOS side of the audit's fixes:** notifications and the menu were not seen there.
 - [ ] **Sign in with Google, to the end** (**owner**, by hand), on macOS. Done for Epic on Windows on Dec 24 2026 and in the container on Dec 27 2026, there
   only at the second try ([plan.md](plan.md#a-container-for-servers-built-dec-26-2026)). Its page opens on all three systems. Once it is sure to work, the sign-in windows' titles can stop asking for email and password.
@@ -272,6 +270,10 @@ Solved, but each cost time and could again.
 - On Linux a window that is made visible, hidden and shown again at once now and then never appears, while GTK holds that it is there: 7 of 480 in
   a trial on Dec 30 2026, and once the captcha's window on a connected computer. Of 480 made hidden and then shown none was missing. So a new
   window is made with `visible(false)`, and `show` in `src/store_window.rs` brings it up. The fake store's test user asks the display, not GTK.
+- On Linux `set_focus` is lost, without an error, while a window is not there yet and, if it was made with `focused(false)`, until it is drawn
+  for the first time. Openbox then puts it behind the one in use as soon as it is no longer kept above, so a store's window and a sign-in opened behind
+  the main one up to 0.4.2. `raise` in `src/store_window.rs` asks until the window has the focus: the sign-in's was in front in 12 of 12 tries, asked for
+  once in 6 of 12 (Dec 30 2026). KDE and Xfce were not tried. The main thread has to draw the window, so it must not be the one that waits.
 - Windows ignores made-up keys and mouse moves, without an error, while a window with more rights is in front. The test user then did not count as
   somebody at the computer, and "Lootnap keeps running" was missing in some runs on GitHub: their Windows Terminal has an administrator's rights. The older
   console alone did not help, since the system's `cmd` in it has them too: `fake-store/as-user.ps1` therefore runs a copy without them. With both
