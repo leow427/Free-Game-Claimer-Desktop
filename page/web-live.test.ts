@@ -106,3 +106,19 @@ test("so does one on a computer that slept, whose connection looks open", async 
     await pass(3, false);
     deepEqual(told, [true, false]);
 });
+
+test("waking is coming back also where the connection was lost before the sleep, but not to a page nobody sees", async () => {
+    answer = async () => ({ ok: true, type: "basic", status: 200 });
+    await pass(1, true);
+    stream().onerror();
+    mock.timers.setTime(Date.now() + 3_600_000);
+    await pass(3, false);
+    stream().say("hello", "a");
+    deepEqual([open(), told, woken], [1, [true, false, true], 1]);
+    page.hidden = true;
+    page.look();
+    // A browser lets the timers of a hidden page run once a minute.
+    mock.timers.setTime(Date.now() + 60_000);
+    await pass(1, false);
+    equal(woken, 1);
+});

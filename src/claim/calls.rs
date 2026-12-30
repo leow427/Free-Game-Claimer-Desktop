@@ -58,6 +58,10 @@ impl Host {
                 self.note_version();
                 Ok(Value::Null)
             }
+            "redeemedCounted" => {
+                self.update(REDEEMED_KEY, codes::without_counted);
+                Ok(Value::Null)
+            }
             "idle" => {
                 self.background_state.note_idle(call["received"].as_u64());
                 Ok(Value::Null)
@@ -159,11 +163,8 @@ impl Host {
 
     fn start(&mut self) -> Value {
         self.background_state.is_started = true;
-        let redeemed = self.storage.get(REDEEMED_KEY).clone();
-        if !redeemed.is_null() {
-            self.store(REDEEMED_KEY, Value::Null);
-        }
-        let redeemed = redeemed.as_array().cloned().unwrap_or_default();
+        // Each stays until upstream has counted it: a run may be cut off, one that only looks by any click.
+        let redeemed = self.storage.get(REDEEMED_KEY).as_array().cloned().unwrap_or_default();
         // An install or an update is for a run that does all that upstream does then.
         if self.trigger == Trigger::SignIns {
             return json!({ "installed": null, "message": self.trigger.first_message(false), "redeemed": redeemed, "alarms": [], "startup": false });

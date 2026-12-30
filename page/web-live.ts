@@ -64,12 +64,14 @@ function look(): void {
     const now = Date.now();
     const hasSlept = now - lookedAt >= SLEPT_MS;
     lookedAt = now;
-    if (!source) return;
+    // Nobody is back at a page that cannot be seen, and a browser slows its timers down.
+    if (document.hidden) return;
     if (hasSlept) {
         stop();
         listen();
         tellAwake();
-    } else if (now - heardAt >= SILENCE_MS) lose();
+    } else if (!source) return;
+    else if (now - heardAt >= SILENCE_MS) lose();
     else if (!isGreeted && now - heardAt >= HELLO_MS) away();
 }
 

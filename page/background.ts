@@ -105,6 +105,14 @@ function reportWhenIdle(): void {
     }
 }
 
+/** The codes redeemed in a store's window since the last run: upstream counts them and lists them as claimed. */
+async function countRedeemed(redeemed: Start["redeemed"]): Promise<void> {
+    for (const { message, sender } of redeemed) {
+        await browser.runtime.onMessage.emit(message, sender);
+        await call("redeemedCounted");
+    }
+}
+
 async function start(): Promise<void> {
     const { installed, message, redeemed, alarms, startup }: Start = await call("start");
     await definition.main();
@@ -113,8 +121,8 @@ async function start(): Promise<void> {
         await browser.runtime.onInstalled.emit(installed).catch((error: unknown) => console.error("[lootnap] onInstalled failed:", error));
         await call("installed");
     }
-    // The codes redeemed in a store's window since the last run: upstream counts them and lists them as claimed.
-    for (const { message, sender } of redeemed) await browser.runtime.onMessage.emit(message, sender);
+    // What it could not count is left to the next run.
+    await countRedeemed(redeemed).catch((error: unknown) => console.error("[lootnap] a redeemed code was not counted:", error));
     if (message) await browser.runtime.onMessage.emit(message, {});
     const isUnlock = ({ name }: { name: string }) => name === UNLOCK_ALARM;
     for (const alarm of alarms.filter((alarm) => !isUnlock(alarm) && !SAME_AS_STARTUP.includes(alarm.name))) await browser.alarms.onAlarm.emit(alarm);

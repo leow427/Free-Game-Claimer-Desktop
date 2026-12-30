@@ -117,6 +117,12 @@ pub fn with_redeemed(storage: &Storage, message: &Value, page: &str) -> Value {
     json!(told[told.len().saturating_sub(MAX)..])
 }
 
+/// `REDEEMED_KEY` once upstream has counted the first of them.
+pub fn without_counted(storage: &Storage) -> Value {
+    let left: Vec<Value> = storage.get(REDEEMED_KEY).as_array().into_iter().flatten().skip(1).cloned().collect();
+    if left.is_empty() { Value::Null } else { json!(left) }
+}
+
 /// The code of an entry whose address leads to the page that redeems it by itself.
 pub fn handed_on(entry: &Value) -> Option<String> {
     let address = Url::parse(entry["redeemUrl"].as_str()?).ok()?;
@@ -246,7 +252,14 @@ mod tests {
         let kept = with_redeemed(&storage, &message, "https://www.gog.com/en/redeem?extCode=AB-12");
         assert_eq!(kept, json!([{ "message": message, "sender": { "url": "https://www.gog.com/en/redeem" } }]));
         storage.set(REDEEMED_KEY, kept).unwrap();
-        assert_eq!(with_redeemed(&storage, &message, GOG).as_array().unwrap().len(), 2);
+        let both = with_redeemed(&storage, &message, GOG);
+        assert_eq!(both.as_array().unwrap().len(), 2);
+        storage.set(REDEEMED_KEY, both).unwrap();
+        for left in [json!([{ "message": message, "sender": { "url": "https://www.gog.com/en/redeem" } }]), Value::Null, Value::Null] {
+            let counted = without_counted(&storage);
+            storage.set(REDEEMED_KEY, counted).unwrap();
+            assert_eq!(*storage.get(REDEEMED_KEY), left, "one at a time, the oldest first");
+        }
     }
 
     /// F31.1

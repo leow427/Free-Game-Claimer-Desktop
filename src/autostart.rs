@@ -264,10 +264,18 @@ mod platform {
 #[cfg(all(test, target_os = "windows"))]
 mod windows_tests {
     use super::*;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    /// The tests here change the same two lists, and reg.exe can pass over an entry while another one is being taken out.
+    fn alone() -> MutexGuard<'static, ()> {
+        static LISTS: Mutex<()> = Mutex::new(());
+        LISTS.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     /// In the registry of whoever runs the tests, under names of its own.
     #[test]
     fn what_was_switched_off_in_windows_list_stays_off() {
+        let _alone = alone();
         let (old, new) = ("lootnap.test.old", "lootnap.test.new");
         let is_brought_over = |approved: Option<&str>| {
             set(true, old).unwrap();
@@ -288,6 +296,7 @@ mod windows_tests {
 
     #[test]
     fn what_windows_list_has_off_is_not_on_until_it_is_switched_on_again() {
+        let _alone = alone();
         let id = "lootnap.test.off";
         set(true, id).unwrap();
         assert_eq!(is_on(id), Some(true));

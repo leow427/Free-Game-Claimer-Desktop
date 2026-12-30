@@ -126,6 +126,22 @@ export const cases = [
         },
     },
     {
+        name: "what it offers works: a code redeemed that way is among the claimed games, once",
+        async play({ store, app }) {
+            store.games = [];
+            const message = { target: "background", action: "claimConfirmed", data: { platform: "Prime Gaming", title: OFFER.title, store: "GOG" } };
+            const redeemed = [{ message, sender: { url: "https://www.gog.com/en/redeem" } }];
+            const counted = () => {
+                const { "local:counter": count, "local:claimHistory": history, "lootnap:redeemed": left } = app.stored();
+                return [count, history?.filter(({ title }) => title === OFFER.title).length, left ?? null];
+            };
+            await app.run({ args: ["--scheduled"], storage: { ...due(), "local:counter": 4, "lootnap:redeemed": redeemed } });
+            deepEqual(counted(), [5, 1, null]);
+            await app.run({ args: ["--sign-ins"], storage: {} });
+            deepEqual(counted(), [5, 1, null]);
+        },
+    },
+    {
         name: "what it offers works: Try again while signed out of GOG",
         isElsewhere,
         async play({ store, app }) {
