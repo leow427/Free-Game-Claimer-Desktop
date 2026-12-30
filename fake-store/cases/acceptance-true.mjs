@@ -35,13 +35,14 @@ const servingPage = (parent) => Number(readdirSync("/proc").filter((name) => /^\
     }
 }));
 
-/** The page of the server, with somebody in front of it. */
+/** The page of the server, with somebody in front of it. Before the first run no store is asked. */
 const onPage = (name, kind, storage, play) => ({
     name: `what it says is true: ${name}`,
     isElsewhere: !isElsewhere,
     isAlone: true,
+    asksNobody: true,
     async play({ app, ...rest }) {
-        const run = app.start([], storage());
+        const run = app.start([], { ...storage(), "lootnap:sessionsOf": app.sessionsOf });
         const visitor = await Visitor.arrive(app, kind);
         try {
             await visitor.signIn();
