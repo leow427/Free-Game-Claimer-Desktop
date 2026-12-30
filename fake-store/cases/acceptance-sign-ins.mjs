@@ -159,7 +159,9 @@ export const cases = [
             store.signedIn.delete("epic");
             Object.assign(store, { isKnownToGoogle: true, googleAsksMs: 60_000 });
             const isPressed = ({ events }) => events.some(({ event }) => event === "google_pressed");
-            await app.run({ args: ["--scheduled"], storage: endedWithGoogle(), when: isPressed, then: app.kill });
+            // The extension's own check of a signed-out Epic, every 12 hours, would hide that nobody tries again.
+            const isChecked = { "local:epicSignInRecheckAt": new Date(Date.now() - 3 * HOUR).toISOString() };
+            await app.run({ args: ["--scheduled"], storage: { ...endedWithGoogle(), ...isChecked }, when: isPressed, then: app.kill });
             deepEqual(store.orders, []);
             store.googleAsksMs = 0;
             const { summary, events } = await app.run({ args: ["--scheduled"], storage: due() });
