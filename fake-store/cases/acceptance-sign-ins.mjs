@@ -51,6 +51,16 @@ async function askedOnReturn(app, server, since) {
     await until("the five old answers to be new", () => Object.entries(recorded(app)).every(([id, isSignedIn]) => isSignedIn === (id === "epic")), 2 * RUN_MS, 500);
     deepEqual(visits(server, since).filter((page) => page.startsWith("store.epicgames.com")), []);
 }
+/** Epic ends a sign-in through Google after 8 hours. */
+const endedWithGoogle = () => ({ ...due(), "local:epicLoggedIn": true, "lootnap:epicSignedInWithGoogle": true });
+/** What the log says of each: whether Google was the known way in, whether it worked, and why not. */
+const renewals = (events) => {
+    const [started, ended] = ["renewal_started", "renewal_ended"].map((name) => events.filter(({ event }) => event === name));
+    return started.map(({ with_google }, index) => {
+        const { renewed, reason } = ended[index] ?? {};
+        return { with_google, renewed, ...(reason && { reason }) };
+    });
+};
 const isRequestPage = ({ path }) => path === "/robots.txt";
 const openedAt = ({ pages }, host) => pages.filter((page) => page.host === host && !isRequestPage(page)).length;
 
@@ -69,7 +79,7 @@ export const cases = [
             const { events } = await app.run({ args: ["--scheduled"], storage: { ...due(), "local:epicLoggedIn": true } });
             equal(app.stored()["local:epicLoggedIn"], false);
             deepEqual(looks(events), [["Epic Games", false]]);
-            equal(events.find(({ event }) => event === "renewal_ended")?.renewed, false);
+            deepEqual(renewals(events), [{ with_google: false, renewed: false, reason: "not_with_google" }]);
             // The extension's own count, which leads to its hint that Epic keeps signing the user out.
             equal(app.stored()["local:epicSignOuts"]?.length, 1);
             ok(!events.some(({ event }) => event === "window_shown"), "a window came up");
@@ -84,6 +94,53 @@ export const cases = [
             equal(app.stored()["local:epicLoggedIn"], true);
             equal(events.find(({ event }) => event === "renewal_ended")?.renewed, true);
             ok(store.signedIn.has("epic"));
+        },
+    },
+    {
+        name: "signed in is true: Epic's Google button opens its window a moment later",
+        async play({ store, app }) {
+            store.signedIn.delete("epic");
+            Object.assign(store, { isKnownToGoogle: true, googleAsksMs: 3000 });
+            const { events } = await app.run({ args: ["--scheduled"], storage: endedWithGoogle() });
+            deepEqual(renewals(events), [{ with_google: true, renewed: true }]);
+            equal(app.stored()["local:epicLoggedIn"], true);
+        },
+    },
+    {
+        name: "signed in is true: Epic's page is slow to say that Google led back in",
+        async play({ store, app }) {
+            store.signedIn.delete("epic");
+            Object.assign(store, { isKnownToGoogle: true, headerMs: 8000 });
+            const { events } = await app.run({ args: ["--scheduled"], storage: endedWithGoogle() });
+            deepEqual(renewals(events), [{ with_google: true, renewed: true }]);
+            equal(app.stored()["local:epicLoggedIn"], true);
+        },
+    },
+    {
+        name: "signed in is true: Google did not let the user in, and does the next time",
+        isSlow: true,
+        async play({ store, app }) {
+            store.signedIn.delete("epic");
+            const first = await app.run({ args: ["--scheduled"], storage: endedWithGoogle() });
+            deepEqual(renewals(first.events), [{ with_google: true, renewed: false, reason: "popup_left_open" }]);
+            const popups = first.events.filter(({ event }) => event === "popup_closed").map(({ site, by }) => [site, by]);
+            deepEqual(popups, [["accounts.google.com", "window"]]);
+            equal(app.stored()["local:epicLoggedIn"], false);
+            store.isKnownToGoogle = true;
+            const { events } = await app.run({ args: ["--scheduled"], storage: due() });
+            deepEqual(renewals(events).at(-1), { with_google: true, renewed: true });
+            equal(app.stored()["local:epicLoggedIn"], true);
+            equal(app.stored()["local:epicSignOuts"]?.length, 1);
+        },
+    },
+    {
+        name: "signed in is true: after enough failures Epic is left alone until the user signs in",
+        async play({ store, app, server }) {
+            store.signedIn.delete("epic");
+            store.isKnownToGoogle = true;
+            await app.run({ args: ["--scheduled"], storage: { ...endedWithGoogle(), "local:epicLoggedIn": false, "lootnap:epicRenewalsFailed": 4 } });
+            deepEqual(visits(server, 0).filter((page) => page.includes("epicgames.com")), []);
+            equal(app.stored()["local:epicLoggedIn"], false);
         },
     },
     {
