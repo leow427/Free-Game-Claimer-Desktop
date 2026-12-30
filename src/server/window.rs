@@ -250,6 +250,8 @@ fn show_store(app: &AppHandle, title: Option<String>, address: &Url, client: Cli
     let port = address.port().unwrap_or_default();
     let builder = store_window::builder(app, STORE, WebviewUrl::External(address.clone()))
         .title(title)
+        // Until `show`.
+        .visible(false)
         .prevent_overflow()
         .theme(Some(Theme::Dark))
         .background_color(BACKGROUND)

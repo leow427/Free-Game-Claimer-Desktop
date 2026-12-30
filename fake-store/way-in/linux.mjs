@@ -23,7 +23,7 @@ export const linux = {
     prepare(work) {
         const flags = run("pkg-config", "--cflags", "--libs", "webkit2gtk-4.1").trim().split(/\s+/);
         const sources = ["redirect-linux.c", "user-linux.c"].map((name) => join(import.meta.dirname, name));
-        run("gcc", "-shared", "-fPIC", "-Wall", "-Werror", "-o", join(work, "redirect.so"), ...sources, ...flags, "-ldl");
+        run("gcc", "-shared", "-fPIC", "-Wall", "-Werror", "-o", join(work, "redirect.so"), ...sources, ...flags, "-lX11", "-ldl");
         // A page for the browser goes to the test user.
         const open = join(work, "xdg-open");
         writeFileSync(open, '#!/bin/bash\nprintf \'{"opened":"%s"}\\n\' "$1" > "/dev/tcp/127.0.0.1/$FAKE_STORE_USER_PORT"\n');

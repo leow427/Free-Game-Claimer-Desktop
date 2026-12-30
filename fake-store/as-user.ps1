@@ -10,20 +10,26 @@ foreach ($word in $args) { if ($word -notmatch '\A[\w ,./-]+\z') { throw "only l
 $folder = "$env:RUNNER_TEMP\as-user"
 New-Item -ItemType Directory -Force $folder | Out-Null
 Copy-Item (Get-Command node).Source "$folder\node.exe"
-# Without the first the process keeps an administrator's level; without the second it may not write here.
-icacls "$folder\node.exe" /setintegritylevel Medium /Q | Out-Null
+Copy-Item $env:ComSpec "$folder\cmd.exe"
+# Without the first the processes keep an administrator's level; without the second they may not write here.
+foreach ($program in "node", "cmd") { icacls "$folder\$program.exe" /setintegritylevel Medium /Q | Out-Null }
 icacls . /grant "${env:USERNAME}:(OI)(CI)F" /T /C /Q | Out-Null
 # The desktop has those rights too, and its taskbar then takes no icon from a program without them. The test user stands in for
 # it (way-in/user-windows.ps1).
 Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" AutoRestartShell 0
 Stop-Process -Name explorer -Force
+# So does Windows Terminal, which would show the command below. While it is in front, Windows takes no key and no mouse from the test
+# user, and Lootnap then holds that nobody is there. The older console has the rights of what runs in it: with the machine's own cmd still an administrator's.
+$console = "HKCU:\Console\%%Startup"
+New-Item -Force $console | Out-Null
+foreach ($part in "DelegationConsole", "DelegationTerminal") { Set-ItemProperty $console $part "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}" }
 $words = ($args | ForEach-Object { "`"$_`"" }) -join " "
 Set-Content "$folder\run.cmd" @"
 @cd /d "$PWD"
 @"$folder\node.exe" $words > "$folder\output.txt" 2>&1
 @> "$folder\code.txt" echo %errorlevel%
 "@
-runas /trustlevel:0x20000 "cmd /c `"$folder\run.cmd`""
+runas /trustlevel:0x20000 "$folder\cmd.exe /c `"$folder\run.cmd`""
 
 $shown = 0
 $start = Get-Date

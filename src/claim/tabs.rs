@@ -310,10 +310,13 @@ impl Host {
         }
         if let Some(tab) = self.tabs.get_mut(&id) {
             tab.is_shown = true;
-            let _ = tab.window.unminimize();
-            let _ = tab.window.show();
             let store = tab.claim.as_ref().map_or(String::new(), |claim| claim.store.clone());
             let is_due = !tab.is_raised && tab.claim.as_ref().is_some_and(|claim| claim.needs_user);
+            // `raise_tab` shows it itself. On Linux twice in a row may lose it (`show` in src/store_window.rs).
+            if !is_due {
+                let _ = tab.window.unminimize();
+                let _ = tab.window.show();
+            }
             self.log.record(&Event::WindowShown { store });
             // Its turn, now that the one before it needs the user no more.
             if is_due {

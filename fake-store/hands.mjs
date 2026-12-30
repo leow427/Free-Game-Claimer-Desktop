@@ -60,6 +60,18 @@ export function page([hand, ...args]) {
             // The captcha's button is in the upper part of its frame.
             return { x: left + width / 2, y: top + (captchas.includes(found) ? 95 : height / 2) };
         },
+        /** Clicks on the captcha in the server's picture of a store's window, once it is to be seen there. `x` and `y`: its `place` in that window. */
+        clickInPicture({ x, y }) {
+            const [canvas] = all(".web-screen.is-live canvas");
+            // Beside the button the captcha is white, and the checkout around it is not.
+            const isThere = canvas && canvas.getContext("2d").getImageData(x - 150, y, 1, 1).data.slice(0, 3).every((part) => part > 250);
+            if (!isThere || !isInReach(canvas)) return false;
+            const { left, top, width } = canvas.getBoundingClientRect();
+            const scale = width / canvas.width;
+            const at = { clientX: left + x * scale, clientY: top + y * scale, bubbles: true, cancelable: true };
+            for (const [kind, buttons] of [["mousemove", 0], ["mousedown", 1], ["mouseup", 0]]) canvas.dispatchEvent(new MouseEvent(kind, { ...at, buttons }));
+            return true;
+        },
         /** What is in that field, once the cursor is in it too. */
         typed(name) {
             const field = all("input, textarea").find((field) => fieldNames(field).includes(name));

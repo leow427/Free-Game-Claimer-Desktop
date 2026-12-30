@@ -289,6 +289,8 @@ pub fn run(context: tauri::Context, open_storage: impl Fn() -> Storage + Send + 
             let mut size = shown.size();
             let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(shown.address()))
                 .title(TITLE)
+                // Until `show`.
+                .visible(false)
                 .inner_size(size.width, size.height)
                 .min_inner_size(360.0, 320.0)
                 // A small or enlarged screen may be lower than that. Windows would then still place it too far down.
@@ -342,7 +344,7 @@ pub fn run(context: tauri::Context, open_storage: impl Fn() -> Storage + Send + 
         let Some(window) = app.get_webview_window(WINDOW) else { return };
         match event {
             // Not before: macOS ignores it while the app still launches.
-            RunEvent::Ready => store_window::show(&window),
+            RunEvent::Ready => drop(std::thread::spawn(move || store_window::show(&window))),
             // A store's window of a server's stays, as this computer's own do. This process then ends with it (src/server/window.rs).
             RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. }
                 if label == WINDOW && app.webview_windows().len() > 1 =>
