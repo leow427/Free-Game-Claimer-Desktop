@@ -120,6 +120,17 @@ class User {
     place(window, name, ms) {
         return until(`"${name}" to click on`, () => this.#inPage(window, "place", name), ms);
     }
+    /** Solves the captcha of `there`, a store's window on the server, in `window`, which shows a picture of it. */
+    solveInPicture(window, server, there) {
+        let before;
+        return until("a click on the captcha in the picture", async () => {
+            const place = await server.place(there, "I am human");
+            const isStill = before?.x === place.x && before.y === place.y;
+            before = place;
+            return isStill && this.#inPage(window, "clickInPicture", place);
+        }, 60_000, 300);
+    }
+
     /** Once the cursor is in that field and `text` is all there is in it. */
     holds(window, name, text) {
         return until(`"${text}" in "${name}"`, async () => (await this.#inPage(window, "typed", name)) === text);
