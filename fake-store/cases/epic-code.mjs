@@ -52,6 +52,23 @@ export const cases = [
         },
     },
     {
+        name: "Epic wants a code: not when its store is only slow, so the next check tries again",
+        isSlow: true,
+        async play({ store, app }) {
+            store.signedIn.delete("epic");
+            Object.assign(store, { isKnownToGoogle: true, googleAsksMs: 5000 });
+            const storage = { ...due(), "local:epicLoggedIn": true, "lootnap:epicSignedInWithGoogle": true };
+            // Before Google's popup opens. The page for the sign-in has no such header.
+            const slowDown = () => { store.headerMs = 90_000; };
+            const { events } = await app.run({ args: ["--scheduled"], storage, when: ({ events }) => pressed(events), then: slowDown });
+            deepEqual([ended(events), known(app), app.stored()["lootnap:epicRenewalsFailed"]], [[[false, "store_silent"]], true, 1]);
+            Object.assign(store, { headerMs: 0, googleAsksMs: 0 });
+            store.signedIn.delete("epic");
+            const next = await app.run({ args: ["--scheduled"], storage: due() });
+            deepEqual([ended(next.events).at(-1), app.stored()["local:epicLoggedIn"]], [[true, undefined], true]);
+        },
+    },
+    {
         name: "Epic wants a code: the user types it, and the next check sets off none",
         isSlow: true,
         async play({ store, app }) {

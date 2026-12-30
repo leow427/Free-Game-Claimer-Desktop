@@ -65,6 +65,8 @@ pub struct Renewal {
     has_had_popup: bool,
     /// Its page showed a security check or a captcha when it was last read.
     is_check_shown: bool,
+    /// Its page was Epic's store when it was last read, so Epic had let the user go on.
+    is_at_store: bool,
     /// Logs what the page shows, the only sign of why a renewal failed.
     tracker: Tracker,
     /// The claim tab's "signed out", kept back until this has failed. None: a look at the sign-in found it out.
@@ -90,6 +92,8 @@ enum GooglePopup {
     None,
     Open,
     Closed,
+    /// It closed, and Epic led on to its store.
+    LedOn,
 }
 
 impl Renewal {
@@ -97,6 +101,7 @@ impl Renewal {
         let popup = match (self.has_had_popup, self.popups.is_any_open()) {
             (false, _) => GooglePopup::None,
             (true, true) => GooglePopup::Open,
+            (true, false) if self.is_at_store => GooglePopup::LedOn,
             (true, false) => GooglePopup::Closed,
         };
         why_not(end, self.is_check_shown, self.is_with_google, self.is_google_pressed, popup)
@@ -139,6 +144,7 @@ impl Host {
                     popups: Popups::default(),
                     has_had_popup: false,
                     is_check_shown: false,
+                    is_at_store: false,
                     tracker: Tracker::default(),
                     kept,
                     seen,
@@ -284,6 +290,7 @@ impl Host {
         let has_signed_in = shows_signed_in(&probe.page);
         let is_code_wanted = is_code_page(&probe.page);
         renewal.is_check_shown = probe.page.security_check || probe.page.captcha;
+        renewal.is_at_store = probe.page.origin == EPIC_STORE;
         let is_due = is_google_due(renewal.google_at, &probe.page, Instant::now());
         renewal.tracker.observe(probe.page, now_ms()).iter().for_each(|event| self.log.record(event));
         // Upstream's script there gives up after 5 s, and Epic's header may take longer.
@@ -357,8 +364,8 @@ pub fn is_code_page(page: &PageState) -> bool {
     page.origin == "https://www.epicgames.com" && page.path == "/id/login/mfa"
 }
 
-/// Whether a renewal has found out that Google is not enough: Epic asked for a code, or Google let the user in and Epic did not, which is most likely
-/// a page for the code that Lootnap does not know. Somebody who never used Google is left as they are.
+/// Whether a renewal has found out that Google is not enough: Epic asked for a code, or Google let the user in and Epic kept them at its sign-in page,
+/// most likely with a page for the code that Lootnap does not know. Somebody who never used Google is left as they are.
 fn is_code_news(is_with_google: bool, reason: Option<&str>) -> bool {
     is_with_google && matches!(reason, Some("code_wanted" | "popup_closed"))
 }
@@ -378,6 +385,7 @@ fn why_not(end: End, is_check_shown: bool, is_with_google: bool, is_pressed: boo
         _ if !is_with_google => "not_with_google",
         (_, GooglePopup::Open) => "popup_left_open",
         (_, GooglePopup::Closed) => "popup_closed",
+        (_, GooglePopup::LedOn) => "store_silent",
         _ if is_pressed => "no_popup",
         _ => "no_button",
     }
@@ -404,7 +412,8 @@ fn tries_after(before: u64, end: End, is_with_google: bool) -> u64 {
     }
 }
 
-/// The same, once it is known why it failed. Google let the user in and Epic did not: whatever it wants, another try would only ask for it once more.
+/// The same, once it is known why it failed. If Google let the user in and Epic kept them at its sign-in page, another try would only ask once more for
+/// whatever it wants.
 fn tries_kept(before: u64, end: End, is_with_google: bool, reason: Option<&str>) -> u64 {
     if reason == Some("popup_closed") { MAX_RETRIES + 1 } else { tries_after(before, end, is_with_google) }
 }
@@ -559,6 +568,8 @@ mod tests {
         for (end, popup) in [
             (End::TimedOut, GooglePopup::Open),
             (End::TimedOut, GooglePopup::None),
+            // Epic was only slow to say who is there.
+            (End::TimedOut, GooglePopup::LedOn),
             (End::WindowGone, GooglePopup::Closed),
             (End::CutOff, GooglePopup::Closed),
         ] {
@@ -572,7 +583,7 @@ mod tests {
     fn a_code_is_remembered_of_google_only() {
         assert!(is_code_news(true, Some("code_wanted")) && is_code_news(true, Some("popup_closed")));
         assert!(!is_code_news(false, Some("code_wanted")), "a password is still the way in");
-        for reason in [None, Some("cut_off"), Some("window_gone"), Some("check_shown"), Some("popup_left_open"), Some("no_popup"), Some("no_button")] {
+        for reason in [None, Some("cut_off"), Some("window_gone"), Some("check_shown"), Some("popup_left_open"), Some("store_silent"), Some("no_popup"), Some("no_button")] {
             assert!(!is_code_news(true, reason), "{reason:?}");
         }
         let wants = |value: Value| {
@@ -660,7 +671,7 @@ mod tests {
 
     #[test]
     fn the_log_says_why_a_renewal_failed() {
-        use GooglePopup::{Closed, None, Open};
+        use GooglePopup::{Closed, LedOn, None, Open};
         // The end, a check, Google is the way in, pressed, its popup.
         for (end, is_check, is_google, is_pressed, popup, why) in [
             (End::TimedOut, false, false, false, None, "not_with_google"),
@@ -672,6 +683,8 @@ mod tests {
             (End::TimedOut, false, true, false, Open, "popup_left_open"),
             (End::TimedOut, false, true, true, Closed, "popup_closed"),
             (End::TimedOut, true, true, true, Closed, "check_shown"),
+            (End::TimedOut, false, true, true, LedOn, "store_silent"),
+            (End::TimedOut, true, true, true, LedOn, "check_shown"),
             (End::CodeWanted, false, true, true, Closed, "code_wanted"),
             (End::CodeWanted, true, true, true, Open, "code_wanted"),
             (End::CodeWanted, false, false, false, None, "code_wanted"),

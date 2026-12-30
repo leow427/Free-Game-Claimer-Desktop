@@ -83,7 +83,8 @@ own check with a claim tab, every 12 hours at most.
   | `check_shown` | The page last showed a security check or a captcha |
   | `not_with_google` | Google is not the known way in, or Epic wants a code with it, so nothing was pressed |
   | `popup_left_open` | Google's popup was still open: Google or Epic asked for something |
-  | `popup_closed` | It closed, and Epic still did not sign the user in. No other try follows |
+  | `popup_closed` | It closed, and Epic kept the user at its sign-in page. No other try follows |
+  | `store_silent` | It closed and Epic led on to its store, which did not say in time who is there |
   | `no_popup` | The button was pressed, and no popup came |
   | `no_button` | The page never had the button |
 
@@ -127,13 +128,14 @@ three tries after it would have sent more, and all of that again 8 hours after t
   nobody has seen the real page in Lootnap yet. The log's `page` lines will tell.
 - **In a renewal** it ends the renewal at once, and the note becomes `"code"`. Somebody who signs in another way keeps their note. No other try
   follows until the user signs in. If they do so with Google and a code, a later renewal only opens Epic's page, which may still know them, and presses nothing.
-- **If the page is another one,** Google's popup closes and Epic does not sign the user in: `popup_closed`. That counts as a code too. Only a user who
+- **If the page is another one,** Google's popup closes and Epic keeps the user at its sign-in page: `popup_closed`. That counts as a code too. Only a user who
   then takes Google again, and is through with that page within 40 s, has the button pressed once more 8 hours later.
 - **In a sign-in window** a code after Google's popup makes the note `"code"`, Google without one `true`, and a code without Google's popup `false`. So
   once the user has turned the codes off and signed in with Google, the renewal works again. The time at the page for the code does not count as time at the sign-in page.
 - **What the user is told,** while the note is `"code"`: the notification that asks to sign in to Epic and the title of its window say to use email and
-  password with "Remember me" instead of Google.
-- **Not told apart:** an Epic that was too slow for the 60 s after Google's popup. So the texts say that Epic "may" want a code.
+  password with "Remember me" instead of Google. Whoever was told of the sign-out before is told once more when the code is new.
+- **Not told apart:** a sign-in page that was too slow to lead on within 60 s. So the texts say that Epic "may" want a code. Once Epic has led on to its
+  store, it wants none, and the next runs try again as before: `store_silent`.
 - **The code itself** is the user's. Lootnap does not read, type or send it.
 
 ## Left out

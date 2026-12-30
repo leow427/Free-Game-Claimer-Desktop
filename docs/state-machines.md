@@ -287,7 +287,7 @@ ruled out | available → running (60 s) → reloading → over. No hazard prove
 Since Dec 30 2026 it also has a state that lasts from run to run, `lootnap:epicRenewalsFailed`: none → failed 1 to 3 times (each run that claims
 tries again, and claims the game that waits) → 4 (left alone) → none, once Epic knows the user. The count goes up as a renewal starts, so that a
 killed process leaves it. A run that ends in the middle of one uses no try up, but the next run tries again. Once Epic asks for a code, or
-Google's popup has closed and Epic still did not sign the user in, it goes to 4 at once.
+Google's popup has closed and Epic keeps the user at its sign-in page, it goes to 4 at once.
 
 `lootnap:epicSignedInWithGoogle` lasts too: not known, `false`, `true` or `"code"`. A renewal moves it from `true` to `"code"` in the same two cases, and only the
 sign-in window moves it on from there. The Google button is pressed at `true` alone.
