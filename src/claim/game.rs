@@ -40,6 +40,8 @@ pub struct Claim {
     pub is_told: bool,
     /// The check on its page is one only the user can pass.
     pub needs_user: bool,
+    /// That check never passes by itself.
+    pub has_gate: bool,
     /// Its tab was opened then. Upstream counts from there when the game may be tried again.
     pub opened_at: u64,
     started_at: Option<String>,
@@ -274,7 +276,9 @@ impl Claim {
     fn ask(&mut self, problem: &str, detail_key: Option<&str>) -> Option<Next> {
         self.needs_user = true;
         self.asks_for = if problem == "captcha" { "a captcha" } else { "a check" };
-        Some(Next::AskUser { what: self.asks_for, may_pass_by_itself: may_pass_by_itself(problem, detail_key) })
+        let may_pass_by_itself = may_pass_by_itself(problem, detail_key);
+        self.has_gate = !may_pass_by_itself;
+        Some(Next::AskUser { what: self.asks_for, may_pass_by_itself })
     }
 
     /// What upstream's records say of it once the run is over.
@@ -759,6 +763,18 @@ mod tests {
         assert!(claim.needs_user);
         assert_eq!(claim.follow(&report("epicCheckoutStarted", Value::Null)), Some(Next::StartAttempt));
         assert!(!claim.needs_user);
+    }
+
+    #[test]
+    fn a_gate_is_told_apart_from_a_check_that_may_pass_by_itself() {
+        let mut claim = epic();
+        claim.follow(&health("action", "healthEpicSecurityCheck", ""));
+        assert!(claim.needs_user && !claim.has_gate);
+        claim.follow(&health("action", "healthEpicGate", ""));
+        assert!(claim.needs_user && claim.has_gate);
+        claim.follow(&report("epicCheckoutStarted", Value::Null));
+        claim.follow(&health("captcha", "", ""));
+        assert!(claim.needs_user && !claim.has_gate, "the gate is behind it");
     }
 
     /// F12.1: its try is given back, so it is not left for the user as well.

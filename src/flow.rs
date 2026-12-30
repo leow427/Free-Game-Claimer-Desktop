@@ -50,6 +50,9 @@ pub struct PendingGame {
     pub quiet_attempts: u32,
     pub last_attempt_at: u64,
     pub ends_at: Option<u64>,
+    /// An age or PIN gate, which no quiet try gets past.
+    #[serde(default)]
+    pub has_gate: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -97,16 +100,18 @@ impl Pending {
 
     /// A claim met a captcha or another check only the user can pass. `now`: when its tab opened. Upstream counts from there
     /// too, and a retry that is due for it alone would use up the note of the try.
-    pub fn needs_user(&mut self, key: &str, title: &str, ends_at: Option<u64>, is_quiet: bool, now: u64) {
+    pub fn needs_user(&mut self, key: &str, title: &str, ends_at: Option<u64>, is_quiet: bool, now: u64) -> &mut PendingGame {
         let game = self.games.entry(key.into()).or_insert(PendingGame {
             title: title.into(),
             quiet_attempts: 0,
             last_attempt_at: now,
             ends_at,
+            has_gate: false,
         });
         game.quiet_attempts += u32::from(is_quiet);
         game.last_attempt_at = now;
         game.ends_at = ends_at.or(game.ends_at);
+        game
     }
 
     /// Claimed, owned, or not claimable after all.
@@ -125,7 +130,7 @@ impl Pending {
             let retry_after = if is_short { SHORT_RETRY_AFTER_MS } else { QUIET_RETRY_AFTER_MS };
             // A time ahead of now means the clock was set back.
             let is_rested = now < game.last_attempt_at || now - game.last_attempt_at >= retry_after;
-            game.quiet_attempts < MAX_QUIET_ATTEMPTS && is_rested
+            !game.has_gate && game.quiet_attempts < MAX_QUIET_ATTEMPTS && is_rested
         })
     }
 
@@ -145,15 +150,14 @@ impl Pending {
             .collect()
     }
 
-    /// Games the quiet retries are over for, or that end soon.
-    fn urgent(&self, now: u64) -> Vec<&str> {
+    /// Games that quiet retries are over or no use for, or that end soon.
+    fn urgent(&self, now: u64) -> Vec<&PendingGame> {
         self.games
             .values()
             .filter(|game| {
                 let is_over = game.ends_at.is_some_and(|ends_at| ends_at <= now);
-                !is_over && (ends_soon(game.ends_at, now) || game.quiet_attempts >= MAX_QUIET_ATTEMPTS)
+                !is_over && (ends_soon(game.ends_at, now) || game.has_gate || game.quiet_attempts >= MAX_QUIET_ATTEMPTS)
             })
-            .map(|game| game.title.as_str())
             .collect()
     }
 }
@@ -202,12 +206,18 @@ pub fn notice(pending: Option<&Pending>, told: &mut Told, is_user_present: bool,
         pending.missed.iter().filter(|(key, _)| !told.missed.contains(key)).collect();
     let mut notices = Vec::new();
     if !urgent.is_empty() {
-        let (title, choice) = if let [title] = urgent[..] {
+        let titles: Vec<&str> = urgent.iter().map(|game| game.title.as_str()).collect();
+        let (title, choice) = if let [title] = titles[..] {
             (format!("{title} needs you"), format!("Choose \"Claim {title}\""))
         } else {
-            (format!("{} games need you", urgent.len()), format!("Claim {}", urgent.join(", ")))
+            (format!("{} games need you", titles.len()), format!("Claim {}", titles.join(", ")))
         };
-        notices.push(Notice::new(title, format!("{} The store wants to see that you're human.", in_menu(&choice))));
+        let why = if urgent.iter().any(|game| game.has_gate) {
+            "The store has a check only you can pass, such as your age."
+        } else {
+            "The store wants to see that you're human."
+        };
+        notices.push(Notice::new(title, format!("{} {why}", in_menu(&choice))));
     }
     if !untold.is_empty() {
         let titles: Vec<&str> = untold.iter().map(|(_, (title, _))| title.as_str()).collect();
@@ -382,6 +392,19 @@ mod tests {
         assert!(notice(Some(&pending_after(1, Some(NOW + DAY))), &mut Told::default(), true, NOW).is_some());
         assert!(notice(Some(&pending_after(3, Some(NOW + 9 * DAY))), &mut Told::default(), true, NOW + 2 * DAY).is_some());
         assert_eq!(notice(Some(&pending_after(3, Some(NOW + DAY))), &mut Told::default(), true, NOW + 2 * DAY), None, "over");
+    }
+
+    #[test]
+    fn a_gate_needs_the_user_from_the_first_time() {
+        let mut pending = pending_after(1, Some(NOW + 6 * DAY));
+        pending.games.get_mut(KEY).unwrap().has_gate = true;
+        assert!(!pending.may_try_quietly(KEY, NOW + DAY));
+        let told = notice(Some(&pending), &mut Told::default(), true, NOW).unwrap();
+        assert_eq!(told.title, "Some Game needs you");
+        assert!(told.body.ends_with(" The store has a check only you can pass, such as your age."), "no captcha: {}", told.body);
+        // As a Lootnap from before the gate wrote it.
+        let before = r#"{ "title": "A", "quiet_attempts": 1, "last_attempt_at": 1, "ends_at": null }"#;
+        assert!(!serde_json::from_str::<PendingGame>(before).unwrap().has_gate);
     }
 
     #[test]

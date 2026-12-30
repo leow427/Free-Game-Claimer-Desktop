@@ -401,7 +401,7 @@ impl Host {
                 self.pending.settle(key);
             } else if claim.waits_for_user(result) && !is_dry_run {
                 let is_quiet = self.trigger == Trigger::Scheduled;
-                self.pending.needs_user(key, &claim.title, claim.ends_at, is_quiet, claim.opened_at);
+                self.pending.needs_user(key, &claim.title, claim.ends_at, is_quiet, claim.opened_at).has_gate = claim.has_gate;
                 self.log.record(&Event::NeedsUser { product: key.clone(), quiet: is_quiet });
             }
             self.save_pending();

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::menu::{self, View, ago};
 use super::queue::Queue;
 use super::{ACTIVE_KEY, TITLE, Tray, open_in_browser};
+use crate::news::News;
 use crate::notify::{self, Notice};
 use crate::server::{self, Client, Connection, Status, Trouble, Watch};
 use crate::upstream::store_host;
@@ -22,7 +23,11 @@ const MISSES_TOLD: u32 = 12 * 60 * 2;
 const MISSES_STORED: u32 = 20;
 /// Older notifications of the server's say nothing that still holds.
 const NEWS_MS: u64 = 24 * 60 * 60_000;
+/// A store's window that waits for the user is closed by then: upstream gives a captcha 10 minutes.
+const CALL_MS: u64 = 15 * 60_000;
 const MAX_NEWS: usize = 3;
+/// The end of what a claim run says when it brings a store's window forward (src/claim/store_pages.rs).
+const CALL: &str = "Do it on Lootnap's page.";
 
 /// What the tray keeps of its server over its own restarts.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,8 +55,9 @@ impl Memory {
             return Vec::new();
         };
         let is_new = |at: u64| at > seen && at + NEWS_MS > status.now;
+        let still_holds = |news: &&News| is_new(news.at) && !is_over(news, status);
         let new: Vec<Notice> =
-            status.news.iter().filter(|news| is_new(news.at)).map(|news| Notice::new(&news.title, notify::on_a_computer(&news.body))).collect();
+            status.news.iter().filter(still_holds).map(|news| Notice::new(&news.title, notify::on_a_computer(&news.body))).collect();
         new.into_iter().rev().take(MAX_NEWS).rev().collect()
     }
 
@@ -79,6 +85,20 @@ impl Memory {
         (&self.of, self.seen, self.is_told) != (&before.of, before.seen, before.is_told)
             || self.misses != before.misses && (self.misses < 2 || self.misses.is_multiple_of(MISSES_STORED))
     }
+}
+
+/// Whether what the server asked the user for is no longer needed. Its menu, which comes with the news, says what still is.
+fn is_over(news: &News, status: &Status) -> bool {
+    let menu = &status.menu;
+    // The menu may be a moment behind the news.
+    if news.at + CALL_MS > status.now {
+        return false;
+    }
+    // Empty until its icon's part has looked at the stores.
+    let has_looked = !menu.signed_in.is_empty();
+    let is_signed_in = news.title.starts_with("Sign in to ") && !menu.signed_in.contains(&Some(false));
+    let is_settled = [" needs you", " games need you"].iter().any(|end| news.title.ends_with(end)) && menu.waiting.is_empty();
+    news.body.ends_with(CALL) || has_looked && (is_signed_in || is_settled)
 }
 
 /// While there is one, this computer claims nothing.
@@ -290,7 +310,7 @@ fn lost_notice(trouble: &Trouble) -> Notice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::news::News;
+    use crate::flow::{self, Pending, Told};
 
     const NOW: u64 = 1_800_000_000_000;
 
@@ -322,6 +342,45 @@ mod tests {
         assert_eq!(memory.hear(&status(&[NOW - 1]), NOW).len(), 1, "the server's very first");
         let mut old = Memory { seen: Some(1), ..Memory::default() };
         assert!(old.hear(&status(&[NOW - NEWS_MS - 1]), NOW).is_empty(), "nobody was there to see it");
+    }
+
+    #[test]
+    fn a_call_for_help_is_shown_only_while_it_may_hold() {
+        assert!(include_str!("../claim/store_pages.rs").contains(CALL));
+        let call = &format!("A: the store shows a captcha. {CALL}");
+        let heard = |age_ms: u64, title: &str, body: &str, menu: &View| {
+            let news = vec![News { at: NOW - age_ms, title: title.into(), body: body.into() }];
+            let mut memory = Memory { seen: Some(1), ..Memory::default() };
+            memory.hear(&Status { news, menu: menu.clone(), ..status(&[]) }, NOW).len()
+        };
+        let menu = |is_epic_in: bool, waiting: &[&str]| View {
+            signed_in: vec![Some(is_epic_in), None],
+            waiting: waiting.iter().map(|title| (title.to_string(), String::new())).collect(),
+            ..View::default()
+        };
+        let (idle, minute) = (menu(true, &[]), 60_000);
+        assert_eq!(heard(14 * minute, "Lootnap needs you", call, &idle), 1);
+        assert_eq!(heard(15 * minute, "Lootnap needs you", call, &idle), 0, "its window is closed");
+        assert_eq!(heard(600 * minute, "Lootnap", "Claimed: A.", &idle), 1, "that stays true");
+
+        let mut told = Told::default();
+        let sign_in = flow::signed_out_notice(&["Epic Games"], &mut told, true).unwrap();
+        assert_eq!(heard(600 * minute, &sign_in.title, &sign_in.body, &menu(false, &[])), 1, "still so");
+        assert_eq!(heard(600 * minute, &sign_in.title, &sign_in.body, &idle), 0, "signed in since");
+        assert_eq!(heard(600 * minute, &sign_in.title, &sign_in.body, &View::default()), 1, "the server has not looked yet");
+        assert_eq!(heard(minute, &sign_in.title, &sign_in.body, &idle), 1, "the menu may be behind");
+
+        for games in [&["A"][..], &["A", "B"]] {
+            let mut pending = Pending::default();
+            for game in games {
+                for _ in 0..3 {
+                    pending.needs_user(game, game, None, true, NOW);
+                }
+            }
+            let waits = flow::notice(Some(&pending), &mut told.clone(), true, NOW).unwrap();
+            assert_eq!(heard(600 * minute, &waits.title, &waits.body, &menu(true, games)), 1, "still so");
+            assert_eq!(heard(600 * minute, &waits.title, &waits.body, &idle), 0, "claimed since");
+        }
     }
 
     #[test]
