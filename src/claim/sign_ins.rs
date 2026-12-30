@@ -11,7 +11,7 @@ use super::{Host, fab};
 use crate::attempts::{self, Event, now_ms};
 use crate::pages::{self, Entry};
 use crate::storage::Storage;
-use crate::upstream::{Store, UPSTREAM};
+use crate::upstream::{Store, UPSTREAM, https_host};
 
 /// By store, when it last said that the user is signed in, in Unix milliseconds.
 pub const SEEN_KEY: &str = "lootnap:signInsSeen";
@@ -20,6 +20,10 @@ const HOUR_MS: u64 = 60 * 60 * 1000;
 const LOOK_AFTER_MS: u64 = 5 * HOUR_MS;
 /// For so long "signed in" is believed without a new proof.
 const BELIEVED_MS: u64 = 24 * HOUR_MS;
+/// An hour more for the tray, so that a daily run comes first.
+const EXPIRES_AFTER_MS: u64 = BELIEVED_MS + HOUR_MS;
+/// How long Fab's own page may take to bring a sign-in back once it has loaded.
+const FAB_SETTLES: Duration = Duration::from_secs(5);
 /// When Steam last refused upstream, which then leaves it alone for so long: asking on may prolong a block (utils/steamGames.ts).
 const STEAM_REFUSED_KEY: &str = "local:steamRefusedAt";
 const STEAM_REST_MS: u64 = 23 * HOUR_MS;
@@ -48,7 +52,8 @@ fn login_key(store: &Store) -> String {
     format!("local:{}", store.login_key)
 }
 
-fn seen_at(storage: &Storage, store: &Store) -> Option<u64> {
+/// None if nobody signed in there as far as Lootnap knows, or before it kept the time.
+pub fn seen_at(storage: &Storage, store: &Store) -> Option<u64> {
     storage.get(SEEN_KEY)[&store.id].as_u64()
 }
 
@@ -91,22 +96,18 @@ pub fn note(storage: &mut Storage, store: &Store, is_signed_in: bool, now: u64) 
     keep_time(storage, store, is_signed_in.then_some(now))
 }
 
-/// The stores whose "signed in" is old and that no run will look at: none comes by itself, or the store is switched off.
-fn outdated(storage: &Storage, is_automatic: bool, is_running: bool, now: u64) -> Vec<&'static Store> {
-    if is_running {
-        return Vec::new();
-    }
-    let is_looked_at = |store: &Store| is_automatic && store.is_switched_on(storage);
-    let is_outdated = |store: &Store| *storage.get(&login_key(store)) == true && is_old(seen_at(storage, store), BELIEVED_MS, now);
-    UPSTREAM.stores.iter().filter(|store| is_outdated(store) && !is_looked_at(store)).collect()
-}
-
-/// For the tray.
-pub fn forget_outdated(storage: &mut Storage, is_automatic: bool, is_running: bool, now: u64) -> io::Result<()> {
-    for store in outdated(storage, is_automatic, is_running, now) {
-        let (recorded, seen) = after_look(&json!(true), seen_at(storage, store), None, now);
-        if storage.swap(&login_key(store), &json!(true), recorded)? {
-            keep_time(storage, store, seen)?;
+/// For the tray, whatever the settings say of when a run comes: one may fail, or be weeks away.
+pub fn forget_outdated(storage: &mut Storage, is_running: bool, now: u64) -> io::Result<()> {
+    let is_signed_in = |store: &&Store| *storage.get(&login_key(store)) == true;
+    let stores: Vec<&Store> = UPSTREAM.stores.iter().filter(|store| !is_running && is_signed_in(store)).collect();
+    for store in stores {
+        match seen_at(storage, store).filter(|at| *at <= now) {
+            // From before Lootnap kept the time, or the clock was set back. The next run looks.
+            None => keep_time(storage, store, Some(now.saturating_sub(LOOK_AFTER_MS)))?,
+            Some(at) if now - at >= EXPIRES_AFTER_MS => {
+                storage.swap(&login_key(store), &json!(true), Value::Null)?;
+            }
+            Some(_) => {}
         }
     }
     Ok(())
@@ -114,8 +115,28 @@ pub fn forget_outdated(storage: &mut Storage, is_automatic: bool, is_running: bo
 
 /// What a page in a look's window may say: whether its store shows the user as signed in.
 pub fn reported_sign_in(store: &Store, host: &str, entry: &Entry) -> Option<bool> {
-    let is_report = entry.kind == "storageSet" && entry.key == login_key(store) && pages::may_write(host, &entry.key, &entry.value);
+    // Fab's page has no script of upstream's.
+    let is_report = front_page(store).is_some() && entry.kind == "storageSet" && entry.key == login_key(store) && pages::may_write(host, &entry.key, &entry.value);
     entry.value.as_bool().filter(|_| is_report)
+}
+
+#[derive(Debug, PartialEq)]
+enum FabStep {
+    Wait,
+    OpenPage,
+    AskAgain,
+    SignedOut,
+}
+
+/// Upstream asks Fab from a bare page, where it takes no 401 for a sign-out: Fab's own page may bring the sign-in back. `is_refused`:
+/// Fab has answered 401 to the last question. `loaded_for`: how long its own page has been there.
+fn fab_step(is_refused: bool, is_page_open: bool, loaded_for: Option<Duration>, is_asked_again: bool) -> FabStep {
+    match (is_page_open, is_asked_again) {
+        (false, _) if is_refused => FabStep::OpenPage,
+        (true, false) if loaded_for.is_some_and(|time| time >= FAB_SETTLES) => FabStep::AskAgain,
+        (true, true) if is_refused => FabStep::SignedOut,
+        _ => FabStep::Wait,
+    }
 }
 
 #[derive(Default)]
@@ -124,6 +145,7 @@ pub struct SignIns {
     proven: BTreeSet<&'static str>,
     /// Those still to look at. None until upstream is done.
     due: Option<VecDeque<&'static Store>>,
+    is_done: bool,
     open: Option<Look>,
     /// Those a look found signed out.
     pub signed_out: Vec<&'static str>,
@@ -131,16 +153,41 @@ pub struct SignIns {
 
 struct Look {
     store: &'static Store,
-    /// None: Fab's, which is a request of the background's.
+    /// None: Fab's, until its own page is needed. The background asks it.
     window: Option<u64>,
     since: Instant,
     probed_at: Option<Instant>,
     answer: Option<bool>,
+    /// Fab's alone, as `fab_step` has them.
+    is_refused: bool,
+    loaded_at: Option<Instant>,
+    is_asked_again: bool,
+}
+
+impl Look {
+    fn new(store: &'static Store, window: Option<u64>) -> Look {
+        let since = Instant::now();
+        Look { store, window, since, probed_at: None, answer: None, is_refused: false, loaded_at: None, is_asked_again: false }
+    }
 }
 
 impl SignIns {
+    /// `is_over`: upstream has nothing left to do.
+    pub fn has_turn(&self, is_over: bool) -> bool {
+        self.is_looking() || is_over && !self.is_done
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.is_done
+    }
+
+    /// Upstream may have something to do again: it heard what the looks found.
+    pub fn end(&mut self) {
+        self.is_done = true;
+    }
+
     pub fn is_looking(&self) -> bool {
-        self.due.is_some()
+        self.due.is_some() && !self.is_done
     }
 
     /// The store whose front page is open in that tab.
@@ -156,8 +203,8 @@ impl SignIns {
 
     /// Upstream records only a sign-in there, so its "signed out" is read from the answer itself.
     pub fn note_fetched(&mut self, host: &str, answer: &Value) {
-        if host == fab::HOST && answer["status"] == 401 && self.open.as_ref().is_some_and(|look| look.store.platform == fab::FAB) {
-            self.answer(false);
+        if let Some(look) = self.open.as_mut().filter(|look| look.store.platform == fab::FAB) {
+            look.is_refused |= host == fab::HOST && answer["status"] == 401;
         }
     }
 }
@@ -217,12 +264,9 @@ impl Host {
 
     fn start_look(&mut self, store: &'static Store) {
         let window = match page_to_open(store, &self.storage, now_ms()) {
-            Some(page) => match self.open_window(page, "Lootnap", false, &store.registrations(), None, false) {
-                Ok(id) => {
-                    self.tabs.get_mut(&id).expect("the tab is open").is_look = true;
-                    Some(id)
-                }
-                Err(_) => return self.end_look(store, None),
+            Some(page) => match self.open_look(page, &store.registrations()) {
+                Some(id) => Some(id),
+                None => return self.end_look(store, None),
             },
             None if store.platform == fab::FAB => {
                 self.eval_in_background("__lootnap.askFab()");
@@ -231,7 +275,41 @@ impl Host {
             // Prime Gaming's lookup records both answers, so it did not work. Or Steam is left alone.
             None => return self.record_look(store, None),
         };
-        self.sign_ins.open = Some(Look { store, window, since: Instant::now(), probed_at: None, answer: None });
+        self.sign_ins.open = Some(Look::new(store, window));
+    }
+
+    fn open_look(&mut self, page: &str, scripts: &[Value]) -> Option<u64> {
+        let id = self.open_window(page, "Lootnap", false, scripts, None, false).ok()?;
+        self.tabs.get_mut(&id).expect("the tab is open").is_look = true;
+        Some(id)
+    }
+
+    fn follow_fab(&mut self) {
+        let Some(look) = &mut self.sign_ins.open else {
+            return;
+        };
+        let tab = look.window.and_then(|id| self.tabs.get(&id));
+        let is_loaded = tab.is_some_and(|tab| tab.page.is_loaded && https_host(&tab.page.url) == Some(fab::HOST));
+        look.loaded_at = is_loaded.then(|| look.loaded_at.unwrap_or_else(Instant::now));
+        let loaded_for = look.loaded_at.map(|at| at.elapsed());
+        match fab_step(look.is_refused, look.window.is_some(), loaded_for, look.is_asked_again) {
+            FabStep::Wait => {}
+            FabStep::OpenPage => {
+                let store = look.store;
+                match store.page_url.as_deref().and_then(|page| self.open_look(page, &[])) {
+                    Some(id) => self.sign_ins.open = Some(Look::new(store, Some(id))),
+                    None => {
+                        self.sign_ins.open = None;
+                        self.end_look(store, None);
+                    }
+                }
+            }
+            FabStep::AskAgain => {
+                (look.is_refused, look.is_asked_again) = (false, true);
+                self.eval_in_background("__lootnap.askFab()");
+            }
+            FabStep::SignedOut => look.answer = Some(false),
+        }
     }
 
     fn follow_look(&mut self) {
@@ -250,6 +328,9 @@ impl Host {
                 self.close_tab(id);
             }
             return self.end_look(store, answer);
+        }
+        if look.store.platform == fab::FAB {
+            return self.follow_fab();
         }
         // Upstream's script gives up after 5 s, and Epic's header may take longer.
         if look.store.platform == attempts::EPIC && look.probed_at.is_none_or(|at| at.elapsed() >= PROBE_INTERVAL) {
@@ -373,32 +454,88 @@ mod tests {
         }
         assert_eq!(report("gog", "store.epicgames.com", "storageSet", "local:gogLoggedIn", json!(true)), None);
         assert_eq!(report("gog", "store.epicgames.com", "storageSet", "local:epicLoggedIn", json!(true)), None, "not the store looked at");
+        assert_eq!(report("fab", "www.fab.com", "storageSet", "local:fabLoggedIn", json!(true)), None, "no script of upstream's runs there");
     }
 
     #[test]
-    fn signed_in_is_not_believed_for_good_while_no_run_comes() {
-        let old = NOW - BELIEVED_MS;
-        let stored = |login: Value, seen: Value| storage(&[("local:epicLoggedIn", login), (SEEN_KEY, seen)]);
-        let ids = |storage: &Storage, is_automatic, is_running| -> Vec<&str> {
-            outdated(storage, is_automatic, is_running, NOW).into_iter().map(|store| store.id.as_str()).collect()
+    fn signed_in_is_not_believed_for_good() {
+        let after = |seen: Value, is_running: bool| {
+            // GOG is switched off, and Epic on: that makes no difference.
+            let logins = ["local:epicLoggedIn", "local:gogLoggedIn"].map(|key| (key, json!(true)));
+            let mut storage = storage(&logins.into_iter().chain([(SEEN_KEY, seen)]).collect::<Vec<_>>());
+            forget_outdated(&mut storage, is_running, NOW).unwrap();
+            let logins = [storage.get("local:epicLoggedIn").clone(), storage.get("local:gogLoggedIn").clone()];
+            (logins, storage.get(SEEN_KEY).clone())
         };
-        let epic = stored(json!(true), json!({ "epic": old }));
-        assert_eq!(ids(&epic, false, false), ["epic"]);
-        assert_eq!(ids(&epic, true, false), [""; 0], "a run comes by itself");
-        assert_eq!(ids(&epic, false, true), [""; 0], "it may just be finding out");
-        assert_eq!(ids(&stored(json!(true), json!({ "epic": old + 1 })), false, false), [""; 0]);
-        assert_eq!(ids(&stored(json!(true), json!({ "gog": NOW })), false, false), ["epic"], "from before Lootnap kept the time");
-        for login in [json!(false), Value::Null] {
-            assert_eq!(ids(&stored(login, json!({ "epic": old })), false, false), [""; 0]);
+        let both = |at: u64| json!({ "epic": at, "gog": at });
+        let (old, young) = (NOW - EXPIRES_AFTER_MS, NOW - EXPIRES_AFTER_MS + 1);
+        assert_eq!(after(both(old), false), ([Value::Null, Value::Null], both(old)));
+        assert_eq!(after(both(0), false), ([Value::Null, Value::Null], both(0)));
+        assert_eq!(after(both(young), false), ([json!(true), json!(true)], both(young)), "a daily run comes first");
+        assert_eq!(after(both(old), true), ([json!(true), json!(true)], both(old)), "it may just be finding out");
+    }
+
+    #[test]
+    fn a_sign_in_without_a_time_gets_one_that_the_next_run_looks_at() {
+        for (seen, why) in [(json!({ "gog": NOW }), "from before Lootnap kept the time"), (json!({ "epic": NOW + 1, "gog": NOW }), "the clock was set back")] {
+            let mut storage = storage(&[("local:epicLoggedIn", json!(true)), (SEEN_KEY, seen)]);
+            forget_outdated(&mut storage, false, NOW).unwrap();
+            assert_eq!(storage.get("local:epicLoggedIn"), true, "{why}");
+            assert_eq!(storage.get(SEEN_KEY), &json!({ "epic": NOW - LOOK_AFTER_MS, "gog": NOW }), "{why}");
+            assert!(needs_look(true, &json!(true), seen_at(&storage, store("epic")), false, NOW), "{why}");
+            forget_outdated(&mut storage, false, NOW + EXPIRES_AFTER_MS - LOOK_AFTER_MS).unwrap();
+            assert_eq!(storage.get("local:epicLoggedIn"), &Value::Null, "no run came: {why}");
         }
     }
 
     #[test]
-    fn an_outdated_sign_in_is_not_known_any_more() {
-        let mut storage = storage(&[("local:epicLoggedIn", json!(true)), ("local:gogLoggedIn", json!(true)), (SEEN_KEY, json!({ "gog": NOW }))]);
-        forget_outdated(&mut storage, false, false, NOW).unwrap();
-        assert_eq!((storage.get("local:epicLoggedIn"), storage.get("local:gogLoggedIn")), (&Value::Null, &json!(true)));
-        assert!(needs_look(true, storage.get("local:epicLoggedIn"), seen_at(&storage, store("epic")), false, NOW), "by the next run there is");
+    fn only_a_recorded_sign_in_gets_a_time_or_expires() {
+        for login in [json!(false), Value::Null] {
+            for seen in [Value::Null, json!({ "epic": 0 })] {
+                let mut storage = storage(&[("local:epicLoggedIn", login.clone()), (SEEN_KEY, seen.clone())]);
+                forget_outdated(&mut storage, false, NOW).unwrap();
+                assert_eq!((storage.get("local:epicLoggedIn"), storage.get(SEEN_KEY)), (&login, &seen));
+            }
+        }
+    }
+
+    #[test]
+    fn the_looks_come_once_and_upstream_then_goes_on() {
+        let mut sign_ins = SignIns::default();
+        assert!(!sign_ins.has_turn(false), "upstream is not done");
+        assert!(sign_ins.has_turn(true) && !sign_ins.is_looking() && !sign_ins.is_done());
+        sign_ins.due = Some(VecDeque::new());
+        assert!(sign_ins.has_turn(false) && sign_ins.is_looking(), "whatever upstream does meanwhile");
+        sign_ins.end();
+        assert!(sign_ins.is_done() && !sign_ins.is_looking(), "tabs may open again");
+        assert!(!sign_ins.has_turn(true));
+    }
+
+    #[test]
+    fn fab_is_signed_out_only_when_it_says_so_beside_its_own_page() {
+        let loaded = Some(FAB_SETTLES);
+        assert_eq!(fab_step(false, false, None, false), FabStep::Wait);
+        assert_eq!(fab_step(true, false, None, false), FabStep::OpenPage, "a bare page's 401 is no proof");
+        assert_eq!(fab_step(true, true, None, false), FabStep::Wait, "it does not load");
+        assert_eq!(fab_step(false, true, Some(FAB_SETTLES - Duration::from_millis(1)), false), FabStep::Wait);
+        assert_eq!(fab_step(false, true, loaded, false), FabStep::AskAgain);
+        assert_eq!(fab_step(false, true, loaded, true), FabStep::Wait);
+        assert_eq!(fab_step(true, true, loaded, true), FabStep::SignedOut);
+    }
+
+    #[test]
+    fn only_fabs_401_to_its_own_look_counts() {
+        let look = |id: &str| Look::new(store(id), None);
+        let is_refused = |id: &str, host: &str, status: u16| {
+            let mut sign_ins = SignIns { open: Some(look(id)), ..SignIns::default() };
+            sign_ins.note_fetched(host, &json!({ "status": status }));
+            let look = sign_ins.open.unwrap();
+            assert_eq!(look.answer, None, "not yet");
+            look.is_refused
+        };
+        assert!(is_refused("fab", "www.fab.com", 401));
+        assert!(!is_refused("fab", "www.fab.com", 403) && !is_refused("fab", "www.fab.com", 200));
+        assert!(!is_refused("fab", "www.gog.com", 401) && !is_refused("gog", "www.fab.com", 401));
     }
 
     #[test]
@@ -431,21 +568,6 @@ mod tests {
         assert_eq!(STEAM_REST_MS, 23 * 60 * 60_000);
         assert!(upstream.contains("STEAM_REFUSAL_PAUSE_MS = 23 * 60 * 60_000;"));
         assert!(upstream.contains("return age >= 0 && age < STEAM_REFUSAL_PAUSE_MS ?"));
-    }
-
-    #[test]
-    fn a_store_that_is_off_is_not_believed_for_good_though_runs_come() {
-        let old = json!({ "epic": NOW - BELIEVED_MS, "gog": NOW - BELIEVED_MS });
-        let with_gog = |is_on: bool, seen: &Value| {
-            storage(&[("local:epicLoggedIn", json!(true)), ("local:gogLoggedIn", json!(true)), ("local:gogCheck", json!(is_on)), (SEEN_KEY, seen.clone())])
-        };
-        let ids = |storage: &Storage, is_running| -> Vec<&str> {
-            outdated(storage, true, is_running, NOW).into_iter().map(|store| store.id.as_str()).collect()
-        };
-        assert_eq!(ids(&with_gog(false, &old), false), ["gog"], "Epic is on, so a run looks there");
-        assert_eq!(ids(&with_gog(true, &old), false), [""; 0]);
-        assert_eq!(ids(&with_gog(false, &old), true), [""; 0], "something runs");
-        assert_eq!(ids(&with_gog(false, &json!({ "gog": NOW - BELIEVED_MS + 1 })), false), [""; 0]);
     }
 
     #[test]

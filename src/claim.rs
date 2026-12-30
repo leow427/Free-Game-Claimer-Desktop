@@ -339,11 +339,20 @@ impl Host {
             if self.background_state.is_silent_after(turn) {
                 self.failure.get_or_insert("upstream's background stopped answering".into());
             }
-            if self.failure.is_some() || (self.sign_ins.is_looking() || self.is_over()) && self.look_at_sign_ins() {
+            if self.failure.is_some() || self.is_finished() {
                 break;
             }
         }
         self.finish()
+    }
+
+    /// Upstream is done, then the looks, and then upstream with what those told it: it counts Epic's sign-outs.
+    fn is_finished(&mut self) -> bool {
+        let is_over = !self.sign_ins.is_looking() && self.is_over();
+        if self.sign_ins.has_turn(is_over) && self.look_at_sign_ins() {
+            self.sign_ins.end();
+        }
+        self.sign_ins.is_done() && self.is_over()
     }
 
     fn is_over(&mut self) -> bool {

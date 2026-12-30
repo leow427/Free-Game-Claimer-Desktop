@@ -9,7 +9,7 @@ use super::game::Claim;
 use super::page::Page;
 use super::store_pages::PageMessage;
 use super::tabs::{Reload, Tab};
-use super::{CALL_TIMEOUT, Host, HostEvent};
+use super::{CALL_TIMEOUT, Host, HostEvent, sign_ins};
 use crate::attempts::{self, Event, PageState, Tracker, now_ms};
 use crate::pages::{self, Entry};
 use crate::signin;
@@ -217,7 +217,9 @@ pub fn was_signed_in(storage: &Storage) -> bool {
     // For a sign-in from before Lootnap kept the second key.
     let claims = storage.get("local:claimHistory").as_array();
     let has_claimed = claims.is_some_and(|claims| claims.iter().any(|claim| claim["platform"] == attempts::EPIC));
-    has_claimed || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY].iter().any(|key| *storage.get(key) == true)
+    // The tray no longer believes an old sign-in, but there was one.
+    let was_seen = UPSTREAM.stores.iter().any(|store| store.platform == attempts::EPIC && sign_ins::seen_at(storage, store).is_some());
+    has_claimed || was_seen || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY].iter().any(|key| *storage.get(key) == true)
 }
 
 /// Whether Epic is to be recorded as signed out again after a run. Upstream forgets that right before it asks for the tab that
@@ -235,6 +237,7 @@ pub fn reported_sign_in(host: &str, entry: &Entry) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::claim::sign_ins::SEEN_KEY;
     use serde_json::json;
 
     #[test]
@@ -254,6 +257,16 @@ mod tests {
         assert!(!was_signed_in(&storage));
         storage.set("local:claimHistory", json!([{ "title": "A", "platform": "Epic Games" }])).unwrap();
         assert!(was_signed_in(&storage), "signed out before Lootnap kept that key");
+    }
+
+    #[test]
+    fn a_sign_in_nobody_knows_any_more_is_renewed() {
+        for (seen, is_known) in [(json!({ "epic": 0 }), true), (json!({ "epic": 5 }), true), (json!({ "gog": 5 }), false)] {
+            let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+            storage.keep_nothing();
+            storage.set(SEEN_KEY, seen.clone()).unwrap();
+            assert_eq!(was_signed_in(&storage), is_known, "{seen}");
+        }
     }
 
     #[test]

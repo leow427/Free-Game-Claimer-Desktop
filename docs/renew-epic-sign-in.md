@@ -24,9 +24,9 @@ sign-in started it (6).
    sign-in window and passes the kept message on, as it would have at once before. Upstream records "signed out" and forgets
    the attempt. Its answer closes the claim tab: the page would have asked for that next, but is gone. Upstream then stops, and
    the tray asks the user to sign in.
-5. Not at all before a claim run has once started with Epic signed in (`lootnap:epicWasSignedIn`) or claimed a game there: a new
-   user who starts a claim before signing in would wait a minute for nothing. Until Dec 24 2026 only their first claim was
-   spared that.
+5. Not at all before a claim run has once started with Epic signed in (`lootnap:epicWasSignedIn`) or claimed a game there, and before
+   `lootnap:signInsSeen` has an entry for Epic: a new user who starts a claim before signing in would wait a minute for nothing.
+   Until Dec 24 2026 only their first claim was spared that.
 6. Since Dec 30 2026 it also starts without a claim: when a run that had nothing to claim at Epic looks whether the user is still signed
    in, and is not ([signed-in.md](signed-in.md)). There is no claim tab and no kept message then. Renewed, Epic stays recorded as signed
    in. Not renewed, it is recorded as signed out.

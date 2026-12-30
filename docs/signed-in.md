@@ -6,7 +6,7 @@ game would have been missed. Now each run finds out where it does not know, in `
 
 ## What it means now
 
-- **Signed in:** the store said so within the last hours, or within a day if it could not be asked since.
+- **Signed in:** the store said so within the last hours, or within about a day if it could not be asked since.
 - **Signed out:** the store said so. The menu has its "!", and the user gets a notification once.
 - **Neither, with "Sign in":** nobody knows. Lootnap still claims there, since only "signed out" stops upstream.
 
@@ -31,9 +31,11 @@ game would have been missed. Now each run finds out where it does not know, in `
 4. **How:** the store's front page opens in a hidden window, one after the other and never beside another store's page. Upstream's script
    there says whether the user is signed in. At Epic, Lootnap also reads the header itself each second, since that script gives up after
    5 s. The window may write nothing but that one value, and its messages are refused. It closes at the first answer, or after 30 s.
-5. **Fab** has no such script. Lootnap has upstream's background ask Fab once (`recheckFabSignIn`, called by `askFab` in
-   `page/background.ts`). Upstream records a 200 as "signed in". It ignores a 401, which Lootnap reads as "signed out". Fab comes last,
-   since upstream asks again for a while when there is no answer.
+5. **Fab** has no such script. Lootnap has upstream's background ask Fab (`recheckFabSignIn`, called by `askFab` in
+   `page/background.ts`). Upstream records a 200 as "signed in" and ignores a 401, since a bare page asked. So at a 401 Lootnap opens Fab's
+   own page in a hidden window, which may write nothing, gives it 5 s once it has loaded, and asks again while it is open. Only a second
+   401 is "signed out". The 30 s count anew from the page's opening. Fab comes last, since upstream asks again for a while when there is
+   no answer.
 6. **Signed out at Epic:** Lootnap first tries to renew the sign-in ([renew-epic-sign-in.md](renew-epic-sign-in.md)), once per run.
    Only if that fails is it recorded.
 7. **No answer** proves nothing: a page that does not load, crashes or is closed. What is recorded stays for 24 hours after the last
@@ -42,21 +44,26 @@ game would have been missed. Now each run finds out where it does not know, in `
    on may prolong a block. No look opens Steam's page then either. That counts as no answer, without a line in the log.
 9. **The log** gets `sign_in_checked` with the store and `signed_in`: true, false, or null for no answer. At Epic it is what the page
    said, before a renewal.
+10. **After the looks** upstream goes on until it has nothing left to do: it hears what they found, and counts Epic's sign-outs for its
+    hint that Epic keeps signing the user out. There are no second looks.
 
 The run's summary names a store that a look found signed out: "nothing to claim; sign in to Epic Games". While games are only listed, no
 store needs a sign-in, so there it is not said, as before.
 
 ## Where no run looks
 
-No run comes by itself while "Claim automatically" is off, and none looks at a store that is switched off. There the tray does it: "signed
-in" without a proof for 24 hours becomes "not known". The menu lists such a store under "Sign in" too. Not while something runs, and not
-on a computer that is connected to a server. Once a run comes again and the store is on, it looks.
+A run may be weeks away, fail, or leave out a store that is switched off. So the tray goes by the time alone: "signed in" without a proof
+for 25 hours becomes "not known", an hour more than in a run, so that a daily one comes first. Not while something runs, and not on a
+computer that is connected to a server.
+
+A sign-in without a time is from before the update, and one with a time ahead of now had its clock set back. The tray gives both a time 5
+hours ago. So the next run looks, and without one they expire like the others.
 
 ## Limits
 
 - Between two checks "Signed in" can be wrong for some hours.
 - With the check once an hour, a store is asked every 5 hours, not each time.
 - The first check after the update looks at each store once, since there are no times yet.
-- A run gets longer by up to 30 s for each look without an answer, and by a renewal. Quitting Lootnap does not wait for it: as before,
-  the run finishes by itself.
+- A run gets longer by up to 30 s for each look without an answer, twice that for Fab, and by a renewal. Quitting Lootnap does not
+  wait for it: as before, the run finishes by itself.
 - No look has met the real stores yet.
