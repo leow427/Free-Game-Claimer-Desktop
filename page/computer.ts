@@ -6,6 +6,7 @@ import { AWAY, follow } from "./web-live";
 const lootnap = (globalThis as any).__lootnap;
 
 lootnap.desktop = (news: object) => void call("desktop", { ...news }, "/own").catch(() => undefined);
+lootnap.showStore = () => void call("showStore", {}, "/own").catch(() => undefined);
 
 follow((isConnected) => {
     if (isConnected) {

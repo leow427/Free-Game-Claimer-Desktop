@@ -700,7 +700,7 @@ unknown → OK → failing, not shown yet → shown → OK
 
 #### U9
 **A captcha seen from the background, and "Try again".** Implicit: the warning, whether the tab is open, the note. none → waiting
-→ given up → tried again → passed. No hazard proven.
+→ given up → tried again → passed. The hazard found on Dec 30 2026: while it waited, "Try again" was grey (`waits` in `src/claim/course.rs` ends that).
 
 #### U10
 **A code or key that is revealed and not redeemed.** Implicit: an entry in `pendingRedemptions`; before there is one, only a

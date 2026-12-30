@@ -252,7 +252,7 @@ impl Host {
         self.send_to_background(&message, &sender, Some(answer_to));
         self.follow_claim(tab, &host, &message);
         // Upstream would wait for this tab for 15 minutes. A user who sees it may go on in it.
-        let is_quiet = self.trigger == Trigger::Scheduled;
+        let is_quiet = self.tabs.get(&tab).is_some_and(|tab| self.is_quiet(tab.is_shown));
         if let Some(tab) = self.tabs.get_mut(&tab).filter(|tab| is_quiet && tab.claim.as_ref().is_some_and(|claim| claim.has_left)) {
             tab.last_word.get_or_insert((page, id));
         }
@@ -310,6 +310,7 @@ impl Host {
 
     fn follow_claim(&mut self, id: u64, host: &str, message: &Value) {
         let report = Report::read(message);
+        let is_quiet = self.tabs.get(&id).is_some_and(|tab| self.is_quiet(tab.is_shown));
         let claim = self.tabs.get_mut(&id).and_then(|tab| tab.claim.as_mut());
         if !report.is_repeated() {
             self.log.record(&report.event(host, claim.as_deref()));
@@ -327,8 +328,8 @@ impl Host {
                     self.pending.settle(key);
                 }
             }
-            Some(Next::AskUser { may_pass_by_itself, .. }) if self.trigger == Trigger::Scheduled => {
-                // Upstream waits 10 minutes, then closes the page.
+            Some(Next::AskUser { may_pass_by_itself, .. }) if is_quiet => {
+                // Upstream waits 10 minutes, then closes the page. Until then the user may ask for it (`show_waiting`).
                 if !may_pass_by_itself {
                     self.close_tab(id);
                 }
@@ -376,7 +377,8 @@ impl Host {
         }
     }
 
-    pub fn end_claim(&mut self, claim: Claim, opened_url: &Url) {
+    /// `is_quiet`: nobody saw its page.
+    pub fn end_claim(&mut self, claim: Claim, opened_url: &Url, is_quiet: bool) {
         let is_dry_run = self.trigger == Trigger::DryRun;
         let store = UPSTREAM.stores.iter().find(|store| store.platform == claim.store);
         let is_signed_out = store.is_some_and(|store| *self.storage.get(&format!("local:{}", store.login_key)) == false);
@@ -406,7 +408,6 @@ impl Host {
             if claim.has_game() {
                 self.pending.settle(key);
             } else if claim.waits_for_user(result) && !is_dry_run {
-                let is_quiet = self.trigger == Trigger::Scheduled;
                 self.pending.needs_user(key, &claim.title, claim.ends_at, is_quiet, claim.opened_at).has_gate = claim.has_gate;
                 self.log.record(&Event::NeedsUser { product: key.clone(), quiet: is_quiet });
             }
@@ -427,7 +428,7 @@ impl Host {
         for (address, _) in std::mem::take(&mut self.tabs_to_open) {
             let url = Url::parse(&address).ok().filter(|url| listed::is_claim_page(&self.storage, url));
             if let Some(url) = url {
-                self.end_claim(Claim::new(&self.storage, &url), &url);
+                self.end_claim(Claim::new(&self.storage, &url), &url, self.is_quiet(false));
             }
         }
         if self.failure.is_none() {

@@ -147,7 +147,8 @@ Kept throughout:
 - A log of every claim attempt and whether a captcha showed, so the rate is a number, not a guess.
 - A captcha is solved in Lootnap's own window. It belongs to the checkout page in Lootnap's webview, so
   solving one in another browser does nothing.
-- A scheduled run never raises a window. A run the user started brings its window to the front, and keeps it
+- A scheduled run never raises a window by itself. While a captcha waits in its hidden page, "Try again" in the
+  window and "Claim <game>" in the menu bring that page to the front (Dec 30 2026, "A captcha in a hidden window"). A run the user started brings its window to the front, and keeps it
   there, when a captcha or another check needs them (changed Dec 21 2026, see "First signed-in dry run").
 
 The flow for one game:
@@ -730,6 +731,16 @@ From Dec 25 at 19:21 to Dec 26 at 19:25 the installed app claimed five games by 
 69 hours old at the last of them. The captcha came 6 hours after the checkout before; another claim 6 hours after one, and
 one 12 hours after, met none.
 
+**The user could not get at it (Dec 30 2026, the owner).** For those ten minutes the window said "Needs captcha" and to press "Try again", which was
+grey, since a run was going on. Then the captcha was gone, and the warning with it. In the extension that button is grey during a run too, but the tab with
+the captcha is there to go on in. So "Try again" is never grey in Lootnap: it brings the page that waits to the front, or, with none, starts a run once the
+one that goes on is over. "Claim <game>" in the menu does the same for a game that waits from an earlier run. Fab's warning has the button too when it is
+about a captcha: upstream's text for it says to press "Try again", but upstream gives only Epic one. With no page of Fab's waiting it does what Claim now does.
+
+**Those went away by themselves too.** The server's automatic check of 16:01 UTC that day met two captchas in Epic's checkout, from 386 to 507 s and from
+520 to 633 s into the attempt, and the game was claimed at 16:12. The times are from the server's log. It does not say who solved them; the owner says that
+nobody did. So all three seen so far in a hidden page were gone after about two minutes. That is no promise for the next one, so "Try again" is still needed.
+
 ## IndieGala refuses the sign-in (Dec 26 2026)
 
 **Solved the same evening with a new account** ([below](#what-worked-a-new-account-with-a-password)). The old one was not let in again.
@@ -1295,7 +1306,7 @@ the asset's own page.
 - **Fab and Epic go together.** Epic's switch turns Fab off as well. So while Epic is off, the menu and the container's page offer no sign-in to
   Fab and say why.
 - **A captcha in Fab's checkout** in a scheduled run counts as a problem with the store. It gives no "Claim ..." item, since upstream has no way
-  to claim one asset again but Claim now or the asset's card.
+  to claim one asset again but Claim now or the asset's card. "Try again" in the window's warning shows it while it waits (Dec 30 2026).
 - Fab's own bot check gets no window: upstream waits for it, then says that it needs the user.
 
 **The 3 hours between Epic checkouts stay** for scheduled runs, on top of upstream's pacing, and Fab's checkouts count like Epic's. Each asset waits

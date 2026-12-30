@@ -12,9 +12,14 @@ import { CARD_CLAIM_AT_KEY, isListOnly, isSignOutShown, LIST_ONLY_KEY } from "@/
 import { storeNeedsYou } from "@/entrypoints/utils/runResult.ts";
 import { call } from "./host";
 import { withYourTime } from "./server-time";
-import { show, shownWindow, useNews, type News, type Store } from "./web-news";
+import { show, showStore, shownWindow, useNews, type News, type Store } from "./web-news";
 
 const click = (id: string) => () => void call("click", { id });
+const claim = (page: string) => () => {
+    // It may be the one that waits already.
+    showStore();
+    click(`claim-${page}`)();
+};
 
 type Listed = Store & { needsSignIn: boolean; hasProblem: boolean };
 
@@ -83,7 +88,7 @@ function State({ news, stores }: { news: News; stores: Listed[] }) {
                     <button type="button" className="btn btn-primary" onClick={click("start-anew")}>Start over with empty settings</button>
                 )}
                 {menu?.waiting.map(([title, page]) => (
-                    <button type="button" className="btn btn-primary" key={page} disabled={menu.is_busy} onClick={click(`claim-${page}`)}>
+                    <button type="button" className="btn btn-primary" key={page} disabled={menu.is_busy && menu.open_claim !== page} onClick={claim(page)}>
                         Claim {title}
                     </button>
                 ))}
