@@ -21,7 +21,8 @@ function useStores({ stores }: News): Listed[] {
     const claimedAt = useStorageValue<unknown>(CARD_CLAIM_AT_KEY);
     return stores.map((store) => {
         const isShown = isSignOutShown(isOnlyListing, claimedAt, store.name as Platforms, new Date());
-        return { ...store, needsSignIn: store.isOn && store.signedIn !== true && !store.isSigningIn && isShown };
+        const isSaid = !store.isChecking && !store.isUnknown;
+        return { ...store, needsSignIn: store.isOn && store.signedIn !== true && isSaid && !store.isSigningIn && isShown };
     });
 }
 
@@ -85,10 +86,12 @@ function State({ news, stores }: { news: News; stores: Listed[] }) {
 
 const SIGNED_IN = "Signed in";
 
-function stateOf({ isOn, signedIn, isSigningIn, needsEpic }: Store): string {
+function stateOf({ isOn, signedIn, isSigningIn, isChecking, isUnknown, needsEpic }: Store): string {
     if (isSigningIn) return "Signing in…";
     if (needsEpic) return "Switch on Epic Games first";
     if (!isOn) return signedIn ? "Signed in, switched off" : "Switched off";
+    if (isChecking) return "Checking…";
+    if (isUnknown) return "No answer lately";
     return signedIn === null ? "Not signed in yet" : signedIn ? SIGNED_IN : "Signed out";
 }
 

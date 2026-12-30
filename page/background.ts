@@ -3,7 +3,11 @@
 import { browser } from "./background-browser";
 import { call, hasCallsWaiting, lastCallAt, sayAlive, storeFetch } from "./host";
 import { dropGift } from "./kept-codes";
+import { storage } from "./background-storage";
 import definition, { background } from "@/entrypoints/background.ts";
+import { Platforms } from "@/entrypoints/enums/platforms.ts";
+import { PRIME_MEMBERSHIP_KEY, recordLoginState, recordPrimeMembership } from "@/entrypoints/utils/loginState.ts";
+import { LUNA_ORIGIN } from "@/entrypoints/utils/primeGamingApi.ts";
 
 const IDLE_CHECK_MS = 500;
 // Between two steps of upstream's that wait for no call. Longer waits, as for a claim tab outside a run, count as idle too:
@@ -66,7 +70,26 @@ function askFab(): void {
     background.recheckFabSignIn(null).catch((error: unknown) => console.error("[lootnap] Fab did not say whether the user is signed in:", error));
 }
 
-Object.assign(globalThis, { __lootnap: { receive, storageChanged, tabRemoved, askFab } });
+// Called by Rust. As upstream's `checkPrimeGaming`, which also lists the games and claims them: a sign-out that luna.amazon.com tells while the
+// user has a site of their own that Lootnap may not ask proves nothing. `recheckLogins` records no sign-out at all.
+async function askPrime(): Promise<void> {
+    noteReceived();
+    try {
+        const origin = await background.lunaSiteOrigin();
+        const { status } = await background.loadPrimeLookup(origin);
+        if (status !== "signed-out") {
+            await recordLoginState(Platforms.PrimeGaming, true);
+            await recordPrimeMembership(status === "ok");
+        } else if (origin !== LUNA_ORIGIN || !(await background.ungrantedLunaSite())) {
+            await storage.setItem(`local:${PRIME_MEMBERSHIP_KEY}`, null);
+            await call("primeSignedOut");
+        }
+    } catch (error: unknown) {
+        console.error("[lootnap] Prime Gaming did not say whether the user is signed in:", error);
+    }
+}
+
+Object.assign(globalThis, { __lootnap: { receive, storageChanged, tabRemoved, askFab, askPrime } });
 
 function reportWhenIdle(): void {
     // A short call may begin and end between two looks. Upstream makes one every few seconds while a game picked on its card

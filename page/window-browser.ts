@@ -88,8 +88,7 @@ async function sendMessage({ action, data }: Message): Promise<unknown> {
             await setWarningsAside(data.platform, "dismissed", data.at);
             // The tray's "!", as when this window opens. A claim run that is going on sets it at its end.
             return (await call("isChecking")) ? undefined : call("badge", { text: "" });
-        // It would need a page of each store, so a webview per store each time the window opens. The sign-in window
-        // and every claim run record the sign-ins, and a claim run whether the account has Prime.
+        // Rust has every store asked when the window opens, not only those that are not signed in (src/claim/recheck.rs).
         case "recheckLogins":
             return undefined;
         default:

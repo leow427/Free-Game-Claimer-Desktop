@@ -49,6 +49,11 @@ impl Host {
         match text("op")? {
             "start" => Ok(self.start()),
             "alive" => Ok(Value::Null),
+            // See `askPrime` in page/background.ts.
+            "primeSignedOut" => {
+                self.sign_ins.note_prime_signed_out();
+                Ok(Value::Null)
+            }
             "installed" => {
                 self.note_version();
                 Ok(Value::Null)
@@ -128,7 +133,7 @@ impl Host {
                 if let Some(address) = call["url"].as_str() {
                     self.send_tab(tab_id(call), address)?;
                 }
-                if call["active"] == true {
+                if call["active"] == true && self.trigger != Trigger::SignIns {
                     self.show_tab(tab_id(call));
                 }
                 self.describe_tab(call)
@@ -154,6 +159,10 @@ impl Host {
 
     fn start(&mut self) -> Value {
         self.background_state.is_started = true;
+        // An install or an update is for a run that does all that upstream does then.
+        if self.trigger == Trigger::SignIns {
+            return json!({ "installed": null, "message": self.trigger.first_message(false), "alarms": [], "startup": false });
+        }
         // Upstream's default is once a day, on a new date. Its own rule that a game is tried again only a day later
         // (three hours when it ends soon) then often skips the next day's run, so Lootnap looks more often.
         self.store_if_unset("local:claimFrequency", json!(UPSTREAM.claim_frequency));

@@ -127,7 +127,10 @@ pub fn answer(stream: &UnixStream, events: &Sender<WindowEvent>, computers: &Mut
             write(stream, "200 OK", "text/javascript", script.as_bytes())
         }
         ("GET", "/events") => {
-            stream_events(stream, request.query, events, || computer.as_ref().is_none_or(|id| lock(computers).has(id)))
+            let result = stream_events(stream, request.query, events, || computer.as_ref().is_none_or(|id| lock(computers).has(id)));
+            // What it was told through is gone with that.
+            let _ = events.send(WindowEvent::Left);
+            result
         }
         ("GET", path) => match computer.and_then(|_| window::window_file(path)).or_else(|| file(path)) {
             Some((content_type, body)) => write(stream, "200 OK", content_type, body),

@@ -69,7 +69,8 @@ sign-in in the same webview lasts for years, though, and the Google button then 
 
 A sign-in from before this has no note, so its user signs in with Google once more.
 
-**Limit:** Epic's own window only. Who signs in to Fab with Google is not noted.
+**Fab's sign-in window counts too** (Dec 30 2026), under the same conditions: Fab leads to Epic's own sign-in page, with the same button and
+the same account. If Epic is not recorded as signed in by then, it is asked at once.
 
 ## Left out
 

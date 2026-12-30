@@ -11,6 +11,9 @@ pub enum Trigger {
     /// The user asked for it, so a claim's window is shown.
     ClaimNow,
     DryRun,
+    /// By the tray, only to ask the stores whether the user is still signed in. It claims nothing, and the tray ends it whenever
+    /// something else is to start.
+    SignIns,
 }
 
 impl Trigger {
@@ -20,13 +23,18 @@ impl Trigger {
             Trigger::Scheduled => "scheduled",
             Trigger::ClaimNow => "claim now",
             Trigger::DryRun => "dry run",
+            Trigger::SignIns => "sign-ins",
         }
     }
 
     /// Whether it may open that page of upstream's. Fab's claims need no script that could stop before the order: the background
     /// itself has its page add an asset or accept Fab's licence agreement.
     pub fn may_open(self, address: &str) -> bool {
-        self != Trigger::DryRun || epic_product_key(address).is_some()
+        match self {
+            Trigger::Scheduled | Trigger::ClaimNow => true,
+            Trigger::DryRun => epic_product_key(address).is_some(),
+            Trigger::SignIns => false,
+        }
     }
 
     /// What upstream's popup would ask the background for at the start; a scheduled run's alarms ask by themselves.
@@ -36,6 +44,8 @@ impl Trigger {
             Trigger::Scheduled => return None,
             Trigger::ClaimNow if !has_product => "claim",
             Trigger::ClaimNow | Trigger::DryRun => "retryEpicClaim",
+            // It asks those that are not recorded as signed in, as in the extension when its popup opens.
+            Trigger::SignIns => "recheckLogins",
         };
         Some(json!({ "target": "background", "action": action }))
     }
@@ -62,6 +72,10 @@ pub fn parse_args(args: &[String]) -> Result<ClaimOptions, String> {
     match args {
         [only] if only == "--epic" => {
             options.message = Some(json!({ "target": "background", "action": "retryEpicClaim" }));
+            return Ok(options);
+        }
+        [only] if only == "--sign-ins" => {
+            options.trigger = Trigger::SignIns;
             return Ok(options);
         }
         // Upstream claims it only if it is in that store's list.
@@ -111,6 +125,8 @@ mod tests {
             &["--nope"][..],
             &["--listed", "Steam", "https://evil.example/app/1"],
             &["--epic", "--scheduled"],
+            &["--sign-ins", "--scheduled"],
+            &["--sign-ins", "https://store.epicgames.com/p/a"],
             &["https://example.com/p/x"],
             &["--dry-run", "--scheduled"],
             &["--scheduled", "https://store.epicgames.com/p/a"],
@@ -137,6 +153,16 @@ mod tests {
         for address in ["https://www.fab.com/limited-time-free", "https://store.steampowered.com/app/1/A/", "https://www.gog.com/"] {
             assert!(!Trigger::DryRun.may_open(address), "{address}");
             assert!(Trigger::Scheduled.may_open(address) && Trigger::ClaimNow.may_open(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn a_look_at_the_sign_ins_claims_nothing() {
+        let options = parse(&["--sign-ins"]).unwrap();
+        assert_eq!(options, ClaimOptions { trigger: Trigger::SignIns, product: None, message: None });
+        assert_eq!(options.trigger.first_message(false).unwrap()["action"], "recheckLogins");
+        for address in ["https://store.epicgames.com/en-US/p/a", "https://www.fab.com/limited-time-free", "https://www.gog.com/"] {
+            assert!(!options.trigger.may_open(address), "{address}");
         }
     }
 

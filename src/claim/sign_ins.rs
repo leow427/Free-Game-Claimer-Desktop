@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Host, fab};
+use super::options::Trigger;
+use super::{Host, fab, recheck};
 use crate::attempts::{self, Event, PageState, now_ms};
 use crate::pages::{self, Entry};
 use crate::storage::Storage;
@@ -15,9 +16,12 @@ use crate::upstream::{Store, UPSTREAM};
 
 /// By store, when it last said that the user is signed in, in Unix milliseconds.
 pub const SEEN_KEY: &str = "lootnap:signInsSeen";
+const EPIC_SIGN_OUTS_KEY: &str = "local:epicSignOuts";
+const SIGN_OUT_WINDOW_MS: u64 = 14 * 24 * HOUR_MS;
+const MAX_SIGN_OUTS: usize = 10;
 const HOUR_MS: u64 = 60 * 60 * 1000;
-/// A little less than the time between two runs of the schedule a new user gets.
-const LOOK_AFTER_MS: u64 = 5 * HOUR_MS;
+/// In a run that claims too. One that does nothing else asks for a fresher proof (src/claim/recheck.rs).
+const LOOK_AFTER_MS: u64 = recheck::UNSEEN_MS;
 /// For so long "signed in" is believed without a new proof.
 const BELIEVED_MS: u64 = 24 * HOUR_MS;
 /// An hour more for the tray, so that a daily run comes first.
@@ -43,14 +47,31 @@ fn front_page(store: &Store) -> Option<&'static str> {
     }
 }
 
-/// The same, or None while the store is not to be asked.
-fn page_to_open(store: &Store, storage: &Storage, now: u64) -> Option<&'static str> {
+/// Whether the store is not to be asked for now.
+pub fn is_left_alone(store: &Store, storage: &Storage, now: u64) -> bool {
     let refused_at = storage.get(STEAM_REFUSED_KEY).as_str().and_then(attempts::parse_utc);
-    let is_resting = store.id == "steam" && refused_at.is_some_and(|at| at <= now && now - at < STEAM_REST_MS);
-    front_page(store).filter(|_| !is_resting)
+    store.id == "steam" && refused_at.is_some_and(|at| at <= now && now - at < STEAM_REST_MS)
 }
 
-fn login_key(store: &Store) -> String {
+/// The same, or None while the store is not to be asked.
+fn page_to_open(store: &Store, storage: &Storage, now: u64) -> Option<&'static str> {
+    front_page(store).filter(|_| !is_left_alone(store, storage, now))
+}
+
+/// How the background asks a store that has no such page, in page/background.ts.
+fn ask_in_background(store: &Store) -> Option<&'static str> {
+    match store.id.as_str() {
+        "fab" => Some("__lootnap.askFab()"),
+        "prime" => Some("__lootnap.askPrime()"),
+        _ => None,
+    }
+}
+
+pub fn epic() -> &'static Store {
+    UPSTREAM.stores.iter().find(|store| store.platform == attempts::EPIC).expect("Epic is a store")
+}
+
+pub fn login_key(store: &Store) -> String {
     format!("local:{}", store.login_key)
 }
 
@@ -64,16 +85,18 @@ fn is_old(seen: Option<u64>, limit: u64, now: u64) -> bool {
     seen.is_none_or(|at| at > now || now - at >= limit)
 }
 
-/// `is_proven`: this run heard from the store. One that nobody ever signed in to is left alone.
-fn needs_look(is_on: bool, recorded: &Value, seen: Option<u64>, is_proven: bool, now: u64) -> bool {
+/// `is_proven`: this run heard from the store. One that nobody ever signed in to is left alone. `limit`: how old a proof may be.
+fn needs_look(is_on: bool, recorded: &Value, seen: Option<u64>, is_proven: bool, limit: u64, now: u64) -> bool {
     let may_be_signed_in = *recorded == true || recorded.is_null() && seen.is_some();
-    is_on && may_be_signed_in && !is_proven && is_old(seen, LOOK_AFTER_MS, now)
+    is_on && may_be_signed_in && !is_proven && is_old(seen, limit, now)
 }
 
 /// What is recorded after a look, and the store's time in `SEEN_KEY`. `answer`: None if there was none, which proves nothing.
 fn after_look(recorded: &Value, seen: Option<u64>, answer: Option<bool>, now: u64) -> (Value, Option<u64>) {
     match answer {
         Some(true) => (json!(true), Some(now)),
+        // Asked only since its switch went on. The extension takes that for no sign-out either.
+        Some(false) if recorded.is_null() && seen.is_none() => (Value::Null, None),
         Some(false) => (json!(false), None),
         None if !is_old(seen, BELIEVED_MS, now) => (recorded.clone(), seen),
         // The next run is to look again, which it does only where there is a time.
@@ -81,7 +104,7 @@ fn after_look(recorded: &Value, seen: Option<u64>, answer: Option<bool>, now: u6
     }
 }
 
-fn keep_time(storage: &mut Storage, store: &Store, at: Option<u64>) -> io::Result<()> {
+pub fn keep_time(storage: &mut Storage, store: &Store, at: Option<u64>) -> io::Result<()> {
     storage.update(SEEN_KEY, |storage| {
         let mut times = storage.get(SEEN_KEY).as_object().cloned().unwrap_or_default();
         match at {
@@ -95,13 +118,44 @@ fn keep_time(storage: &mut Storage, store: &Store, at: Option<u64>) -> io::Resul
 
 /// The store has just said whether the user is signed in.
 pub fn note(storage: &mut Storage, store: &Store, is_signed_in: bool, now: u64) -> io::Result<()> {
-    keep_time(storage, store, is_signed_in.then_some(now))
+    keep_time(storage, store, is_signed_in.then_some(now))?;
+    recheck::note_asked(storage, store)
 }
 
-/// Whether a run is at it, or starts within the hour (`schedule::may_start`), so that nothing has to expire before it. After one
-/// that failed none is due for a while (`schedule::is_run_due`), so runs that keep failing hold nothing up.
-pub fn is_proof_coming(is_running: bool, is_automatic: bool, is_due: bool) -> bool {
-    is_running || is_automatic && is_due
+/// Whether `new`, before it is written, ends a sign-in that was known. Said again, it ends none.
+pub fn is_sign_out(storage: &Storage, key: &str, new: &Value) -> bool {
+    *new == false && *storage.get(key) == true || is_unheard_sign_out(storage, key, new)
+}
+
+/// As upstream's background counts one for its hint that Epic keeps signing the user out: `withSignOut` in utils/epicSignOuts.ts. For a
+/// store's window, where that does not run. In a run it hears of each (`Host::announce`).
+pub fn count_sign_out(storage: &mut Storage, now: u64) -> io::Result<()> {
+    storage.update(EPIC_SIGN_OUTS_KEY, |storage| {
+        let is_kept = |at: &&Value| at.as_str().and_then(attempts::parse_utc).is_some_and(|at| at <= now && now - at < SIGN_OUT_WINDOW_MS);
+        let kept = storage.get(EPIC_SIGN_OUTS_KEY).as_array().into_iter().flatten().filter(is_kept).cloned();
+        let all: Vec<Value> = kept.chain([json!(attempts::format_utc(now))]).collect();
+        json!(all[all.len().saturating_sub(MAX_SIGN_OUTS)..])
+    })?;
+    Ok(())
+}
+
+/// What may bring a proof before "signed in" expires.
+#[derive(Clone, Copy, Default)]
+pub struct Runs {
+    /// One is at it.
+    pub is_running: bool,
+    /// One starts within the hour (`schedule::may_start`).
+    pub is_coming: bool,
+    /// When the last one that is over had started.
+    pub last: Option<u64>,
+}
+
+impl Runs {
+    /// Whether a proof of `seen`, too old by now, is believed until the next run. One that has started since it was too old brought no
+    /// other, and the next may end in the same way.
+    fn hold(self, seen: u64) -> bool {
+        self.is_running || self.is_coming && self.last.is_none_or(|start| start < seen + EXPIRES_AFTER_MS)
+    }
 }
 
 /// Upstream counts a sign-out only where it was told of the sign-in, and never heard that the tray no longer knew. Before `new` is
@@ -112,17 +166,17 @@ pub fn is_unheard_sign_out(storage: &Storage, key: &str, new: &Value) -> bool {
 }
 
 /// For the tray, whatever the settings say of when a run comes: one may fail, or be weeks away.
-pub fn forget_outdated(storage: &mut Storage, is_proof_coming: bool, now: u64) -> io::Result<()> {
+pub fn forget_outdated(storage: &mut Storage, runs: Runs, now: u64) -> io::Result<()> {
     let is_signed_in = |store: &&Store| *storage.get(&login_key(store)) == true;
-    let stores: Vec<&Store> = UPSTREAM.stores.iter().filter(|store| !is_proof_coming && is_signed_in(store)).collect();
+    let stores: Vec<&Store> = UPSTREAM.stores.iter().filter(is_signed_in).collect();
     for store in stores {
         match seen_at(storage, store).filter(|at| *at <= now) {
             // From before Lootnap kept the time, or the clock was set back. The next run looks.
-            None => keep_time(storage, store, Some(now.saturating_sub(LOOK_AFTER_MS)))?,
-            Some(at) if now - at >= EXPIRES_AFTER_MS => {
+            None if !runs.is_running => keep_time(storage, store, Some(now.saturating_sub(LOOK_AFTER_MS)))?,
+            Some(at) if now - at >= EXPIRES_AFTER_MS && !runs.hold(at) => {
                 storage.swap(&login_key(store), &json!(true), Value::Null)?;
             }
-            Some(_) => {}
+            _ => {}
         }
     }
     Ok(())
@@ -168,7 +222,7 @@ pub struct SignIns {
 
 struct Look {
     store: &'static Store,
-    /// None: Fab's, until its own page is needed. The background asks it.
+    /// None: the background asks, always for Prime Gaming and until its own page is needed for Fab.
     window: Option<u64>,
     since: Instant,
     probed_at: Option<Instant>,
@@ -225,6 +279,12 @@ impl SignIns {
         }
     }
 
+    pub fn note_prime_signed_out(&mut self) {
+        if self.open.as_ref().is_some_and(|look| look.store.id == "prime") {
+            self.answer(false);
+        }
+    }
+
     /// What the page in that tab looks like. `is_usable`: it has loaded, or never finishes.
     pub fn note_page(&mut self, tab: u64, page: &PageState, is_usable: bool) {
         let Some(look) = self.open.as_mut().filter(|look| look.window == Some(tab)) else {
@@ -261,6 +321,7 @@ impl Host {
     /// Once upstream is done, in each turn of the run's loop. True: there is nothing left to look at.
     pub fn look_at_sign_ins(&mut self) -> bool {
         if self.sign_ins.due.is_none() {
+            self.has_asked = Some(!self.asked_hosts.is_empty());
             let due = self.sign_ins_to_look_at();
             if !due.is_empty() {
                 // As at the end of a run. A look's page is never open beside another.
@@ -289,28 +350,41 @@ impl Host {
             return VecDeque::new();
         }
         let now = now_ms();
+        let limit = if self.trigger == Trigger::SignIns { recheck::FRESH_MS } else { LOOK_AFTER_MS };
         let is_due = |store: &&Store| {
             let (recorded, is_proven) = (self.storage.get(&login_key(store)), self.sign_ins.proven.contains(store.id.as_str()));
-            needs_look(store.is_switched_on(&self.storage), recorded, seen_at(&self.storage, store), is_proven, now)
+            let is_on = store.is_switched_on(&self.storage);
+            let is_wanted = is_on && !is_proven && recheck::is_wanted(&self.storage, store);
+            is_wanted || needs_look(is_on, recorded, seen_at(&self.storage, store), is_proven, limit, now)
         };
         let mut due: Vec<&Store> = UPSTREAM.stores.iter().filter(is_due).collect();
-        // Last: upstream asks Fab again for a while when it does not answer, which would open its page beside the next store's.
-        due.sort_by_key(|store| store.platform == fab::FAB);
+        // Last: upstream asks these again for a while when they do not answer, which would open a page beside the next store's.
+        due.sort_by_key(|store| ask_in_background(store).is_some());
         due.into()
     }
 
+    /// Each stays for a while after its answer. A look's page is never open beside another.
+    fn close_unused_request_tabs(&mut self) {
+        let is_unused = |id: &u64| !self.open_calls.values().any(|call| call.tab == *id);
+        let unused: Vec<u64> = self.tabs.iter().filter(|(id, tab)| tab.fetches_for.is_some() && is_unused(id)).map(|(id, _)| *id).collect();
+        unused.into_iter().for_each(|id| self.close_tab(id));
+    }
+
     fn start_look(&mut self, store: &'static Store) {
+        self.close_unused_request_tabs();
         let window = match page_to_open(store, &self.storage, now_ms()) {
             Some(page) => match self.open_look(page, &store.registrations()) {
                 Some(id) => Some(id),
                 None => return self.end_look(store, None),
             },
-            None if store.platform == fab::FAB => {
-                self.eval_in_background("__lootnap.askFab()");
-                None
-            }
-            // Prime Gaming's lookup records both answers, so it did not work. Or Steam is left alone.
-            None => return self.record_look(store, None),
+            None => match ask_in_background(store) {
+                Some(ask) => {
+                    self.eval_in_background(ask);
+                    None
+                }
+                // Steam is left alone.
+                None => return self.record_look(store, None),
+            },
         };
         self.sign_ins.open = Some(Look::new(store, window));
     }
@@ -354,7 +428,7 @@ impl Host {
         let Some(look) = &mut self.sign_ins.open else {
             return;
         };
-        // Upstream records Fab's "signed in" itself, and nothing had proved it before the look.
+        // Upstream records itself what its background hears, and nothing had proved it before the look.
         let is_recorded = self.sign_ins.proven.contains(look.store.id.as_str());
         let answer = look.answer.or(self.storage.get(&login_key(look.store)).as_bool().filter(|_| is_recorded));
         // Closed, or its page crashed.
@@ -391,19 +465,20 @@ impl Host {
 
     /// A renewal that a look started has failed.
     pub fn note_not_renewed(&mut self) {
-        let epic = UPSTREAM.stores.iter().find(|store| store.platform == attempts::EPIC).expect("Epic is a store");
-        self.record_look(epic, Some(false));
+        self.record_look(epic(), Some(false));
     }
 
     fn record_look(&mut self, store: &'static Store, answer: Option<bool>) {
+        self.looked_at = Some(Instant::now());
         let key = login_key(store);
         let before = self.storage.get(&key).clone();
         let (recorded, seen) = after_look(&before, seen_at(&self.storage, store), answer, now_ms());
-        if answer == Some(false) {
+        if recorded == false {
             self.sign_ins.signed_out.push(&store.platform);
         }
         let stored = if recorded == before { Ok(Value::Null) } else { self.store_for_page(&key, recorded) };
-        if let Err(error) = stored.and_then(|_| keep_time(&mut self.storage, store, seen).map_err(|error| error.to_string())) {
+        let kept = |storage: &mut Storage| keep_time(storage, store, seen).and_then(|()| recheck::note_asked(storage, store));
+        if let Err(error) = stored.and_then(|_| kept(&mut self.storage).map_err(|error| error.to_string())) {
             let _ = writeln!(std::io::stderr(), "lootnap: could not save {key}: {error}");
         }
     }
@@ -432,15 +507,15 @@ mod tests {
     #[test]
     fn a_sign_in_without_a_recent_proof_needs_a_look() {
         let old = Some(NOW - LOOK_AFTER_MS);
-        assert!(needs_look(true, &json!(true), old, false, NOW));
-        assert!(needs_look(true, &json!(true), None, false, NOW), "from before Lootnap kept the time");
-        assert!(needs_look(true, &Value::Null, old, false, NOW), "an earlier look got no answer");
-        assert!(needs_look(true, &json!(true), Some(NOW + HOUR_MS), false, NOW), "the clock was set back");
-        assert!(!needs_look(true, &json!(true), Some(NOW - LOOK_AFTER_MS + 1), false, NOW));
-        assert!(!needs_look(false, &json!(true), old, false, NOW), "switched off");
-        assert!(!needs_look(true, &json!(false), old, false, NOW), "known already");
-        assert!(!needs_look(true, &json!(true), old, true, NOW), "this run heard from it");
-        assert!(!needs_look(true, &Value::Null, None, false, NOW), "nobody ever signed in there");
+        assert!(needs_look(true, &json!(true), old, false, LOOK_AFTER_MS, NOW));
+        assert!(needs_look(true, &json!(true), None, false, LOOK_AFTER_MS, NOW), "from before Lootnap kept the time");
+        assert!(needs_look(true, &Value::Null, old, false, LOOK_AFTER_MS, NOW), "an earlier look got no answer");
+        assert!(needs_look(true, &json!(true), Some(NOW + HOUR_MS), false, LOOK_AFTER_MS, NOW), "the clock was set back");
+        assert!(!needs_look(true, &json!(true), Some(NOW - LOOK_AFTER_MS + 1), false, LOOK_AFTER_MS, NOW));
+        assert!(!needs_look(false, &json!(true), old, false, LOOK_AFTER_MS, NOW), "switched off");
+        assert!(!needs_look(true, &json!(false), old, false, LOOK_AFTER_MS, NOW), "known already");
+        assert!(!needs_look(true, &json!(true), old, true, LOOK_AFTER_MS, NOW), "this run heard from it");
+        assert!(!needs_look(true, &Value::Null, None, false, LOOK_AFTER_MS, NOW), "nobody ever signed in there");
     }
 
     #[test]
@@ -460,7 +535,7 @@ mod tests {
     fn a_sign_in_nobody_knows_any_more_is_looked_at_again() {
         let (recorded, seen) = after_look(&json!(true), None, None, NOW);
         assert_eq!(recorded, Value::Null);
-        assert!(needs_look(true, &recorded, seen, false, NOW));
+        assert!(needs_look(true, &recorded, seen, false, LOOK_AFTER_MS, NOW));
     }
 
     #[test]
@@ -503,7 +578,7 @@ mod tests {
             // GOG is switched off, and Epic on: that makes no difference.
             let logins = ["local:epicLoggedIn", "local:gogLoggedIn"].map(|key| (key, json!(true)));
             let mut storage = storage(&logins.into_iter().chain([(SEEN_KEY, seen)]).collect::<Vec<_>>());
-            forget_outdated(&mut storage, is_running, NOW).unwrap();
+            forget_outdated(&mut storage, Runs { is_running, ..Runs::default() }, NOW).unwrap();
             let logins = [storage.get("local:epicLoggedIn").clone(), storage.get("local:gogLoggedIn").clone()];
             (logins, storage.get(SEEN_KEY).clone())
         };
@@ -520,7 +595,7 @@ mod tests {
         const MINUTE_MS: u64 = HOUR_MS / 60;
         let after = |is_active: bool, is_due: bool| {
             let mut storage = storage(&[("local:epicLoggedIn", json!(true)), (SEEN_KEY, json!({ "epic": NOW - EXPIRES_AFTER_MS }))]);
-            forget_outdated(&mut storage, is_proof_coming(false, is_active, is_due), NOW).unwrap();
+            forget_outdated(&mut storage, Runs { is_coming: is_active && is_due, ..Runs::default() }, NOW).unwrap();
             storage.get("local:epicLoggedIn").clone()
         };
         let alarm = json!([{ "name": "check", "scheduledTime": NOW - 2 * 24 * HOUR_MS, "periodInMinutes": 360 }]);
@@ -534,8 +609,68 @@ mod tests {
         let failed_at = NOW - MINUTE_MS;
         let left = schedule::after_failed_run(alarms.clone(), &alarms, false, failed_at);
         assert_eq!(after(true, schedule::is_run_due(&left, false, Some(NOW - HOUR_MS), NOW)), Value::Null);
-        assert!(is_proof_coming(true, false, false), "a run is at it");
-        assert!(!is_proof_coming(false, true, false));
+    }
+
+    #[test]
+    fn runs_that_die_again_and_again_keep_no_old_sign_in() {
+        const MINUTE_MS: u64 = HOUR_MS / 60;
+        let alarms = schedule::alarms(&json!([{ "name": "check", "scheduledTime": NOW - HOUR_MS, "periodInMinutes": 360 }]));
+        let mut storage = storage(&[("local:epicLoggedIn", json!(true)), (SEEN_KEY, json!({ "epic": NOW - EXPIRES_AFTER_MS }))]);
+        // Each ends without its summary, so nothing moves the alarm, and lasts for longer than the tray waits between two.
+        for n in 0..5 {
+            let start = NOW + n * 20 * MINUTE_MS;
+            let last = (n > 0).then(|| start - 20 * MINUTE_MS);
+            forget_outdated(&mut storage, Runs { is_running: true, is_coming: false, last }, start + MINUTE_MS).unwrap();
+            assert_eq!(*storage.get("local:epicLoggedIn") == true, n == 0, "only the first one may find out");
+            let is_due = schedule::is_run_due(&alarms, false, Some(start), start + 20 * MINUTE_MS);
+            assert!(is_due, "the next one starts at once");
+            forget_outdated(&mut storage, Runs { is_running: false, is_coming: is_due, last: Some(start) }, start + 20 * MINUTE_MS).unwrap();
+        }
+        assert_eq!(storage.get("local:epicLoggedIn"), &Value::Null);
+    }
+
+    #[test]
+    fn a_run_from_before_the_sign_in_was_too_old_takes_nothing_from_the_next() {
+        let runs = |last: Option<u64>| Runs { is_running: false, is_coming: true, last };
+        let seen = NOW - 60 * HOUR_MS;
+        assert!(runs(None).hold(seen) && runs(Some(NOW - 50 * HOUR_MS)).hold(seen), "just awake after a weekend");
+        assert!(!runs(Some(NOW - HOUR_MS)).hold(seen), "it had its chance");
+        assert!(!Runs { is_coming: false, ..runs(None) }.hold(seen));
+    }
+
+    #[test]
+    fn an_epic_sign_out_is_counted_once_and_as_upstream_does() {
+        const EPIC: &str = "local:epicLoggedIn";
+        let mut storage = storage(&[(EPIC, json!(true))]);
+        assert!(is_sign_out(&storage, EPIC, &json!(false)) && !is_sign_out(&storage, EPIC, &json!(true)));
+        storage.set(EPIC, Value::Null).unwrap();
+        assert!(!is_sign_out(&storage, EPIC, &json!(false)), "nobody ever signed in");
+        storage.set(SEEN_KEY, json!({ "epic": NOW })).unwrap();
+        assert!(is_sign_out(&storage, EPIC, &json!(false)), "the window put it aside");
+        storage.set(EPIC, json!(false)).unwrap();
+        note(&mut storage, store("epic"), false, NOW).unwrap();
+        assert!(!is_sign_out(&storage, EPIC, &json!(false)), "said again");
+        storage.set(EPIC, Value::Null).unwrap();
+        assert!(!is_sign_out(&storage, EPIC, &json!(false)), "upstream asks anew");
+
+        let old = attempts::format_utc(NOW - SIGN_OUT_WINDOW_MS);
+        let kept: Vec<String> = (1..=12).rev().map(|hours| attempts::format_utc(NOW - hours * HOUR_MS)).collect();
+        storage.set(EPIC_SIGN_OUTS_KEY, json!([vec![old, "x".into()], kept.clone()].concat())).unwrap();
+        count_sign_out(&mut storage, NOW).unwrap();
+        let expected = [&kept[3..], &[attempts::format_utc(NOW)]].concat();
+        assert_eq!(*storage.get(EPIC_SIGN_OUTS_KEY), json!(expected));
+
+        let source = include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/epicSignOuts.ts");
+        assert!(source.contains("EPIC_SIGN_OUTS_KEY = \"epicSignOuts\"") && source.contains("WINDOW_MS = 14 * 24 * 60 * 60_000") && source.contains("MAX_KEPT = 10"));
+        let background = include_str!("../../upstream/wxt-dev-wxt/entrypoints/background.ts");
+        assert!(background.contains("if (epicLogin?.oldValue === true && epicLogin.newValue === false) await this.recordEpicSignOut();"));
+    }
+
+    #[test]
+    fn a_store_just_switched_on_is_not_told_as_signed_out() {
+        assert_eq!(after_look(&Value::Null, None, Some(false), NOW), (Value::Null, None), "nobody ever signed in there");
+        assert_eq!(after_look(&json!(false), None, Some(false), NOW), (json!(false), None));
+        assert_eq!(after_look(&json!(false), None, Some(true), NOW), (json!(true), Some(NOW)));
     }
 
     #[test]
@@ -598,11 +733,11 @@ mod tests {
     fn a_sign_in_without_a_time_gets_one_that_the_next_run_looks_at() {
         for (seen, why) in [(json!({ "gog": NOW }), "from before Lootnap kept the time"), (json!({ "epic": NOW + 1, "gog": NOW }), "the clock was set back")] {
             let mut storage = storage(&[("local:epicLoggedIn", json!(true)), (SEEN_KEY, seen)]);
-            forget_outdated(&mut storage, false, NOW).unwrap();
+            forget_outdated(&mut storage, Runs::default(), NOW).unwrap();
             assert_eq!(storage.get("local:epicLoggedIn"), true, "{why}");
             assert_eq!(storage.get(SEEN_KEY), &json!({ "epic": NOW - LOOK_AFTER_MS, "gog": NOW }), "{why}");
-            assert!(needs_look(true, &json!(true), seen_at(&storage, store("epic")), false, NOW), "{why}");
-            forget_outdated(&mut storage, false, NOW + EXPIRES_AFTER_MS - LOOK_AFTER_MS).unwrap();
+            assert!(needs_look(true, &json!(true), seen_at(&storage, store("epic")), false, LOOK_AFTER_MS, NOW), "{why}");
+            forget_outdated(&mut storage, Runs::default(), NOW + EXPIRES_AFTER_MS - LOOK_AFTER_MS).unwrap();
             assert_eq!(storage.get("local:epicLoggedIn"), &Value::Null, "no run came: {why}");
         }
     }
@@ -612,7 +747,7 @@ mod tests {
         for login in [json!(false), Value::Null] {
             for seen in [Value::Null, json!({ "epic": 0 })] {
                 let mut storage = storage(&[("local:epicLoggedIn", login.clone()), (SEEN_KEY, seen.clone())]);
-                forget_outdated(&mut storage, false, NOW).unwrap();
+                forget_outdated(&mut storage, Runs::default(), NOW).unwrap();
                 assert_eq!((storage.get("local:epicLoggedIn"), storage.get(SEEN_KEY)), (&login, &seen));
             }
         }
@@ -658,6 +793,16 @@ mod tests {
     }
 
     #[test]
+    fn prime_gamings_word_counts_for_its_own_look_only() {
+        for (id, answer) in [("prime", Some(false)), ("fab", None)] {
+            let mut sign_ins = SignIns { open: Some(Look::new(store(id), None)), ..SignIns::default() };
+            sign_ins.note_prime_signed_out();
+            assert_eq!(sign_ins.open.unwrap().answer, answer, "{id}");
+        }
+        SignIns::default().note_prime_signed_out();
+    }
+
+    #[test]
     fn a_looks_page_has_a_script_that_says_whether_the_user_is_signed_in() {
         let with_page: Vec<&str> = UPSTREAM.stores.iter().filter(|store| front_page(store).is_some()).map(|store| store.id.as_str()).collect();
         assert_eq!(with_page, ["epic", "steam", "gog", "indiegala"]);
@@ -687,6 +832,33 @@ mod tests {
         assert_eq!(STEAM_REST_MS, 23 * 60 * 60_000);
         assert!(upstream.contains("STEAM_REFUSAL_PAUSE_MS = 23 * 60 * 60_000;"));
         assert!(upstream.contains("return age >= 0 && age < STEAM_REFUSAL_PAUSE_MS ?"));
+    }
+
+    #[test]
+    fn every_store_can_be_asked() {
+        for store in &UPSTREAM.stores {
+            assert!(front_page(store).is_some() != ask_in_background(store).is_some(), "{}", store.id);
+        }
+    }
+
+    #[test]
+    fn prime_gaming_is_asked_as_upstreams_check_does() {
+        let page = include_str!("../../page/background.ts");
+        let known = page.split_once("{ __lootnap: {").unwrap().1.split_once('}').unwrap().0;
+        assert!(known.split(',').any(|name| name.trim() == "askPrime"));
+        // Git gives Windows other line ends.
+        let upstream = include_str!("../../upstream/wxt-dev-wxt/entrypoints/background.ts").replace('\r', "");
+        let check = upstream.split_once("async checkPrimeGaming(").unwrap().1.split_once("\n  },").unwrap().0;
+        for step in [
+            "const lunaOrigin = await this.lunaSiteOrigin();",
+            "lookup = await this.loadPrimeLookup(lunaOrigin);",
+            "const ungrantedSite = lookup && lunaOrigin === LUNA_ORIGIN ? await this.ungrantedLunaSite() : null;",
+            "if (ungrantedSite && lookup?.status === \"signed-out\") {",
+            "await recordLoginState(Platforms.PrimeGaming, false);",
+            "await setStorageItem(PRIME_MEMBERSHIP_KEY, null);",
+        ] {
+            assert!(check.contains(step), "{step}");
+        }
     }
 
     #[test]

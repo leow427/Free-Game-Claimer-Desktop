@@ -37,8 +37,6 @@ it only when a captcha or a store needs them; and when updates reach them. What 
   `renewal_ended` with `renewed: true`. Open is whether Epic's store shows its security check again, which a hidden window cannot pass.
 - [ ] **See a look find out at a real store that a sign-in has ended** ([signed-in.md](signed-in.md)). The log has `sign_in_checked` with `signed_in`: false, and the user
   gets a notification. Open is also whether the front pages of Steam and GOG renew a sign-in by themselves.
-- [ ] **A run that dies again and again.** If each one ends without its summary, more than 15 minutes after it was due, the check stays due, and then the tray takes back no old
-  "Signed in". Never seen.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.
 - [ ] **See the pacing rules work live:** Epic checkouts 3 hours apart, a 24-hour giveaway tried again the same day, Epic's
   "Just a moment…" check waited out.
@@ -170,7 +168,7 @@ Solved, but each cost time and could again.
 **Sign-ins**
 
 - `local:epicLoggedIn: true` says what the last Epic page showed, not that the session is alive; the other stores' keys are the same. Upstream's look-ups for Steam, GOG
-  and IndieGala only ever record "signed in". Since 0.4.1 each check looks for itself where it has no recent proof, and the time of the last one is in
+  and IndieGala only ever record "signed in". So Lootnap asks for itself, also when the window opens, and the time of the last proof is in
   `lootnap:signInsSeen` ([signed-in.md](signed-in.md)).
 - Steam's and IndieGala's sign-in pages do not say that a visitor is signed out, so upstream's scripts record nothing there. Lootnap forgets an old "signed in" when a
   sign-in window opens.

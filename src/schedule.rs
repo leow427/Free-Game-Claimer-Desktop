@@ -158,9 +158,27 @@ pub fn may_start(is_asked: bool, awake_for: Option<Duration>, is_online: bool, h
     is_asked || (awake_for.is_none_or(|awake| awake >= AWAKE_FOR) && (is_online || held_for >= OFFLINE_LIMIT))
 }
 
-/// Between two looks at both clocks: the wall clock's step and `Instant`'s, which on macOS stands still during sleep
-/// (std uses CLOCK_UPTIME_RAW).
-// shortcut: on Windows `Instant` goes on during sleep, so no sleep is seen; ask the system once Lootnap is tried there.
+/// A clock that stands still during sleep. `Instant` does on macOS and Linux (std uses CLOCK_UPTIME_RAW and CLOCK_MONOTONIC).
+#[cfg(not(target_os = "windows"))]
+pub fn awake_time() -> Duration {
+    static START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+    START.elapsed()
+}
+
+#[cfg(target_os = "windows")]
+pub fn awake_time() -> Duration {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn QueryUnbiasedInterruptTime(time: *mut u64) -> i32;
+    }
+    let mut time = 0;
+    // SAFETY: the number outlives the call, which fails for no other reason than a null pointer.
+    unsafe { QueryUnbiasedInterruptTime(&mut time) };
+    // It counts in steps of 100 nanoseconds.
+    Duration::from_micros(time / 10)
+}
+
+/// Between two looks at both clocks: the steps of the wall clock and of `awake_time`.
 pub fn has_slept(wall: Duration, awake: Duration) -> bool {
     wall.saturating_sub(awake) > SLEPT_FOR
 }
@@ -200,10 +218,16 @@ pub fn is_online() -> bool {
     read("route").map_or(true, |ipv4| has_way_out(&ipv4, &read("ipv6_route").unwrap_or_default()))
 }
 
-// shortcut: always taken as online, ask the system if a check without a network bothers someone there.
+/// Also true where only a virtual network of the computer's own is up: Windows then knows of a connection.
 #[cfg(target_os = "windows")]
 pub fn is_online() -> bool {
-    true
+    #[link(name = "wininet")]
+    unsafe extern "system" {
+        fn InternetGetConnectedState(flags: *mut u32, reserved: u32) -> i32;
+    }
+    let mut flags = 0;
+    // SAFETY: the flags outlive the call, and the second number has to be 0.
+    unsafe { InternetGetConnectedState(&mut flags, 0) != 0 }
 }
 
 /// Whether one of Linux's routes leads to any address, as on every network that has the internet behind it.
@@ -320,6 +344,14 @@ mod tests {
         assert!(!has_slept(tick + Duration::from_secs(10), tick));
         assert!(has_slept(tick + Duration::from_secs(11), tick));
         assert!(!has_slept(Duration::ZERO, tick), "the clock was set back");
+    }
+
+    #[test]
+    fn the_clock_for_it_goes_on_while_the_computer_is_awake() {
+        let before = awake_time();
+        std::thread::sleep(Duration::from_millis(60));
+        let step = awake_time() - before;
+        assert!(step >= Duration::from_millis(40) && step < Duration::from_secs(10), "{step:?}");
     }
 
     #[test]

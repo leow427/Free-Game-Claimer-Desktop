@@ -626,8 +626,9 @@ The owner asked for a window that looks like the extension, as light and fast as
 - **Links:** Log in opens Lootnap's sign-in window, also when clicked during a run: the tray opens each one asked for when
   the run has ended. Donate, Contact and the GitHub link go to Lootnap's developer and repository, not upstream's (the
   owner's decision). Upstream's buttons for a problem open Lootnap's own form, see "Bug reports". Other https links open in the default browser.
-- **Left out:** upstream's sign-in recheck when the popup opens (`recheckLogins`), which would need a webview for
-  each store; and upstream's translations, since the rest of Lootnap is English only.
+- **The extension's recheck of the sign-ins when its popup opens** (`recheckLogins`) was left out until Dec 30 2026. Now a run of its own does
+  it, for every store and not only those that are not signed in, also while the window stays open ([signed-in.md](signed-in.md)).
+- **Left out:** upstream's translations, since the rest of Lootnap is English only.
 
 Measured on a release build: the window has its content 314 to 328 ms after launch (about 1 s the first time). The
 window's process uses 38 MB, WebKit's helper processes not counted. The tray uses 23 MB, 24 MB before this change.

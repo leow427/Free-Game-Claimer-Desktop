@@ -24,6 +24,8 @@ use tauri::window::Color;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalRect, PhysicalSize, RunEvent, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::attempts::{self, now_ms};
+use crate::claim::recheck::{self, Asking, CHECKING_KEY};
+use crate::claim::sign_ins;
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::sign_in_url;
@@ -31,7 +33,7 @@ use crate::server::window::ServerPage;
 use crate::storage::{BADGE_KEY, Change, INSTALLED_KEY, LAST_RUN_KEY, Storage, write_private};
 use crate::store_window::{self, SCHEME};
 use crate::tray::View;
-use crate::upstream::{UPSTREAM, https_host, store_host};
+use crate::upstream::{Store, UPSTREAM, https_host, store_host};
 use crate::{autostart, container, news, notify, report, server, tray};
 
 /// From the tray.
@@ -61,6 +63,7 @@ pub struct State {
     pub signing_in: Option<String>,
     /// None where there is no such thing (src/autostart.rs).
     pub starts_at_login: Option<bool>,
+    pub asking: Asking,
 }
 
 pub const WINDOW: &str = "main";
@@ -101,6 +104,11 @@ pub enum WindowEvent {
     /// See `Word::Finished`.
     #[cfg(unix)]
     Finished,
+    /// The user comes to Lootnap's own window.
+    LookedAt,
+    /// A page of the container's has lost its connection: closed, or behind another.
+    #[cfg(unix)]
+    Left,
     Connection,
 }
 
@@ -163,7 +171,9 @@ impl Shown {
         let starts_at_login = autostart::is_on(&app.config().identifier);
         match server::connection(data_dir(log_path)) {
             None => {
-                let state = State { starts_at_login, ..State::default() };
+                // Until the tray's first word, or an old "Signed in" would show for a moment.
+                let asking = Asking { may_start: schedule::is_online(), ..Asking::default() };
+                let state = State { starts_at_login, asking, ..State::default() };
                 Shown::Own(Box::new(MainWindow::new(Some(app.clone()), open_storage(), log_path.into(), state)))
             }
             Some(connection) => Shown::Server(Box::new(ServerPage::new(app, connection, starts_at_login, data_dir(log_path)))),
@@ -299,6 +309,12 @@ pub fn run(context: tauri::Context, open_storage: impl Fn() -> Storage + Send + 
             #[cfg(target_os = "linux")]
             let builder = builder.data_directory(profile_dir(&handle)?);
             let window = builder.build()?;
+            let looks = events.clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::Focused(true) = event {
+                    let _ = looks.send(WindowEvent::LookedAt);
+                }
+            });
             listen_to_tray(window.clone(), events);
             std::thread::spawn(move || {
                 loop {
@@ -390,10 +406,7 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
                     if window.is_visible().is_ok() {
                         let _ = tell_tray("shown");
                     }
-                    if word == Word::Show {
-                        return;
-                    }
-                    WindowEvent::Report
+                    if word == Word::Show { WindowEvent::LookedAt } else { WindowEvent::Report }
                 }
                 Word::Finished => {
                     if !window.is_focused().unwrap_or(false) {
@@ -437,9 +450,10 @@ fn page_values(storage: &Storage) -> Map<String, Value> {
     values
 }
 
-/// What the page starts with. The switch for Start at login would show off until the tray's first word.
-fn first_values(storage: &Storage, state: &State) -> Map<String, Value> {
+/// What the page starts with. The switch for Start at login would show off until the tray's first word. The user has just come to look.
+fn first_values(storage: &Storage, state: &State, now: u64) -> Map<String, Value> {
     let mut values = page_values(storage);
+    values.insert(CHECKING_KEY.into(), json!(recheck::checking(storage, &state.asking, Some(now), now)));
     values.insert(STARTS_AT_LOGIN_KEY.into(), json!(state.starts_at_login));
     values
 }
@@ -452,6 +466,18 @@ fn login_values<'a>(storage: &'a Storage, signing_in: Option<&'a str>) -> impl I
         let value = storage.get(&key).clone();
         let is_known = value == false && signing_in == Some(&store.id);
         (key, if is_known { Value::Null } else { value })
+    })
+}
+
+/// A store in the menu of the container's page. Not from the tray's menu, which comes later: an old "Signed in" would show between
+/// "Checking…" and the answer.
+fn store_values(storage: &Storage, store: &Store, signing_in: Option<&str>, checking: &[&str]) -> Value {
+    let recorded = storage.get(&sign_ins::login_key(store));
+    json!({
+        "id": store.id, "name": store.platform, "signedIn": recorded, "isOn": store.is_switched_on(storage),
+        "isSigningIn": signing_in == Some(&store.id), "isChecking": checking.contains(&store.platform.as_str()),
+        // The user was signed in, and the store has not said for long whether that is still so. None and no time: nobody ever signed in.
+        "isUnknown": recorded.is_null() && sign_ins::seen_at(storage, store).is_some(),
     })
 }
 
@@ -491,6 +517,14 @@ struct MainWindow {
     /// Every key a page may have a value of, also one that has gone since.
     known_keys: BTreeSet<String>,
     state: State,
+    /// Of Lootnap's own window, by the page's word: neither minimized nor covered where the system tells the page.
+    is_page_visible: bool,
+    /// Since when the user can see it. In the container it is one of the pages.
+    looking_since: Option<u64>,
+    /// What the tray knows of that.
+    is_look_told: Option<bool>,
+    /// What the page shows as "Checking…".
+    checking: Vec<&'static str>,
     /// What the page shows of the schedule.
     next_check: String,
     /// An answer from before the page could show it.
@@ -518,6 +552,10 @@ impl MainWindow {
             storage,
             log_path,
             state,
+            is_page_visible: true,
+            looking_since: None,
+            is_look_told: None,
+            checking: Vec::new(),
             next_check: String::new(),
             unsaid: None,
             is_report_asked: false,
@@ -534,7 +572,7 @@ impl MainWindow {
     fn start_script(&self, page: &str) -> String {
         let is_web = self.app.is_none();
         let values = [
-            ("Storage", json!(first_values(&self.storage, &self.state))),
+            ("Storage", json!(first_values(&self.storage, &self.state, now_ms()))),
             ("Page", json!(page)),
             ("GiftBox", json!((!is_web).then_some(notify::GIFT_BOX))),
             ("StartsAtLogin", json!(self.state.starts_at_login)),
@@ -566,6 +604,8 @@ impl MainWindow {
                     self.pages.push(page);
                     self.told = [Value::Null, Value::Null];
                     self.next_check.clear();
+                    self.look_anew();
+                    self.tell_checking();
                     let finished = self.show_all();
                     self.show_state();
                     let said: Vec<String> = finished.into_iter().chain(self.unsaid.take()).collect();
@@ -600,18 +640,68 @@ impl MainWindow {
                     }
                 }
                 Ok(WindowEvent::Report) => self.open_report(),
+                Ok(WindowEvent::LookedAt) => {
+                    self.is_page_visible = true;
+                    self.look_anew();
+                }
+                #[cfg(unix)]
+                Ok(WindowEvent::Left) => {
+                    // The one that is gone cannot take it, and says nothing to the others.
+                    self.tell("storageChanged", &[json!({})]);
+                }
                 Ok(WindowEvent::Connection) if server::connection(data_dir(&self.log_path)).is_some() => return,
                 Ok(WindowEvent::Connection) => {}
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
+            self.note_look();
             self.show_changes();
+            self.show_checking();
             self.show_next_check();
             if self.app.is_none() {
                 self.show_menu();
                 self.show_desktop();
             }
         }
+    }
+
+    /// Whether the user can see it, as far as the system says. What covers a window only macOS does.
+    fn is_visible(&self) -> bool {
+        match &self.app {
+            // A page in a browser is only connected while it is visible (page/web-live.ts).
+            None => !self.pages.is_empty(),
+            // The page hears nothing of it on Windows: wry leaves a minimized window's page visible.
+            Some(app) => {
+                let is_minimized = || app.get_webview_window(WINDOW).is_some_and(|window| window.is_minimized().unwrap_or(false));
+                self.is_page_visible && (cfg!(target_os = "macos") || !is_minimized())
+            }
+        }
+    }
+
+    /// The user has come to look, also at what was visible already: every store without a fresh proof is asked at once.
+    fn look_anew(&mut self) {
+        self.is_look_told = None;
+    }
+
+    fn note_look(&mut self) {
+        let is_visible = self.is_visible();
+        if self.is_look_told != Some(is_visible) {
+            self.is_look_told = Some(is_visible);
+            self.looking_since = is_visible.then(now_ms);
+            let _ = tell_tray(if is_visible { "looked-at" } else { "left-alone" });
+        }
+    }
+
+    fn show_checking(&mut self) {
+        let checking = recheck::checking(&self.storage, &self.state.asking, self.looking_since, now_ms());
+        if self.may_tell() && checking != self.checking {
+            self.checking = checking;
+            self.tell_checking();
+        }
+    }
+
+    fn tell_checking(&mut self) {
+        self.tell_page(&Map::from_iter([(CHECKING_KEY.to_string(), json!(self.checking))]));
     }
 
     fn tell(&mut self, name: &str, args: &[Value]) {
@@ -670,14 +760,13 @@ impl MainWindow {
     }
 
     fn show_menu(&mut self) {
-        let stores = UPSTREAM.stores.iter().zip(self.menu.signed_in.iter().chain(std::iter::repeat(&None)));
-        let stores: Vec<Value> = stores
-            .map(|(store, signed_in)| {
-                let is_signing_in = self.state.signing_in.as_ref() == Some(&store.id);
-                json!({
-                    "id": store.id, "name": store.platform, "signedIn": signed_in, "isOn": store.is_switched_on(&self.storage),
-                    "isSigningIn": is_signing_in, "needsEpic": self.menu.needs_epic(store),
-                })
+        let stores: Vec<Value> = UPSTREAM
+            .stores
+            .iter()
+            .map(|store| {
+                let mut shown = store_values(&self.storage, store, self.state.signing_in.as_deref(), &self.checking);
+                shown["needsEpic"] = json!(self.menu.needs_epic(store));
+                shown
             })
             .collect();
         self.tell_news(0, "menu", json!({ "menu": self.menu, "stores": stores }));
@@ -768,7 +857,12 @@ impl MainWindow {
                 if key == "local:notifyNewGames" && call["value"] == true {
                     notify::ask_permission();
                 }
-                let result = self.storage.set(key, call["value"].clone());
+                let value = &call["value"];
+                let is_switched_on = *value == true && *self.storage.get(key) != true;
+                let result = self.storage.set(key, value.clone());
+                if result.is_ok() && is_switched_on && let Err(error) = recheck::note_switch(&mut self.storage, key, now_ms()) {
+                    eprintln!("lootnap: could not have the store asked: {error}");
+                }
                 self.end_write(call, key, result).map(|_| Value::Null)
             }
             // For a value made from `old`, which another process may have replaced since: false, and the page makes it anew.
@@ -780,6 +874,10 @@ impl MainWindow {
             "isChecking" => {
                 self.show_changes();
                 Ok(json!(is_checking(&self.state, &self.storage)))
+            }
+            "visible" => {
+                self.is_page_visible = call["isVisible"] == true;
+                Ok(Value::Null)
             }
             "mayNotify" => Ok(json!(!notify::is_denied())),
             "badge" => self.store(BADGE_KEY, json!(text("text")?)),
@@ -1094,8 +1192,40 @@ mod tests {
         let storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
         for (starts_at_login, shown) in [(Some(true), json!(true)), (Some(false), json!(false)), (None, Value::Null)] {
             let state = State { starts_at_login, ..State::default() };
-            assert_eq!(first_values(&storage, &state)[STARTS_AT_LOGIN_KEY], shown, "from the first moment on");
+            assert_eq!(first_values(&storage, &state, 0)[STARTS_AT_LOGIN_KEY], shown, "from the first moment on");
         }
+    }
+
+    #[test]
+    fn the_first_paint_shows_no_old_sign_in() {
+        const NOW: u64 = 1_800_000_000_000;
+        let mut storage = storage();
+        storage.set("local:epicLoggedIn", json!(true)).unwrap();
+        storage.set("lootnap:signInsSeen", json!({ "epic": NOW - 60 * 60_000 })).unwrap();
+        let shown = |may_start: bool| {
+            let state = State { asking: Asking { may_start, ..Asking::default() }, ..State::default() };
+            first_values(&storage, &state, NOW)[CHECKING_KEY].clone()
+        };
+        assert_eq!(shown(true), json!(["Epic Games"]));
+        assert_eq!(shown(false), json!([]), "offline: what was recorded, not \"Checking…\" for as long as that lasts");
+        assert!(include_str!("../dist/window.js").contains(&format!("\"{CHECKING_KEY}\"")));
+    }
+
+    #[test]
+    fn a_store_that_is_not_known_or_being_asked_is_not_told_as_never_signed_in() {
+        let mut storage = storage();
+        let gog = UPSTREAM.stores.iter().find(|store| store.id == "gog").unwrap();
+        let flags = |storage: &Storage, checking: &[&str]| {
+            let shown = store_values(storage, gog, None, checking);
+            (shown["signedIn"].clone(), shown["isUnknown"] == true, shown["isChecking"] == true)
+        };
+        assert_eq!(flags(&storage, &[]), (Value::Null, false, false), "nobody ever signed in");
+        storage.set("lootnap:signInsSeen", json!({ "gog": 5 })).unwrap();
+        assert_eq!(flags(&storage, &[]), (Value::Null, true, false));
+        assert_eq!(flags(&storage, &["Steam"]), (Value::Null, true, false));
+        assert_eq!(flags(&storage, &["GOG"]), (Value::Null, true, true));
+        storage.set("local:gogLoggedIn", json!(false)).unwrap();
+        assert_eq!(flags(&storage, &[]), (json!(false), false, false));
     }
 
     #[test]
@@ -1125,7 +1255,7 @@ mod tests {
 
     #[test]
     fn the_trays_words_arrive_as_one_line_each() {
-        for word in [Word::Show, Word::Report, Word::Connection, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: Some(true) }), Word::Say("a\nb".into()), Word::Finished] {
+        for word in [Word::Show, Word::Report, Word::Connection, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: Some(true), asking: Asking { is_running: true, started: Some(5), may_start: true } }), Word::Say("a\nb".into()), Word::Finished] {
             let line = serde_json::to_string(&word).unwrap();
             assert!(!line.contains('\n'));
             assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);

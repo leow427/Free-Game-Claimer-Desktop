@@ -26,6 +26,8 @@ pub struct Own {
     /// Notifications are off.
     pub is_muted: bool,
     pub is_online: bool,
+    /// The stores that are being asked whether the user is still signed in (src/claim/recheck.rs).
+    pub checking: Vec<&'static str>,
     pub now: u64,
 }
 
@@ -46,6 +48,8 @@ pub struct View {
     pub is_claiming: bool,
     /// By store, as upstream last recorded it.
     pub signed_in: Vec<Option<bool>>,
+    /// The stores for which that is being asked anew, by name.
+    pub checking: Vec<String>,
     /// Games that wait for the user: title and Epic's page.
     pub waiting: Vec<(String, String)>,
     /// Prime Gaming's offers wait for the user to link the Epic account at Amazon.
@@ -183,6 +187,7 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
         is_busy: running.is_some(),
         is_claiming: running.is_some_and(is_claim_run),
         signed_in,
+        checking: own.checking.iter().map(|store| store.to_string()).collect(),
         waiting: waiting.iter().map(|(key, title)| (shorten(title), epic_page(key))).collect(),
         needs_link,
         codes,
@@ -228,6 +233,7 @@ fn sign_in_item(store: &Store, signed_in: Option<bool>, view: &View) -> (String,
         return (format!("{} (switch on Epic Games first)", store.platform), false);
     }
     let state = match signed_in {
+        _ if view.checking.contains(&store.platform) => " (checking…)",
         Some(true) => " (signed in)",
         Some(false) => " (signed out)",
         None => "",
@@ -306,7 +312,7 @@ mod tests {
 
     const HOUR_MS: u64 = 60 * 60 * 1000;
     const NOW: u64 = 1_800_000_000_000;
-    const OWN: Own = Own { automatic: true, start_at_login: Some(false), is_moved: false, is_muted: false, is_online: true, now: NOW };
+    const OWN: Own = Own { automatic: true, start_at_login: Some(false), is_moved: false, is_muted: false, is_online: true, checking: Vec::new(), now: NOW };
     const NEXT: &str = "Next check within the hour";
 
     fn storage(values: &[(&str, Value)]) -> Storage {
@@ -388,6 +394,19 @@ mod tests {
         let moved = of(Own { is_moved: true, ..OWN });
         assert_eq!(moved.status, ["No run yet", "Lootnap was moved. Quit it and open it again."]);
         assert!(moved.needs_user);
+    }
+
+    #[test]
+    fn a_store_that_is_being_asked_is_not_called_signed_in() {
+        let storage = storage(&[("local:epicLoggedIn", json!(true)), ("local:gogLoggedIn", json!(true))]);
+        let view = view(&storage, None, &[], &Own { checking: vec!["Epic Games"], ..OWN });
+        let item = |id: &str| {
+            let at = UPSTREAM.stores.iter().position(|store| store.id == id).unwrap();
+            sign_in_item(&UPSTREAM.stores[at], view.signed_in[at], &view)
+        };
+        assert_eq!(item("epic"), ("Epic Games (checking…)".into(), true), "it can be clicked");
+        assert_eq!(item("gog"), ("GOG (signed in)".into(), true));
+        assert!(!view.is_busy && !view.needs_user);
     }
 
     #[test]

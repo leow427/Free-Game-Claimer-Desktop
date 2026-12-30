@@ -20,7 +20,7 @@ use tauri::{Manager, RunEvent, Url, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Outcome, Tracker, now_ms};
 use crate::claim::renewal::{WITH_GOOGLE_KEY, is_google_sign_in};
-use crate::claim::{LAST_EPIC_CHECKOUT_KEY, link, sign_ins};
+use crate::claim::{LAST_EPIC_CHECKOUT_KEY, fab, link, recheck, sign_ins};
 use crate::flow::Pending;
 use crate::pages;
 use crate::storage::{BADGE_KEY, Storage};
@@ -36,7 +36,7 @@ const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
 const REDEEM_SCRIPTS: [&str; 2] = ["microsoft", "legacygames"];
 
 /// How long the store has to say "signed in" before the window closes: cookies are written up to 5 s late.
-const CLOSE_AFTER: Duration = Duration::from_secs(5);
+pub const CLOSE_AFTER: Duration = Duration::from_secs(5);
 /// Epic's sign-in page leads on by itself for a user it still knows. It took up to 9 s.
 const LEADS_ON_WITHIN: Duration = Duration::from_secs(20);
 /// How long the page of a window the user closed has to answer once more.
@@ -224,6 +224,7 @@ fn turn_on(store: &Store, storage: &mut Storage) {
         let is_open = storage.get(&format!("local:{toggle}")).is_null() && !(is_epic_off && *toggle == "primeGamingClaimEpic");
         **toggle == toggles[0] || is_open
     };
+    let was_on = store.is_switched_on(storage);
     let is_new = store.id == "fab" && *storage.get("local:fabCheck") != true;
     for toggle in toggles.iter().filter(is_wanted).collect::<Vec<_>>() {
         if let Err(error) = storage.set(&format!("local:{toggle}"), json!(true)) {
@@ -232,6 +233,10 @@ fn turn_on(store: &Store, storage: &mut Storage) {
     }
     if is_new {
         show_in_lists(&store.platform, storage);
+    }
+    // For a window that is closed again without a word from the store.
+    if !was_on && let Err(error) = recheck::note_switch(storage, &format!("local:{}", store.toggles[0]), now_ms()) {
+        eprintln!("lootnap: could not have {} asked: {error}", store.platform);
     }
 }
 
@@ -285,6 +290,11 @@ fn forget_problem(store: &Store, storage: &mut Storage) {
 /// which some who are signed in see too. Epic's claim pages say "signed out" once it is so; Steam's and IndieGala's would not.
 fn was_right(store: &Store, was_signed_in: bool, recorded: &Value) -> bool {
     store.platform == attempts::EPIC && was_signed_in && recorded.is_null()
+}
+
+/// Fab has no account of its own: its sign-in leads to Epic's page, with the same Google button.
+fn has_epics_sign_in(store: &Store) -> bool {
+    [attempts::EPIC, fab::FAB].contains(&store.platform.as_str())
 }
 
 /// Whether a sign-in to Epic went through Google, or None if there was none: Epic may have known the user all along. `after`: how long
@@ -451,9 +461,12 @@ impl Signin {
     fn keep_sign_in(&mut self, opened_at: Instant) {
         let login_key = format!("local:{}", self.store.login_key);
         let recorded = self.storage.get(&login_key);
+        // Put aside when the window opened, and nothing said since: the store has to be asked.
+        let is_unanswered = self.was_signed_in && recorded.is_null();
+        let is_epic_open = self.store.platform == fab::FAB && *recorded == true && *self.storage.get(&sign_ins::login_key(sign_ins::epic())) != true;
         let kept = if was_right(self.store, self.was_signed_in, recorded) {
             Some((login_key.as_str(), true))
-        } else if self.store.platform == attempts::EPIC && *recorded == true {
+        } else if has_epics_sign_in(self.store) && *recorded == true {
             let is_about_sign_in = is_about_sign_in(self.is_sign_in, self.was_signed_out, self.store, &self.storage);
             let after = self.signed_in_since.map_or(Duration::ZERO, |since| since.duration_since(opened_at));
             is_through_google(self.is_with_google, is_about_sign_in, after).map(|is_google| (WITH_GOOGLE_KEY, is_google))
@@ -464,6 +477,12 @@ impl Signin {
             && let Err(error) = self.storage.set(key, json!(value))
         {
             eprintln!("lootnap: could not save {key}: {error}");
+        }
+        // Whoever has just signed in at Fab most likely is at Epic too.
+        for store in [is_unanswered.then_some(self.store), is_epic_open.then(sign_ins::epic)].into_iter().flatten() {
+            if let Err(error) = recheck::want(&mut self.storage, store, now_ms()) {
+                eprintln!("lootnap: could not have {} asked: {error}", store.platform);
+            }
         }
     }
 
@@ -509,6 +528,13 @@ impl Signin {
         if entry.kind == "storageGet" && pages::may_read(&host, &entry.key) {
             value = self.storage.get(&entry.key).clone();
         } else if entry.kind == "storageSet" && pages::may_write(&host, &entry.key, &entry.value) {
+            if self.store.platform == attempts::EPIC
+                && entry.key.strip_prefix("local:") == Some(&self.store.login_key)
+                && sign_ins::is_sign_out(&self.storage, &entry.key, &entry.value)
+                && let Err(error) = sign_ins::count_sign_out(&mut self.storage, now_ms())
+            {
+                eprintln!("lootnap: could not count Epic's sign-out: {error}");
+            }
             if let Err(error) = self.storage.set(&entry.key, entry.value.clone()) {
                 eprintln!("lootnap: could not save {}: {error}", entry.key);
             }
@@ -633,6 +659,22 @@ mod tests {
         assert!(!was_right(store("epic"), true, &json!(false)), "its page said otherwise");
         assert!(!was_right(store("epic"), false, &Value::Null), "nobody ever said so");
         assert!(!was_right(store("steam"), true, &Value::Null), "nothing would ever correct it");
+    }
+
+    #[test]
+    fn signing_in_to_fab_says_how_epic_is_signed_in() {
+        let ids: Vec<&str> = UPSTREAM.stores.iter().filter(|store| has_epics_sign_in(store)).map(|store| store.id.as_str()).collect();
+        assert_eq!(ids, ["epic", "fab"]);
+    }
+
+    #[test]
+    fn switching_a_store_on_by_its_window_has_it_asked() {
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        turn_on(store("gog"), &mut storage);
+        turn_on(store("epic"), &mut storage);
+        assert!(recheck::is_wanted(&storage, store("gog")));
+        assert!(!recheck::is_wanted(&storage, store("epic")), "it was on");
     }
 
     #[test]

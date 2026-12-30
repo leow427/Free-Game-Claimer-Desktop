@@ -42,6 +42,7 @@ const USAGE: &str = "usage: lootnap [--login]                 run the tray app a
        lootnap claim [--dry-run] [URL]  claim the free games of every store that is on, or the one Epic product page at
                                         URL, and exit; --dry-run is Epic only and stops before each order
        lootnap claim --scheduled        the same without showing a window, if upstream's schedule says it is time
+       lootnap claim --sign-ins         claim nothing, only ask the stores whether the user is still signed in
        lootnap signin STORE             open a store's sign-in page: epic, steam, gog, indiegala or prime
        lootnap open STORE               open a store to look around with Lootnap's sign-in; changes no settings
        lootnap update [--from VERSION]  put a newer Lootnap in this one's place, if there is one; only for an installed Lootnap.

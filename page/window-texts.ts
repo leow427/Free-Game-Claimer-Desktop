@@ -61,7 +61,8 @@ const texts = (giftBox: string | null, startsAtLogin: boolean | null, hasServer:
     // The gift box's menu says "Sign in" too.
     loginLogIn: "Sign in",
     loginLoggedIn: "Signed in",
-    loginSignedOutTooltip: "Not signed in as of the last claim run, so free games can't be claimed. Click to sign in.",
+    loginLoggedInTooltip: "Signed in when Lootnap last asked the store. It asks again when you open this window, and every few minutes while it's open.",
+    loginSignedOutTooltip: "Not signed in when Lootnap last asked the store, so free games can't be claimed. Click to sign in.",
     loginUncheckedTooltip: "Not checked yet. Click to sign in. Already done? Lootnap sees it at its next check.",
     // Shown above the list, which may well have free games in it.
     newGamesNone: "no new games",

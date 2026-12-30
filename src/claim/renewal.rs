@@ -15,7 +15,7 @@ use crate::pages::{self, Entry};
 use crate::signin;
 use crate::storage::Storage;
 use crate::store_window;
-use crate::upstream::{UPSTREAM, epic_product_key, https_host};
+use crate::upstream::{epic_product_key, https_host};
 
 pub const EPIC_LOGIN_KEY: &str = "local:epicLoggedIn";
 /// When upstream last had a claim tab find out whether Epic is signed in after all.
@@ -49,13 +49,16 @@ pub struct Renewal {
     tracker: Tracker,
     /// The claim tab's "signed out", kept back until this has failed. None: a look at the sign-in found it out.
     pub kept: Option<PageMessage>,
+    /// Epic's last proof before it.
+    seen: Option<u64>,
 }
 
 impl Host {
     pub fn start_renewal(&mut self, kept: Option<PageMessage>) {
         self.is_renewal_tried = true;
         self.log.record(&Event::RenewalStarted { store: attempts::EPIC.into() });
-        let store = UPSTREAM.stores.iter().find(|store| store.platform == attempts::EPIC).expect("Epic is a store");
+        let store = sign_ins::epic();
+        let seen = sign_ins::seen_at(&self.storage, store);
         let url = signin::sign_in_url(store, &self.storage);
         let is_with_google = *self.storage.get(WITH_GOOGLE_KEY) == true;
         match self.open_window(url.as_str(), "Lootnap", false, &store.registrations(), None, is_with_google) {
@@ -73,7 +76,7 @@ impl Host {
                 }
                 let since = Instant::now();
                 let google_at = is_with_google.then(|| since + GOOGLE_AFTER);
-                self.renewal = Some(Renewal { window, since, probed_at: None, google_at, tracker: Tracker::default(), kept });
+                self.renewal = Some(Renewal { window, since, probed_at: None, google_at, tracker: Tracker::default(), kept, seen });
             }
             Err(_) => {
                 self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: false });
@@ -84,9 +87,10 @@ impl Host {
 
     pub fn end_renewal(&mut self, renewed: bool) {
         // Taken before the window closes, which `close_tab` would take for a failure.
-        let Some(Renewal { window, kept, .. }) = self.renewal.take() else {
+        let Some(Renewal { window, kept, seen, .. }) = self.renewal.take() else {
             return;
         };
+        self.renewed = renewed.then(|| (Instant::now(), seen));
         self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed });
         store_window::close_popups(&self.app);
         self.close_tab(window);
@@ -217,8 +221,9 @@ pub fn was_signed_in(storage: &Storage) -> bool {
     let claims = storage.get("local:claimHistory").as_array();
     let has_claimed = claims.is_some_and(|claims| claims.iter().any(|claim| claim["platform"] == attempts::EPIC));
     // The tray no longer believes an old sign-in, but there was one.
-    let was_seen = UPSTREAM.stores.iter().any(|store| store.platform == attempts::EPIC && sign_ins::seen_at(storage, store).is_some());
-    has_claimed || was_seen || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY].iter().any(|key| *storage.get(key) == true)
+    let was_seen = sign_ins::seen_at(storage, sign_ins::epic()).is_some();
+    // The third may be from Fab's sign-in window, which leads through the same account.
+    has_claimed || was_seen || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY, WITH_GOOGLE_KEY].iter().any(|key| *storage.get(key) == true)
 }
 
 /// Whether Epic is to be recorded as signed out again after a run. Upstream forgets that right before it asks for the tab that
@@ -252,6 +257,9 @@ mod tests {
         storage.set(WAS_SIGNED_IN_KEY, json!(true)).unwrap();
         assert!(was_signed_in(&storage), "signed out since; Epic may still know the user");
         storage.set(WAS_SIGNED_IN_KEY, Value::Null).unwrap();
+        storage.set(WITH_GOOGLE_KEY, json!(true)).unwrap();
+        assert!(was_signed_in(&storage), "in Fab's window");
+        storage.set(WITH_GOOGLE_KEY, json!(false)).unwrap();
         storage.set("local:claimHistory", json!([{ "title": "A", "platform": "Steam" }])).unwrap();
         assert!(!was_signed_in(&storage));
         storage.set("local:claimHistory", json!([{ "title": "A", "platform": "Epic Games" }])).unwrap();

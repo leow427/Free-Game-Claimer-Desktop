@@ -9,19 +9,20 @@
 //! Here are the process, the run's loop and what the `Host` keeps. The rest of the host is in the modules below:
 //! `calls` answers the background, `tabs` holds the windows, `store_pages` listens to them, `renewal` renews Epic's
 //! sign-in, `sign_ins` looks whether "signed in" is still true. What they decide is in `background`, `options`, `game`,
-//! `link`, `listed`, `mailbox`, `page`, `summary` and src/flow.rs, which work on plain values, so that a test can reach it
+//! `link`, `listed`, `mailbox`, `page`, `recheck`, `summary` and src/flow.rs, which work on plain values, so that a test can reach it
 //! without a window.
 
 mod background;
 mod calls;
 mod codes;
-mod fab;
+pub mod fab;
 mod game;
 pub mod link;
 mod listed;
 mod mailbox;
 mod options;
 mod page;
+pub mod recheck;
 pub mod renewal;
 pub mod sign_ins;
 mod store_pages;
@@ -29,7 +30,7 @@ mod summary;
 mod tabs;
 
 use std::collections::{HashMap, VecDeque};
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -41,6 +42,7 @@ use tauri::{AppHandle, RunEvent, Url, UriSchemeResponder, WebviewUrl, WebviewWin
 use crate::attempts::{self, Event, Log, now_ms};
 use crate::flow::Pending;
 use crate::schedule::{self, ALARMS_KEY, Alarm};
+use crate::signin;
 use crate::storage::{LAST_RUN_KEY, Storage};
 use crate::store_window::{self, Handle, PageEvent, SCHEME};
 use background::BackgroundState;
@@ -98,6 +100,8 @@ enum HostEvent {
     Probed(u64, String),
     /// Whether the renewal's page had a Google button to press.
     GooglePressed(bool),
+    /// The tray wants the stores' webview for something else.
+    Stop,
     WindowGone { label: String, has_crashed: bool },
 }
 
@@ -113,6 +117,9 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
     // Not raised over the app the user is in.
     #[cfg(target_os = "macos")]
     let builder = crate::app_menu::with_menu(builder.activate_ignoring_other_apps(false));
+    if options.trigger == Trigger::SignIns {
+        stop_with_the_tray(events.clone());
+    }
     let data_dir = data_dir.to_path_buf();
     // While the run lasts, a click on what it shows opens Lootnap's window, as one on the tray's does.
     #[cfg(not(target_os = "macos"))]
@@ -168,6 +175,18 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
     std::process::exit(code)
 }
 
+/// The tray holds the other end of standard input and lets go of it to end the run, also when it quits or dies. It writes a line first: with
+/// none, somebody else started this, whose input may well be empty.
+fn stop_with_the_tray(events: Sender<HostEvent>) {
+    std::thread::spawn(move || {
+        let mut input = std::io::stdin().lock();
+        if input.read_line(&mut String::new()).is_ok_and(|length| length > 0) {
+            let _ = std::io::copy(&mut input, &mut std::io::sink());
+            let _ = events.send(HostEvent::Stop);
+        }
+    });
+}
+
 /// Lootnap's own pages and calls, for the background's window alone: a store page that asks gets nothing.
 fn answer_own_page(label: &str, request: &Request<Vec<u8>>, responder: UriSchemeResponder, calls: &Sender<HostEvent>) {
     let respond = |status: u16, content_type: &str, body: &str| {
@@ -216,12 +235,18 @@ struct Host {
     open_calls: HashMap<u64, OpenCall>,
     /// The hosts asked for the background, and whether they ever answered.
     asked_hosts: HashMap<String, bool>,
+    /// Upstream asked a store for its games. None until the looks begin, which ask some too.
+    has_asked: Option<bool>,
     /// Messages handed to the background: the tab and entry each answer goes to.
     open_messages: HashMap<u64, (u64, String, u64)>,
     fab: Fab,
     renewal: Option<Renewal>,
     /// Once per run. Also set when there is nothing to renew.
     is_renewal_tried: bool,
+    /// When it signed the user in, and Epic's last proof before that.
+    renewed: Option<(Instant, Option<u64>)>,
+    /// When the last look at a store ended.
+    looked_at: Option<Instant>,
     sign_ins: SignIns,
     registered: Vec<Value>,
     /// The list of codes as the background last read it.
@@ -237,6 +262,7 @@ struct Host {
     background_state: BackgroundState,
     results: Vec<GameResult>,
     failure: Option<String>,
+    is_stopped: bool,
 }
 
 impl Host {
@@ -275,10 +301,13 @@ impl Host {
             started_at: now_ms(),
             open_calls: HashMap::new(),
             asked_hosts: HashMap::new(),
+            has_asked: None,
             open_messages: HashMap::new(),
             fab: Fab::default(),
             renewal: None,
             is_renewal_tried: !was_signed_in,
+            renewed: None,
+            looked_at: None,
             sign_ins: SignIns::default(),
             registered: Vec::new(),
             codes_read: Value::Null,
@@ -287,6 +316,7 @@ impl Host {
             background_state: BackgroundState::default(),
             results: Vec::new(),
             failure: None,
+            is_stopped: false,
         };
         if was_signed_in {
             host.store(renewal::WAS_SIGNED_IN_KEY, json!(true));
@@ -296,15 +326,9 @@ impl Host {
 
     fn run(mut self, received: &Receiver<HostEvent>) -> i32 {
         self.log.record(&Event::ClaimRunStarted { trigger: self.trigger.name(), product: self.product.clone() });
-        // A run that was cut off may have claimed one without saying so in `pending`.
-        self.pending.settle_noted(|product| listed::is_noted(&self.storage, product));
-        for title in self.pending.expire(now_ms()) {
-            // A dry run does not keep it, so the next run finds it again.
-            if self.trigger != Trigger::DryRun {
-                self.log.record(&Event::GiveawayMissed { title });
-            }
+        if self.trigger != Trigger::SignIns {
+            self.settle_pending();
         }
-        self.save_pending();
 
         let started = Instant::now();
         let mut turned_at = started;
@@ -339,11 +363,23 @@ impl Host {
             if self.background_state.is_silent_after(turn) {
                 self.failure.get_or_insert("upstream's background stopped answering".into());
             }
-            if self.failure.is_some() || self.is_finished() {
+            if self.failure.is_some() || self.is_stopped || self.is_finished() {
                 break;
             }
         }
-        self.finish()
+        if self.trigger == Trigger::SignIns { self.finish_sign_ins() } else { self.finish() }
+    }
+
+    fn settle_pending(&mut self) {
+        // A run that was cut off may have claimed one without saying so in `pending`.
+        self.pending.settle_noted(|product| listed::is_noted(&self.storage, product));
+        for title in self.pending.expire(now_ms()) {
+            // A dry run does not keep it, so the next run finds it again.
+            if self.trigger != Trigger::DryRun {
+                self.log.record(&Event::GiveawayMissed { title });
+            }
+        }
+        self.save_pending();
     }
 
     /// Upstream is done, then the looks, and then upstream with what those told it: it counts Epic's sign-outs.
@@ -352,7 +388,8 @@ impl Host {
         if self.sign_ins.has_turn(is_over) && self.look_at_sign_ins() {
             self.sign_ins.end();
         }
-        self.sign_ins.is_done() && self.is_over()
+        // A store may have given new cookies in a look too.
+        self.sign_ins.is_done() && self.is_over() && !self.may_lose_cookies() && self.looked_at.is_none_or(|at| at.elapsed() >= signin::CLOSE_AFTER)
     }
 
     fn is_over(&mut self) -> bool {
@@ -384,6 +421,31 @@ impl Host {
     fn close_all_tabs(&mut self) {
         let open: Vec<u64> = self.tabs.keys().copied().collect();
         open.into_iter().for_each(|id| self.close_tab(id));
+    }
+
+    fn may_lose_cookies(&self) -> bool {
+        self.renewed.is_some_and(|(at, _)| at.elapsed() < signin::CLOSE_AFTER)
+    }
+
+    /// Of a run that only looked: nothing of what the last claim run left is touched.
+    fn finish_sign_ins(mut self) -> i32 {
+        if self.is_stopped {
+            // A renewal that is going on is no failed one: Epic stays as it was, so the next run looks and renews anew. So does it after one
+            // whose cookies may not be written yet.
+            if let Some((_, before)) = self.renewed.filter(|_| self.may_lose_cookies())
+                && let Err(error) = sign_ins::keep_time(&mut self.storage, sign_ins::epic(), before.or(Some(0)))
+            {
+                let _ = writeln!(std::io::stderr(), "lootnap: could not save {}: {error}", sign_ins::SEEN_KEY);
+            }
+        } else {
+            self.close_all_tabs();
+        }
+        let summary = summary::sign_ins(&self.sign_ins.signed_out, self.failure.as_deref(), self.is_stopped);
+        self.log.record(&Event::ClaimRunEnded { summary: summary.clone() });
+        // With a page of the container's always open there is one of these every five minutes, and the tray may run for months.
+        self.log.trim();
+        let _ = writeln!(std::io::stdout(), "lootnap claim --sign-ins: {summary}");
+        i32::from(self.failure.is_some())
     }
 
     fn finish(mut self) -> i32 {
@@ -423,8 +485,9 @@ impl Host {
         };
         let summary = summary::summary(&results, self.failure.as_deref(), &stores);
         let is_scheduled = self.trigger == Trigger::Scheduled;
+        let has_asked = is_counted || self.has_asked.unwrap_or(!self.asked_hosts.is_empty());
         let before = self.storage.get(LAST_RUN_KEY);
-        if let Some(run) = summary::last_run(&results, self.failure.as_deref(), &stores, is_scheduled, before, now_ms()) {
+        if let Some(run) = summary::last_run(&results, self.failure.as_deref(), &stores, is_scheduled, has_asked, before, now_ms()) {
             self.store(LAST_RUN_KEY, run);
         }
         self.log.record(&Event::ClaimRunEnded { summary: summary::summary(&logged, self.failure.as_deref(), &stores) });
@@ -443,6 +506,7 @@ impl Host {
             HostEvent::Executed(n, raw) => self.handle_executed(n, &raw),
             HostEvent::Probed(id, raw) => self.note_probe(id, &raw),
             HostEvent::GooglePressed(is_pressed) => self.note_google_pressed(is_pressed),
+            HostEvent::Stop => self.is_stopped = true,
             HostEvent::WindowGone { label, has_crashed } => {
                 if label == BACKGROUND_WINDOW {
                     self.failure.get_or_insert("upstream's background page is gone".into());

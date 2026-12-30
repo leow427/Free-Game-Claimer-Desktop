@@ -19,6 +19,7 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, RunEvent};
 
 use crate::attempts::{Event, Log, now_ms};
+use crate::claim::recheck::{self, Asking};
 use crate::claim::{link, sign_ins};
 use crate::flow::{self, Pending, Told};
 use crate::notify::{GIFT_BOX, Notice, in_menu};
@@ -44,6 +45,10 @@ const CLAIMING: &str = "Claiming";
 const SIGN_IN: &str = "Sign-in window open";
 const STORE: &str = "Store window open";
 const UPDATING: &str = "Updating Lootnap";
+/// Nobody asked for it, so nothing waits for it and nothing shows it but the stores' "Checking…".
+const SIGN_INS: &str = "Checking the sign-ins";
+/// For it to end by itself, before it is stopped.
+const LOOK_ENDS_WITHIN: Duration = Duration::from_secs(2);
 /// Of a Lootnap that was quit, which leaves it going, or started by hand.
 const ELSEWHERE: &str = "Still busy with something from before";
 const OFFLINE: &str = "This computer is offline. Try again when it has internet.";
@@ -255,6 +260,11 @@ struct Tray {
     clicks: Sender<String>,
     window: Option<Window>,
     last_scheduled: Option<u64>,
+    asking: Asking,
+    /// Since when the user can see the main window, or a page of the container's. None while nobody does.
+    looking_since: Option<u64>,
+    /// When the last run that is over had started, of those that ask the stores about the sign-ins.
+    last_look: Option<u64>,
     /// A quiet run has run since the start.
     is_start_checked: bool,
     /// A newer version is in place, to be started once nothing is open.
@@ -273,8 +283,8 @@ struct Tray {
     did_notice_fail: bool,
     /// When the three above and `start_at_login` were last set anew.
     notices_looked_at: Option<Instant>,
-    /// The wall clock and `Instant` at the last tick.
-    last_tick: (u64, Instant),
+    /// The wall clock and `schedule::awake_time` at the last tick.
+    last_tick: (u64, Duration),
     /// None: no sleep since the start.
     woke_at: Option<Instant>,
     /// Since when a run is due and there is no network.
@@ -289,6 +299,7 @@ struct Running {
     asked: Asked,
     /// By the user, who is told when it fails; a scheduled run stays quiet.
     is_clicked: bool,
+    started: u64,
 }
 
 /// The main window's process. It closes when this end of its pipe does, so when the tray app quits.
@@ -324,6 +335,9 @@ impl Tray {
             clicks,
             window: None,
             last_scheduled: None,
+            asking: Asking::default(),
+            looking_since: None,
+            last_look: None,
             is_start_checked: false,
             is_updated: false,
             is_restarting,
@@ -335,7 +349,7 @@ impl Tray {
             are_notices_denied: false,
             did_notice_fail: false,
             notices_looked_at: None,
-            last_tick: (now_ms(), Instant::now()),
+            last_tick: (now_ms(), schedule::awake_time()),
             woke_at: None,
             offline_since: None,
             connected: None,
@@ -398,6 +412,8 @@ impl Tray {
         // Before this tray starts anything, which the look could otherwise keep from the lock.
         self.is_held_elsewhere = self.child.is_none() && crate::is_held(&self.data_dir, "webview.lock");
         if self.follow_server(now) {
+            // The server asks the stores.
+            self.end_look();
             return;
         }
         self.start_next();
@@ -428,20 +444,32 @@ impl Tray {
         let is_active = *storage.get(ACTIVE_KEY) != false;
         let is_first = schedule::is_first_due(&storage, self.is_start_checked);
         let is_due = schedule::is_run_due(&alarms, is_first, self.last_scheduled, now);
-        let is_proof_coming = sign_ins::is_proof_coming(self.running().is_some(), is_active, is_due);
-        if let Err(error) = sign_ins::forget_outdated(&mut storage, is_proof_coming, now) {
+        let is_online = schedule::is_online();
+        // A run that claims looks too, and one of these comes after it.
+        self.asking.may_start =
+            is_online && !storage.get(INSTALLED_KEY).is_null() && self.running().is_none_or(|what| what == SIGN_INS || is_claim_run(what));
+        let is_look_due = recheck::is_any_due(&storage, self.asking.started, self.looking_since(), now);
+        let runs = sign_ins::Runs {
+            is_running: self.running().is_some(),
+            is_coming: is_active && is_due || self.asking.may_start && is_look_due,
+            last: self.last_look,
+        };
+        if let Err(error) = sign_ins::forget_outdated(&mut storage, runs, now) {
             eprintln!("lootnap: could not forget an old sign-in: {error}");
         }
         let may_run = is_active && self.running().is_none();
-        let is_online = schedule::is_online();
         self.offline_since = schedule::offline_since(may_run && is_due, is_online, self.offline_since);
         if may_run {
             let is_asked = std::mem::take(&mut self.is_check_asked);
             if is_asked || (is_due && self.may_start_due_run(is_online)) {
                 self.start_scheduled(storage.get(INSTALLED_KEY).is_null());
-                self.update_window();
             }
         }
+        let is_run_first = is_active && is_due;
+        if self.running().is_none() && !is_run_first && is_look_due && self.asking.may_start && self.is_awake() {
+            self.start_look(now);
+        }
+        self.update_window();
         // Only now, after what the user asked for meanwhile: the new version would know nothing of it.
         self.update_lootnap(now);
         let pending = menu::of_a_store_that_is_on(self.pending(now), &storage);
@@ -468,9 +496,10 @@ impl Tray {
             is_moved: self.is_moved,
             is_muted: self.are_notices_denied,
             is_online,
+            checking: recheck::checking(&storage, &self.asking(), self.looking_since(), now),
             now,
         };
-        self.draw(menu::view(&storage, self.running(), &waiting, &own));
+        self.draw(menu::view(&storage, self.running().filter(|what| *what != SIGN_INS), &waiting, &own));
     }
 
     /// If the child has ended, frees its place and tells the user what there is to tell.
@@ -482,6 +511,9 @@ impl Tray {
             let is_clicked = child.is_clicked;
             let is_done = is_clicked && is_claim_run(child.asked.what) && code == Some(0);
             self.is_start_checked |= is_check_done(&child.asked.args, code);
+            if asks_the_stores(&child.asked.args) {
+                self.last_look = Some(child.started);
+            }
             if child.asked.what == UPDATING {
                 self.settings.looked_for_update = Some(update::counts_from(code, now_ms()));
                 self.save_settings();
@@ -531,8 +563,9 @@ impl Tray {
     }
 
     fn look_at_the_clocks(&mut self, now: u64) {
-        let (last_now, last_instant) = std::mem::replace(&mut self.last_tick, (now, Instant::now()));
-        if schedule::has_slept(Duration::from_millis(now.saturating_sub(last_now)), last_instant.elapsed()) {
+        let (last_now, last_awake) = std::mem::replace(&mut self.last_tick, (now, schedule::awake_time()));
+        let awake_for = self.last_tick.1.saturating_sub(last_awake);
+        if schedule::has_slept(Duration::from_millis(now.saturating_sub(last_now)), awake_for) {
             self.woke_at = Some(Instant::now());
         }
     }
@@ -548,6 +581,10 @@ impl Tray {
     fn may_start_due_run(&self, is_online: bool) -> bool {
         let held_for = self.offline_since.map_or(Duration::ZERO, |since| since.elapsed());
         schedule::may_start(false, self.woke_at.map(|at| at.elapsed()), is_online, held_for)
+    }
+
+    fn is_awake(&self) -> bool {
+        schedule::may_start(false, self.woke_at.map(|at| at.elapsed()), true, Duration::ZERO)
     }
 
     /// Restarts Lootnap once a newer version is in place, or looks for one when that is due.
@@ -624,6 +661,12 @@ impl Tray {
     }
 
     fn click(&mut self, id: &str) {
+        // The main window's word on whether the user sees it. The next tick, which comes at once, acts on it.
+        match id {
+            "looked-at" => return self.looking_since = Some(now_ms()),
+            "left-alone" => return self.looking_since = None,
+            _ => {}
+        }
         if self.click_connected(id) {
             return;
         }
@@ -651,6 +694,7 @@ impl Tray {
             "retry-epic" => self.ask(&["claim", "--epic"], CLAIMING),
             // Upstream then decides whether a check is due.
             "check" => {
+                self.end_look();
                 let storage = Storage::open(self.data_dir.join("storage.json"));
                 let is_looking = storage.is_ok_and(|storage| *storage.get(IS_CLAIMING_KEY) == true);
                 self.is_check_asked = !self.child.as_ref().is_some_and(|child| is_check(&child.asked.args, is_looking));
@@ -716,6 +760,7 @@ impl Tray {
 
     /// For a click that starts something: now, or once what runs is over.
     fn ask(&mut self, args: &[&str], what: &'static str) {
+        self.end_look();
         let elsewhere = Asked::new(&[], ELSEWHERE);
         let running = match &self.child {
             Some(child) => Some(&child.asked),
@@ -756,6 +801,33 @@ impl Tray {
     fn start_scheduled(&mut self, is_first: bool) {
         self.last_scheduled = Some(now_ms());
         self.start(Asked::new(&["claim", "--scheduled"], if is_first { "Looking up the games" } else { CLAIMING }), false);
+    }
+
+    /// None as long as there is no window: the last word of one that has closed may come late.
+    fn looking_since(&self) -> Option<u64> {
+        self.looking_since.filter(|_| self.window.is_some())
+    }
+
+    fn asking(&self) -> Asking {
+        Asking { is_running: self.running() == Some(SIGN_INS), ..self.asking.clone() }
+    }
+
+    /// Only while nothing is `running`.
+    fn start_look(&mut self, now: u64) {
+        self.asking.started = Some(now);
+        self.start(Asked::new(&["claim", "--sign-ins"], SIGN_INS), false);
+        // It goes on for as long as this end of the pipe is held (src/claim.rs).
+        if let Some(stdin) = self.child.as_mut().and_then(|child| child.process.stdin.as_mut()) {
+            let _ = writeln!(stdin, "go");
+        }
+    }
+
+    /// For whatever is to have the stores' webview instead. What it has not asked is due again after that.
+    fn end_look(&mut self) {
+        if let Some(mut look) = self.child.take_if(|child| child.asked.what == SIGN_INS) {
+            self.asking.started = None;
+            end(&mut look.process, LOOK_ENDS_WITHIN);
+        }
     }
 
     /// `word`: `Show` or `Report`.
@@ -810,6 +882,7 @@ impl Tray {
         if let Ok(Some(status)) = window.process.try_wait() {
             let wanted = window.wanted.take();
             self.window = None;
+            self.looking_since = None;
             // The next tick starts it anew.
             if container::is_inside() {
                 return eprintln!("lootnap: the page has ended: {status}");
@@ -845,7 +918,7 @@ impl Tray {
         let sign_in = self.child.as_ref().map(|child| &child.asked).filter(|asked| asked.what == SIGN_IN);
         let signing_in = sign_in.and_then(|asked| asked.args.last().cloned());
         let is_busy = is_claiming || self.running().is_some_and(|what| is_busy_with(what, container::is_inside()));
-        State { is_busy, is_claiming, signing_in, starts_at_login: self.start_at_login }
+        State { is_busy, is_claiming, signing_in, starts_at_login: self.start_at_login, asking: self.asking() }
     }
 
     /// Only while nothing is `running`.
@@ -855,13 +928,17 @@ impl Tray {
             return self.answer(OFFLINE);
         }
         let spawned = update::own_exe().and_then(|exe| {
+            let mut command = Command::new(exe);
+            if asked.what == SIGN_INS {
+                command.stdin(Stdio::piped());
+            }
             // A claim run gets to finish its checkout when Lootnap quits.
-            own_group(Command::new(exe).args(&asked.args)).spawn()
+            own_group(command.args(&asked.args)).spawn()
         });
         self.is_moved = spawned.as_ref().is_err_and(is_app_gone);
         match spawned {
             Ok(process) => {
-                self.child = Some(Running { process, asked, is_clicked });
+                self.child = Some(Running { process, asked, is_clicked, started: now_ms() });
             }
             Err(error) => {
                 eprintln!("lootnap: cannot start {:?}: {error}", asked.args);
@@ -930,6 +1007,22 @@ fn own_group(command: &mut Command) -> &mut Command {
     command
 }
 
+/// Lets go of the process's input, which ends it, and waits until it is gone.
+fn end(process: &mut Child, within: Duration) {
+    process.stdin = None;
+    let begin = Instant::now();
+    while begin.elapsed() < within && matches!(process.try_wait(), Ok(None)) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = process.kill();
+    let _ = process.wait();
+}
+
+/// Whether a run started with this asks every store about its sign-in.
+fn asks_the_stores(args: &[String]) -> bool {
+    args.first().is_some_and(|command| command == "claim")
+}
+
 /// Whether a process that ended was a quiet run that got to run. `code`: its exit code.
 fn is_check_done(args: &[String], code: Option<i32>) -> bool {
     args == ["claim", "--scheduled"] && code != Some(EXIT_BUSY)
@@ -944,13 +1037,13 @@ fn is_check(args: &[String], is_looking: bool) -> bool {
 
 /// Also the first look-up of the games.
 fn is_claim_run(what: &str) -> bool {
-    ![SIGN_IN, STORE, UPDATING, ELSEWHERE].contains(&what)
+    ![SIGN_IN, STORE, UPDATING, ELSEWHERE, SIGN_INS].contains(&what)
 }
 
 /// Whether the main window is to hear of what runs. The container's page would wait for a store's window, and an update has none. A
 /// click meanwhile has its turn after it.
 fn is_busy_with(what: &str, is_inside: bool) -> bool {
-    !(is_inside && what == UPDATING)
+    what != SIGN_INS && !(is_inside && what == UPDATING)
 }
 
 /// Whether a process did not start because the app is no longer where it was started: moved, or on Linux replaced by an update.
@@ -1049,6 +1142,25 @@ mod tests {
     fn the_containers_page_waits_for_no_window_of_an_update() {
         assert!(!is_busy_with(UPDATING, true));
         assert!(is_busy_with(UPDATING, false) && is_busy_with(SIGN_IN, true) && is_busy_with(ELSEWHERE, true));
+    }
+
+    #[test]
+    fn a_look_at_the_sign_ins_keeps_nobody_waiting() {
+        assert!(!is_claim_run(SIGN_INS) && !is_busy_with(SIGN_INS, true) && !is_busy_with(SIGN_INS, false));
+        assert!(asks_the_stores(&["claim".into(), "--sign-ins".into()]) && !asks_the_stores(&["signin".into(), "gog".into()]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_look_ends_when_its_input_does_and_is_stopped_if_it_does_not() {
+        for (script, is_success) in [("read line; cat; exit 0", true), ("exec sleep 30", false)] {
+            let mut process = Command::new("sh").args(["-c", script]).stdin(Stdio::piped()).spawn().unwrap();
+            writeln!(process.stdin.as_mut().unwrap(), "go").unwrap();
+            let begin = Instant::now();
+            end(&mut process, Duration::from_millis(if is_success { 10_000 } else { 200 }));
+            assert_eq!(process.wait().unwrap().success(), is_success, "{script}");
+            assert!(begin.elapsed() < Duration::from_secs(9), "{script}");
+        }
     }
 
     #[test]

@@ -386,10 +386,50 @@ pub fn is_user_present() -> bool {
     unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT_EVENT) < 60.0 }
 }
 
-// shortcut: always taken as present, ask the desktop for its idle time once Lootnap is tried there.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+pub fn is_user_present() -> bool {
+    #[repr(C)]
+    struct LastInput {
+        size: u32,
+        time: u32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetLastInputInfo(last: *mut LastInput) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetTickCount() -> u32;
+    }
+    let mut last = LastInput { size: size_of::<LastInput>() as u32, time: 0 };
+    // SAFETY: the struct is Windows' LASTINPUTINFO with its size filled in, and outlives the call.
+    unsafe { GetLastInputInfo(&mut last) == 0 || is_recent(last.time, GetTickCount()) }
+}
+
+/// Both in milliseconds since the computer started, which begin again at 0 after 49 days.
+#[cfg(any(target_os = "windows", test))]
+fn is_recent(input: u32, now: u32) -> bool {
+    now.wrapping_sub(input) < 60_000
+}
+
+// shortcut: always taken as present, ask for the idle time once one way works on most desktops. X11's needs libXss and says nothing on
+// Wayland, and GNOME's and KDE's are each only on their own.
+#[cfg(target_os = "linux")]
 pub fn is_user_present() -> bool {
     true
+}
+
+#[cfg(test)]
+mod presence_test {
+    use super::is_recent;
+
+    #[test]
+    fn who_used_the_computer_in_the_last_minute_is_there() {
+        assert!(is_recent(1_000, 1_000) && is_recent(1_000, 60_999));
+        assert!(!is_recent(1_000, 61_000));
+        assert!(is_recent(u32::MAX - 10, 20), "the count began again meanwhile");
+        assert!(!is_recent(u32::MAX - 60_000, 20));
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]

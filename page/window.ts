@@ -18,6 +18,9 @@ const nextCheck = (text: string) => document.documentElement.style.setProperty("
 // What Rust calls. The container's page adds to it (page/web.ts), and a connected computer's window (page/computer.ts).
 Object.assign(globalThis, { __lootnap: { storageChanged, forgetWrites, notice, stay, nextCheck, runEnded, report: () => openProblemReport() } });
 
+// For Lootnap's own window: whether the user can see it. In a browser the connection says so (page/web-live.ts).
+if (!isWebPage) document.addEventListener("visibilitychange", () => void call("visible", { isVisible: !document.hidden }));
+
 async function saveCsv(text: string): Promise<void> {
     if (!isComputer) return call("saveCsv", { text });
     try {

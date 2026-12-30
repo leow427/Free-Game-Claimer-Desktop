@@ -246,6 +246,11 @@
   color: var(--brand);
 }
 
+/* On its way to one or the other. */
+.login-status.checking {
+  color: var(--muted);
+}
+
 /* Grey, a store nobody has signed in to yet looked fine. */
 .login-status.unchecked,
 .login-status.unchecked:hover {
