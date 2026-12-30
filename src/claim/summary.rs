@@ -1,6 +1,6 @@
 //! What a claim run says at its end, on the command line and in the tray.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 use tauri::Url;
@@ -55,6 +55,16 @@ pub fn unchecked(storage: &Storage, unreached: &[&str]) -> Vec<&'static str> {
     };
     let stores = UPSTREAM.stores.iter().filter(|store| store.is_switched_on(storage)).filter(is_unresolved);
     stores.map(|store| store.platform.as_str()).filter(|store| !unreached.contains(store)).collect()
+}
+
+/// Both, less the stores whose own page has `listed` its games: upstream reads GOG's there once the background's request has failed, and
+/// leaves that failure on record.
+pub fn unanswered(asked: &HashMap<String, bool>, listed: &HashSet<&str>, storage: &Storage) -> (Vec<&'static str>, Vec<&'static str>) {
+    let mut unreached = unreached(asked, storage);
+    unreached.retain(|store| !listed.contains(store));
+    let mut unchecked = unchecked(storage, &unreached);
+    unchecked.retain(|store| !listed.contains(store));
+    (unreached, unchecked)
 }
 
 /// How a run left the stores.
@@ -310,6 +320,24 @@ mod tests {
         assert_eq!(summary(&[("A".into(), CLAIMED)], None, &blind(0)), "claimed: A; could not check Steam");
         let both = Stores { unreached: vec!["GOG"], ..blind(0) };
         assert_eq!(summary(&[], None, &both), "could not reach GOG; could not check Steam");
+    }
+
+    #[test]
+    fn a_store_whose_page_listed_its_games_was_checked() {
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        for store in ["gogCheck", "indieGalaCheck"] {
+            storage.set(&format!("local:{store}"), json!(true)).unwrap();
+        }
+        let failed = json!({ "lastOkAt": null, "lastError": { "problem": "network", "detail": "503", "at": "2026-12-30T16:01:51.858Z" } });
+        for store in ["gogHealth", "indieGalaHealth"] {
+            storage.set(&format!("local:{store}"), failed.clone()).unwrap();
+        }
+        let asked = |answered| HashMap::from([("www.gog.com".to_string(), answered)]);
+        assert_eq!(unanswered(&asked(true), &HashSet::new(), &storage), (vec![], vec!["GOG", "IndieGala"]));
+        assert_eq!(unanswered(&asked(true), &HashSet::from(["GOG"]), &storage), (vec![], vec!["IndieGala"]));
+        assert_eq!(unanswered(&asked(false), &HashSet::new(), &storage), (vec!["GOG"], vec!["IndieGala"]));
+        assert_eq!(unanswered(&asked(false), &HashSet::from(["GOG"]), &storage), (vec![], vec!["IndieGala"]));
     }
 
     #[test]

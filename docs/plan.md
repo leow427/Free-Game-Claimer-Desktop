@@ -475,6 +475,10 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
   its sign-ins, its daily look brought forward by hand as before. The owner's Mac has the app from the public .dmg.
 - **Seen in the real app:** at 15:37 UTC the owner's Mac, connected to that server, opened Lootnap. The server asked Epic, Steam, GOG, IndieGala and Prime Gaming at once and had all
   five answers 16 s later, each "signed in", and the window said so. A real store that had ended a sign-in was not among them.
+- **Its first automatic run claimed two games** on the owner's server, 16:01 to 16:12 UTC: Epic's free game of the day (Another Crab's Treasure), with two captchas on the way that were
+  passed, by whom the log does not say, and GOG's giveaway (Anna's Quest). GOG had answered the background's request with a 503, and upstream then read the giveaway in a page of GOG's.
+  Lootnap still said "could not check GOG", since upstream leaves the failure on record. A store whose own page told its games is not named any more (after 0.4.2).
+  IndieGala answered with a 502 for the whole time, so "could not check IndieGala" was right.
 - **Not tried:** [a renewal through Google at the real Epic](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026), Fab with a real account, and the installers for Windows and
   Ubuntu opened by hand.
 
