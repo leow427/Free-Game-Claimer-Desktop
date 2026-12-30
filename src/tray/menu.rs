@@ -1,16 +1,18 @@
 //! What the tray's menu shows, made from storage and what the tray itself knows, and the menu built from it.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::AppHandle;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 
 use crate::attempts::{self, now_ms};
-use crate::claim::link;
+use crate::claim::summary::last_claim;
+use crate::claim::{codes, course, link, recheck};
 use crate::flow::Pending;
 use crate::schedule;
 use crate::storage::{BADGE_KEY, LAST_RUN_KEY, Storage};
-use crate::tray::{MOVED, is_claim_run};
-use crate::upstream::{Store, UPSTREAM, store_host};
+use crate::tray::{CLAIMING, MOVED, is_claim_run};
+use crate::upstream::{Store, UPSTREAM, epic_page, store_host};
 
 /// Its item's id, for `Tray::click`.
 pub const REPORT: &str = "report";
@@ -37,6 +39,9 @@ pub struct Own {
 #[serde(default)]
 pub struct View {
     pub status: Vec<String>,
+    /// How the last check went and when the next one comes, which `status` has too while nothing runs. For the container's page.
+    pub last_check: String,
+    pub next_check: String,
     /// storage.json cannot be read, or the server not be asked: the menu is the status and Quit.
     pub is_unreadable: bool,
     /// It cannot be read because it is damaged, so the user may start anew without it.
@@ -44,18 +49,27 @@ pub struct View {
     /// The user does not let Lootnap show notifications.
     pub is_muted: bool,
     pub needs_user: bool,
+    /// What the extension's icon has on it while nothing needs the user, and that in words: see `badge`.
+    pub badge: String,
+    pub badge_means: String,
     pub is_busy: bool,
     pub is_claiming: bool,
+    /// The run that is going on does claim something, and does not only look.
+    pub has_claim: bool,
     /// By store, as upstream last recorded it.
     pub signed_in: Vec<Option<bool>>,
     /// The stores for which that is being asked anew, by name.
     pub checking: Vec<String>,
+    /// Those recorded as signed in that have not said so for an hour, or gave no answer since. The menu says nothing of them.
+    pub unconfirmed: Vec<String>,
     /// Games that wait for the user: title and Epic's page.
     pub waiting: Vec<(String, String)>,
     /// Prime Gaming's offers wait for the user to link the Epic account at Amazon.
     pub needs_link: bool,
-    /// See `codes`.
+    /// See `codes_of`.
     pub codes: Vec<(String, String)>,
+    /// The pages of those that Lootnap's own window redeems.
+    pub redeemable: Vec<String>,
     pub automatic: bool,
     pub start_at_login: Option<bool>,
     /// Fab's switch sits under Epic's: signing in to Fab would switch nothing on.
@@ -65,12 +79,28 @@ pub struct View {
 }
 
 impl View {
+    /// What stands beside the icon. Empty: nothing.
+    pub fn mark(&self) -> &str {
+        if self.needs_user { "!" } else { &self.badge }
+    }
+
+    /// What the icon says when the mouse is on it.
+    pub fn tooltip(&self) -> String {
+        match self.badge_means.as_str() {
+            _ if self.needs_user => "Lootnap: needs you".into(),
+            "" => "Lootnap".into(),
+            means => format!("Lootnap: {means}"),
+        }
+    }
+
     /// Whether that click, which came from the container's page, is one on an item the menu has.
     pub fn offers(&self, id: &str) -> bool {
         match id.split_once('-') {
             Some(("signin", store)) => UPSTREAM.stores.iter().any(|known| known.id == store && !self.needs_epic(known)),
             Some(("visit", store)) => UPSTREAM.stores.iter().any(|known| known.id == store),
             Some(("claim", page)) => self.waiting.iter().any(|(_, known)| known == page),
+            // Any other code's page is for the browser of whoever clicks.
+            Some(("code", page)) => self.redeemable.iter().any(|known| known == page),
             _ => id == "link-epic" && self.needs_link || id == "start-anew" && self.is_damaged,
         }
     }
@@ -79,6 +109,24 @@ impl View {
     pub fn needs_epic(&self, store: &Store) -> bool {
         store.id == "fab" && self.is_epic_off
     }
+}
+
+/// Upstream's `runResultBadge` as it stands in storage, and what it means. Its "✓" says nothing that has to be seen beside the icon.
+fn badge(storage: &Storage, is_claiming: bool, has_claim: bool) -> (String, String) {
+    // utils/helpers.ts, readCounter: old versions kept a list of ones.
+    let count = |key: &str| {
+        let stored = storage.get(key);
+        stored.as_u64().unwrap_or_else(|| stored.as_array().into_iter().flatten().filter_map(Value::as_u64).sum())
+    };
+    let badge = storage.get(BADGE_KEY).as_str().unwrap_or_default();
+    let means = match badge {
+        "…" if is_claiming => if has_claim { "claiming" } else { "checking the stores" }.to_string(),
+        number if number.parse::<u32>().is_err() => return Default::default(),
+        number if count("local:counter") > count("local:badgeSeenCounter") => format!("{number} claimed"),
+        "1" => "1 game to claim".into(),
+        number => format!("{number} games to claim"),
+    };
+    (badge.into(), means)
 }
 
 pub fn unreadable_view(is_claiming: bool, is_damaged: bool) -> View {
@@ -109,10 +157,6 @@ pub fn of_a_store_that_is_on(pending: Pending, storage: &Storage) -> Option<Pend
     is_on.then_some(pending)
 }
 
-fn epic_page(key: &str) -> String {
-    format!("https://store.epicgames.com/en-US/{key}")
-}
-
 /// Whether a game on that page still waits for the user: the list may have changed since the menu with its item was drawn.
 pub fn is_waiting(pending: &Pending, page: &str) -> bool {
     pending.games.keys().any(|key| epic_page(key) == page)
@@ -120,11 +164,11 @@ pub fn is_waiting(pending: &Pending, page: &str) -> bool {
 
 /// The same for a code to redeem there.
 pub fn has_code(storage: &Storage, page: &str) -> bool {
-    !page.is_empty() && codes(storage).iter().any(|(_, known)| known == page)
+    !page.is_empty() && codes_of(storage).iter().any(|(_, known)| known == page)
 }
 
 /// Codes a run could not redeem by itself: title and page, which is empty if it is not a store's.
-fn codes(storage: &Storage) -> Vec<(String, String)> {
+fn codes_of(storage: &Storage) -> Vec<(String, String)> {
     let entries = storage.get("local:pendingRedemptions").as_array().into_iter().flatten();
     entries
         .filter_map(|entry| {
@@ -136,20 +180,22 @@ fn codes(storage: &Storage) -> Vec<(String, String)> {
 }
 
 pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], own: &Own) -> View {
-    let last_run = storage.get(LAST_RUN_KEY);
-    let mut status = vec![match (running, last_run["summary"].as_str()) {
-        (Some(what), _) => format!("{what}…"),
-        (None, Some(summary)) => format!("Last run, {}: {summary}", ago(own.now, last_run["at"].as_u64().unwrap_or(own.now))),
-        (None, None) => "No run yet".into(),
+    let last_check = last_check_line(storage, own.now);
+    let next_check = if own.is_moved {
+        MOVED.into()
+    } else if own.automatic {
+        schedule::next_check_line(storage, own.is_online, own.now)
+    } else {
+        "Claim automatically is off, so Lootnap checks nothing by itself".into()
+    };
+    let has_claim = running == Some(CLAIMING) && course::is_claiming(storage);
+    let mut status = vec![match running {
+        Some(CLAIMING) if !has_claim => "Checking the stores…".into(),
+        Some(what) => format!("{what}…"),
+        None => last_check.clone(),
     }];
-    if own.is_moved {
-        status.push(MOVED.into());
-    } else if running.is_none() {
-        status.push(if own.automatic {
-            schedule::next_check_line(storage, own.is_online, own.now)
-        } else {
-            "Claim automatically is off, so Lootnap checks nothing by itself".into()
-        });
+    if own.is_moved || running.is_none() {
+        status.push(next_check.clone());
     }
     if own.is_muted {
         status.push("Notifications are off, so Lootnap can't tell you when it needs you".into());
@@ -174,27 +220,56 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
     } else if has_problem && waiting.is_empty() {
         status.push("The last run met a problem with a store".into());
     }
-    let codes = codes(storage);
-    if !codes.is_empty() {
+    let waiting_codes = codes_of(storage);
+    if !waiting_codes.is_empty() {
         status.push("A code waits for you, see Codes to redeem yourself".into());
     }
+    let (badge, badge_means) = badge(storage, running.is_some_and(is_claim_run), has_claim);
     View {
         status,
+        badge,
+        badge_means,
+        last_check,
+        next_check,
+        has_claim,
         is_unreadable: false,
         is_damaged: false,
         is_muted: own.is_muted,
-        needs_user: own.is_moved || !waiting.is_empty() || needs_link || !codes.is_empty() || !signed_out.is_empty() || has_problem,
+        needs_user: own.is_moved || !waiting.is_empty() || needs_link || !waiting_codes.is_empty() || !signed_out.is_empty() || has_problem,
         is_busy: running.is_some(),
         is_claiming: running.is_some_and(is_claim_run),
         signed_in,
         checking: own.checking.iter().map(|store| store.to_string()).collect(),
+        unconfirmed: {
+            let is_unconfirmed = |store: &&Store| *storage.get(&format!("local:{}", store.login_key)) == true && !recheck::is_confirmed(storage, store, own.now);
+            UPSTREAM.stores.iter().filter(is_unconfirmed).map(|store| store.platform.clone()).collect()
+        },
         waiting: waiting.iter().map(|(key, title)| (shorten(title), epic_page(key))).collect(),
         needs_link,
-        codes,
+        codes: waiting_codes,
+        redeemable: codes::pages(storage),
         automatic: own.automatic,
         start_at_login: own.start_at_login,
         is_epic_off: *storage.get("local:epicCheck") == false,
         server: None,
+    }
+}
+
+/// The last claim is named too, or it would read as if nothing had been claimed for as long as the checks find nothing.
+fn last_check_line(storage: &Storage, now: u64) -> String {
+    let run = storage.get(LAST_RUN_KEY);
+    // The newest is what there is to say. A run is stored after its check; one that is not has only that, or was cut off.
+    let ended = run["summary"].as_str().map(|summary| (run["at"].as_u64().unwrap_or(now), summary));
+    let checked = course::checked_at(storage).map(|at| (at, "nothing new"));
+    let cut_off = course::cut_off_at(storage).map(|at| (at, "stopped unexpectedly"));
+    let Some((at, how)) = [ended, checked, cut_off].into_iter().flatten().max_by_key(|(at, _)| *at) else {
+        return "No run yet".into();
+    };
+    let line = format!("Last check, {}: {how}", ago(now, at));
+    let claim = last_claim(run);
+    match (claim["at"].as_u64(), claim["what"].as_str()) {
+        (Some(claimed_at), Some(what)) if ended != Some((claimed_at, how)) => format!("{line}. Last claim, {}: {what}", ago(now, claimed_at)),
+        _ => line,
     }
 }
 
@@ -234,6 +309,7 @@ fn sign_in_item(store: &Store, signed_in: Option<bool>, view: &View) -> (String,
     }
     let state = match signed_in {
         _ if view.checking.contains(&store.platform) => " (checking…)",
+        Some(true) if view.unconfirmed.contains(&store.platform) => "",
         Some(true) => " (signed in)",
         Some(false) => " (signed out)",
         None => "",
@@ -307,7 +383,7 @@ fn with_own_items<'a>(app: &'a AppHandle, mut menu: Builder<'a>, view: &View) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tray::CLAIMING;
+    use crate::claim::sign_ins::SEEN_KEY;
     use serde_json::{Value, json};
 
     const HOUR_MS: u64 = 60 * 60 * 1000;
@@ -330,9 +406,10 @@ mod tests {
             (LAST_RUN_KEY, json!({ "at": NOW - 2 * HOUR_MS, "summary": "claimed: A" })),
             ("local:epicLoggedIn", json!(true)),
             ("local:gogLoggedIn", json!(false)),
+            (course::RUN_KEY, json!({ "startedAt": NOW, "isClaiming": true })),
         ]);
         let idle = view(&storage, None, &[], &OWN);
-        assert_eq!(idle.status, ["Last run, 2 hours ago: claimed: A", NEXT]);
+        assert_eq!(idle.status, ["Last check, 2 hours ago: claimed: A", NEXT]);
         assert_eq!(idle.signed_in, [Some(true), None, None, Some(false), None, None]);
         assert!(!idle.needs_user && !idle.is_busy);
         let busy = view(&storage, Some("Claiming"), &[("p/b", "B")], &OWN);
@@ -341,6 +418,43 @@ mod tests {
         assert_eq!(crate::upstream::epic_product_key(&busy.waiting[0].1).as_deref(), Some("p/b"));
         assert!(busy.needs_user && busy.is_busy);
         assert_eq!(shorten(&"é".repeat(200)).chars().count(), MAX_STATUS_CHARS + 1);
+    }
+
+    #[test]
+    fn the_last_check_and_the_last_claim_are_one_line() {
+        let line = |values: &[(&str, Value)]| {
+            let view = view(&storage(values), None, &[], &OWN);
+            assert_eq!(view.status[..2], [view.last_check.clone(), view.next_check.clone()]);
+            view.last_check
+        };
+        let checked = |at: u64| ("local:lastCheckAt", json!(attempts::format_utc(at)));
+        const DAY_MS: u64 = 24 * HOUR_MS;
+        // Of 0.4.1, which kept it while later runs claimed nothing.
+        let old = (LAST_RUN_KEY, json!({ "at": NOW - 5 * DAY_MS, "summary": "claimed: A", "claimed": true }));
+        assert_eq!(line(&[old.clone(), checked(NOW - HOUR_MS)]), "Last check, 1 hour ago: nothing new. Last claim, 5 days ago: A");
+        assert_eq!(line(&[old.clone(), checked(NOW - 6 * DAY_MS)]), "Last check, 5 days ago: claimed: A", "it is that check");
+        let claim = json!({ "at": NOW - DAY_MS, "what": "A" });
+        let away = (LAST_RUN_KEY, json!({ "at": NOW - HOUR_MS, "summary": "could not reach Steam", "lastClaim": claim }));
+        assert_eq!(line(std::slice::from_ref(&away)), "Last check, 1 hour ago: could not reach Steam. Last claim, 1 day ago: A");
+        assert_eq!(line(&[checked(NOW)]), "Last check, less than an hour ago: nothing new");
+        let cut_off = (course::RUN_KEY, json!({ "cutOffAt": NOW }));
+        assert_eq!(line(&[away.clone(), cut_off]), "Last check, less than an hour ago: stopped unexpectedly. Last claim, 1 day ago: A");
+        let made_up_for = (course::RUN_KEY, json!({ "cutOffAt": NOW - 2 * HOUR_MS }));
+        assert_eq!(line(&[away, made_up_for]), "Last check, 1 hour ago: could not reach Steam. Last claim, 1 day ago: A");
+    }
+
+    #[test]
+    fn a_run_says_claiming_only_once_it_claims() {
+        let mut storage = storage(&[(course::RUN_KEY, json!({ "startedAt": NOW }))]);
+        let run = |storage: &Storage, what| {
+            let view = view(storage, Some(what), &[], &OWN);
+            (view.status[0].clone(), view.has_claim)
+        };
+        assert_eq!(run(&storage, CLAIMING), ("Checking the stores…".into(), false));
+        assert_eq!(run(&storage, "Looking up the games"), ("Looking up the games…".into(), false));
+        storage.set(course::RUN_KEY, json!({ "startedAt": NOW, "isClaiming": true })).unwrap();
+        assert_eq!(run(&storage, CLAIMING), ("Claiming…".into(), true));
+        assert_eq!(run(&storage, crate::tray::SIGN_IN), ("Sign-in window open…".into(), false));
     }
 
     #[test]
@@ -364,7 +478,7 @@ mod tests {
     #[test]
     fn fab_asks_for_epic_first_while_that_is_off() {
         let menu = |epic: Value| {
-            let view = view(&storage(&[("local:epicCheck", epic), ("local:fabLoggedIn", json!(true))]), None, &[], &OWN);
+            let view = view(&storage(&[("local:epicCheck", epic), ("local:fabLoggedIn", json!(true)), (SEEN_KEY, json!({ "fab": NOW }))]), None, &[], &OWN);
             let items = UPSTREAM.stores.iter().zip(&view.signed_in).map(|(store, signed_in)| sign_in_item(store, *signed_in, &view));
             items.filter(|(text, is_enabled)| text.starts_with("Fab") || !is_enabled).collect::<Vec<_>>()
         };
@@ -397,8 +511,9 @@ mod tests {
     }
 
     #[test]
-    fn a_store_that_is_being_asked_is_not_called_signed_in() {
-        let storage = storage(&[("local:epicLoggedIn", json!(true)), ("local:gogLoggedIn", json!(true))]);
+    fn a_store_that_is_being_asked_or_gave_no_answer_is_not_called_signed_in() {
+        let seen = json!({ "epic": NOW - 3 * HOUR_MS, "gog": NOW - HOUR_MS / 2, "steam": NOW - 3 * HOUR_MS });
+        let storage = storage(&[("local:epicLoggedIn", json!(true)), ("local:gogLoggedIn", json!(true)), ("local:steamLoggedIn", json!(true)), (SEEN_KEY, seen)]);
         let view = view(&storage, None, &[], &Own { checking: vec!["Epic Games"], ..OWN });
         let item = |id: &str| {
             let at = UPSTREAM.stores.iter().position(|store| store.id == id).unwrap();
@@ -406,6 +521,7 @@ mod tests {
         };
         assert_eq!(item("epic"), ("Epic Games (checking…)".into(), true), "it can be clicked");
         assert_eq!(item("gog"), ("GOG (signed in)".into(), true));
+        assert_eq!(item("steam"), ("Steam".into(), true));
         assert!(!view.is_busy && !view.needs_user);
     }
 
@@ -477,12 +593,12 @@ mod tests {
         assert!(view(&storage, None, &[], &OWN).needs_user);
         storage.set(BADGE_KEY, json!("…")).unwrap();
         let busy = view(&storage, Some(CLAIMING), &[], &OWN);
-        assert_eq!(busy.status, ["Claiming…"]);
+        assert_eq!(busy.status, ["Checking the stores…"]);
         assert_eq!(busy.signed_in[0], Some(false));
         assert!(!busy.needs_user);
         storage.set(BADGE_KEY, json!("!")).unwrap();
         let told = view(&storage, Some(CLAIMING), &[], &OWN);
-        assert_eq!(told.status, ["Claiming…", "Signed out, choose Sign in: Epic Games"]);
+        assert_eq!(told.status, ["Checking the stores…", "Signed out, choose Sign in: Epic Games"]);
         assert!(told.needs_user);
     }
 
@@ -520,6 +636,33 @@ mod tests {
         assert_eq!(view.status, ["Still busy with something from before…"]);
         assert!(view.is_busy && !view.needs_user, "it may be renewing the sign-in");
         assert!(!view.is_claiming, "nobody knows whether it claims");
+    }
+
+    #[test]
+    fn the_icon_has_beside_it_what_the_extensions_icon_has() {
+        let shown = |values: &[(&str, Value)], running: Option<&str>| {
+            let view = view(&storage(values), running, &[], &OWN);
+            (view.mark().to_string(), view.tooltip())
+        };
+        let badge = |text: &str| (BADGE_KEY, json!(text));
+        let is = |mark: &str, tooltip: &str| (mark.to_string(), tooltip.to_string());
+        assert_eq!(shown(&[], None), is("", "Lootnap"));
+        assert_eq!(shown(&[badge("✓")], None), is("", "Lootnap"));
+        assert_eq!(shown(&[badge("")], None), is("", "Lootnap"), "the window was opened");
+        assert_eq!(shown(&[badge("!")], None), is("!", "Lootnap: needs you"));
+        let claimed = [badge("2"), ("local:counter", json!(7)), ("local:badgeSeenCounter", json!(5))];
+        assert_eq!(shown(&claimed, None), is("2", "Lootnap: 2 claimed"));
+        let old = [badge("2"), ("local:counter", json!([1, 1]))];
+        assert_eq!(shown(&old, None), is("2", "Lootnap: 2 claimed"));
+        let listed = [badge("3"), ("local:counter", json!(5)), ("local:badgeSeenCounter", json!(5))];
+        assert_eq!(shown(&listed, None), is("3", "Lootnap: 3 games to claim"));
+        assert_eq!(shown(&[badge("1")], None), is("1", "Lootnap: 1 game to claim"));
+        assert_eq!(shown(&[badge("…")], Some(CLAIMING)), is("…", "Lootnap: checking the stores"));
+        assert_eq!(shown(&[badge("…")], None), is("", "Lootnap"), "left by a run that was cut off");
+        let waits = view(&storage(&claimed), None, &[("p/a", "A")], &OWN);
+        assert_eq!((waits.mark(), waits.tooltip().as_str()), ("!", "Lootnap: needs you"), "that comes first");
+        let source = include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/runResult.ts");
+        assert!(source.contains("text: \"✓\"") && source.contains("BADGE_SEEN_COUNTER_KEY = \"badgeSeenCounter\""));
     }
 
     #[test]

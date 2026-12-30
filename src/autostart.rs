@@ -44,7 +44,6 @@ pub fn starts(exe: &Path, id: &str) -> bool {
 
 /// At the start: an app that was moved takes its entry along. `before`: the path that this gave the last time. Gives the one to keep
 /// from now on, or None to keep what there is.
-#[expect(dead_code, reason = "until src/tray.rs calls it")]
 pub fn follow_move(before: Option<&Path>, id: &str) -> io::Result<Option<PathBuf>> {
     let exe = own_exe()?;
     // The settings hold only text.

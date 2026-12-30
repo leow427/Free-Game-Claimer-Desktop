@@ -5,11 +5,11 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use tauri::{UriSchemeResponder, UserAttentionType};
 
-use super::codes::{self, CODES_KEY};
+use super::codes::{self, CODES_KEY, REDEEMED_KEY};
 use super::game::Claim;
 use super::options::Trigger;
 use super::tabs::{self, tab_id};
-use super::{CALL_TIMEOUT, Host, HostEvent, NOBODY_LISTENS};
+use super::{CALL_TIMEOUT, Host, HostEvent, NOBODY_LISTENS, course};
 use crate::attempts::now_ms;
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
 use crate::notify;
@@ -159,9 +159,14 @@ impl Host {
 
     fn start(&mut self) -> Value {
         self.background_state.is_started = true;
+        let redeemed = self.storage.get(REDEEMED_KEY).clone();
+        if !redeemed.is_null() {
+            self.store(REDEEMED_KEY, Value::Null);
+        }
+        let redeemed = redeemed.as_array().cloned().unwrap_or_default();
         // An install or an update is for a run that does all that upstream does then.
         if self.trigger == Trigger::SignIns {
-            return json!({ "installed": null, "message": self.trigger.first_message(false), "alarms": [], "startup": false });
+            return json!({ "installed": null, "message": self.trigger.first_message(false), "redeemed": redeemed, "alarms": [], "startup": false });
         }
         // Upstream's default is once a day, on a new date. Its own rule that a game is tried again only a day later
         // (three hours when it ends soon) then often skips the next day's run, so Lootnap looks more often.
@@ -174,7 +179,7 @@ impl Host {
             self.fired = schedule::alarms(self.storage.get(ALARMS_KEY)).into_iter().filter(|alarm| alarm.is_due(now)).collect();
         }
         let message = self.message.take().or(self.trigger.first_message(self.product.is_some()));
-        json!({ "installed": installed, "message": message, "alarms": self.fired, "startup": is_scheduled })
+        json!({ "installed": installed, "message": message, "redeemed": redeemed, "alarms": self.fired, "startup": is_scheduled })
     }
 
     /// Upstream has done what it does after an install or an update. A run that is cut off before that leaves it to the next.
@@ -224,6 +229,7 @@ impl Host {
             return respond(responder, Err(error));
         }
         if matches!(call["message"]["action"].as_str(), Some("claimGames")) {
+            self.update(course::RUN_KEY, course::claiming);
             let tab = self.tabs.get_mut(&id).expect("the tab is open");
             // Sent again when the page was not listening yet.
             tab.claim.get_or_insert_with(|| Claim::new(&self.storage, &tab.opened_url));
@@ -251,6 +257,9 @@ impl Host {
                     return respond(responder, Err("held for the next run".into()));
                 }
                 self.fab.note_request(&self.storage, self.started_at, now_ms());
+                if call["args"][0]["kind"] == "add" {
+                    self.update(course::RUN_KEY, course::claiming);
+                }
             }
             let n = self.open_call(id, responder, None);
             let events = self.events.clone();

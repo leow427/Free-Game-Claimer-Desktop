@@ -20,6 +20,7 @@ const SHORT_RETRY_AFTER_MS: u64 = 3 * HOUR_MS;
 /// Epic checkouts closer together than this nearly all met a captcha (docs/plan.md).
 pub const CHECKOUT_SPACING_MS: u64 = 3 * HOUR_MS;
 const ENDS_SOON_MS: u64 = 48 * HOUR_MS;
+const LOOK_EVERY_MS: u64 = 24 * HOUR_MS;
 const NOTICE_EVERY_MS: u64 = 24 * HOUR_MS;
 /// A game with no known end is dropped this long after its last attempt.
 const FORGET_AFTER_MS: u64 = 14 * 24 * HOUR_MS;
@@ -53,6 +54,9 @@ pub struct PendingGame {
     /// An age or PIN gate, which no quiet try gets past.
     #[serde(default)]
     pub has_gate: bool,
+    /// When a look last opened its page to see whether the user has the game by now (src/claim/sign_ins.rs).
+    #[serde(default)]
+    pub looked_at: Option<u64>,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -107,11 +111,21 @@ impl Pending {
             last_attempt_at: now,
             ends_at,
             has_gate: false,
+            looked_at: None,
         });
         game.quiet_attempts += u32::from(is_quiet);
         game.last_attempt_at = now;
         game.ends_at = ends_at.or(game.ends_at);
         game
+    }
+
+    /// The game to look at now, noted as looked at: they take turns, each once a day.
+    pub fn next_look(&mut self, now: u64) -> Option<String> {
+        // A time ahead of now means the clock was set back.
+        let is_due = |game: &PendingGame| game.looked_at.is_none_or(|at| at > now || now - at >= LOOK_EVERY_MS);
+        let (key, game) = self.games.iter_mut().filter(|(_, game)| is_due(game)).min_by_key(|(_, game)| game.looked_at)?;
+        game.looked_at = Some(now);
+        Some(key.clone())
     }
 
     /// Claimed, owned, or not claimable after all.
@@ -285,6 +299,23 @@ mod tests {
             pending.needs_user(KEY, "Some Game", ends_at, true, NOW + u64::from(day) * DAY);
         }
         pending
+    }
+
+    #[test]
+    fn games_that_wait_are_looked_at_in_turn_and_once_a_day() {
+        let mut pending = Pending::default();
+        assert_eq!(pending.next_look(NOW), None);
+        for key in ["p/a", "p/b"] {
+            pending.needs_user(key, key, None, true, NOW);
+        }
+        let before = pending.games["p/a"].clone();
+        assert_eq!(pending.next_look(NOW).as_deref(), Some("p/a"));
+        assert_eq!(pending.games["p/a"], PendingGame { looked_at: Some(NOW), ..before }, "it is no try");
+        assert_eq!(pending.next_look(NOW + 1).as_deref(), Some("p/b"));
+        assert_eq!(pending.next_look(NOW + DAY - 1), None);
+        assert_eq!(pending.next_look(NOW + 2 * DAY).as_deref(), Some("p/a"));
+        assert_eq!(pending.next_look(NOW + 2 * DAY).as_deref(), Some("p/b"));
+        assert_eq!(pending.next_look(NOW).as_deref(), Some("p/a"), "the clock was set back");
     }
 
     #[test]

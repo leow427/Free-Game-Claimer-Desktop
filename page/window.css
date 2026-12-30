@@ -225,18 +225,18 @@
   white-space: pre-line;
 }
 
-/* Claiming before any sign-in finds nothing and closes the card for good, so "Got it" is its button. */
-.welcome-card .btn-primary {
+/* Claiming before any sign-in finds nothing and closes the card for good, so until then "Got it" is its button (page/window-new-user.ts). */
+:root:not(.can-claim) .welcome-card .btn-primary {
   display: none;
 }
 
-.welcome-card .btn-secondary {
+:root:not(.can-claim) .welcome-card .btn-secondary {
   background: var(--brand);
   border-color: transparent;
   color: var(--on-brand);
 }
 
-.welcome-card .btn-secondary:not(:disabled):hover {
+:root:not(.can-claim) .welcome-card .btn-secondary:not(:disabled):hover {
   background: var(--brand-hover);
   border-color: transparent;
 }
@@ -264,9 +264,19 @@
   content: var(--lootnap-next-check, "");
 }
 
-/* "paused": the switch beside it says so, and the word pushed Claim now to a line of its own. */
-.switch-label .setting-note {
-  display: none;
+/* "paused" goes under the name of the switch, or it would push Claim now to a line of its own. */
+@media (max-width: 419px) {
+  .switch-label {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .switch-label .setting-note {
+    /* The switch and the gap after it. */
+    margin-left: 44px;
+    font-size: 12px;
+  }
 }
 
 /* A connected computer's server, whose address can be one long word. */

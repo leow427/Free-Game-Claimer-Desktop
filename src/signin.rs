@@ -4,6 +4,8 @@
 //! `lootnap open <store>` is the same window to look around in, which stays open and changes no settings: the sign-in page
 //! sends a signed-in user on to the store. On Epic the user may also claim by hand in it, which the attempt log follows. For Prime Gaming it opens on the offer to link the Epic account at, while that is
 //! needed (src/claim/link.rs).
+//! `lootnap redeem` is that window on the page that redeems a code of the user's list, by upstream's script, until the code has left the
+//! list (src/claim/codes.rs).
 
 mod popups;
 
@@ -20,6 +22,7 @@ use tauri::{Manager, RunEvent, Url, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Outcome, Tracker, now_ms};
 use crate::claim::renewal::{WITH_GOOGLE_KEY, is_google_sign_in};
+use crate::claim::codes::{self, CODES_KEY, REDEEMED_KEY, Redeemable};
 use crate::claim::{LAST_EPIC_CHECKOUT_KEY, fab, link, recheck, sign_ins};
 use crate::flow::Pending;
 use crate::pages;
@@ -32,7 +35,7 @@ const WINDOW: &str = "signin";
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// Claim runs wait for the window to close, so one left open must not hold them up for good.
 const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
-/// They redeem codes, which is a claim run's work.
+/// They redeem codes, which is a claim run's work, and that of a window opened for it.
 const REDEEM_SCRIPTS: [&str; 2] = ["microsoft", "legacygames"];
 
 /// How long the store has to say "signed in" before the window closes: cookies are written up to 5 s late.
@@ -41,6 +44,16 @@ pub const CLOSE_AFTER: Duration = Duration::from_secs(5);
 const LEADS_ON_WITHIN: Duration = Duration::from_secs(20);
 /// How long the page of a window the user closed has to answer once more.
 const LAST_READING_LIMIT: Duration = Duration::from_secs(1);
+
+/// What the window is opened for.
+pub enum Purpose {
+    SignIn,
+    /// To look around in.
+    Look,
+    /// For the offer that upstream's warning about a missing link is about.
+    Warned,
+    Redeem(Redeemable),
+}
 
 /// What the window is there for at the moment, for its title.
 #[derive(Clone, Copy)]
@@ -51,6 +64,10 @@ enum Showing {
     /// The offer to link the Epic account at.
     Link,
     Linked,
+    /// An offer whose store is not linked to Amazon, which may be any.
+    Unlinked,
+    Code,
+    Redeemed,
 }
 
 /// The user has closed the window. It lives on hidden for a moment, since the page may have a sign-in to tell.
@@ -71,15 +88,19 @@ enum SigninEvent {
     Destroyed,
 }
 
-pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, data_dir: &Path, log: Log, mut storage: Storage) -> ! {
+pub fn run(context: tauri::Context, store: &'static Store, purpose: Purpose, data_dir: &Path, log: Log, mut storage: Storage) -> ! {
     let login_key = format!("local:{}", store.login_key);
     let (was_signed_in, was_signed_out) = (*storage.get(&login_key) == true, *storage.get(&login_key) == false);
+    let is_sign_in = matches!(purpose, Purpose::SignIn);
     if is_sign_in {
         turn_on(store, &mut storage);
         forget_sign_in(store, &mut storage);
     }
-    let link_page = if !is_sign_in && store.id == "prime" { link::page(&storage) } else { None };
-    let url = link_page.clone().unwrap_or_else(|| if is_sign_in { sign_in_url(store, &storage) } else { page_url(store, &storage) });
+    let link_page = if matches!(purpose, Purpose::Look) && store.id == "prime" { link::page(&storage) } else { None };
+    let warned_page = if matches!(purpose, Purpose::Warned) { link::warned_page(&storage) } else { None };
+    let code = if let Purpose::Redeem(code) = purpose { Some(code) } else { None };
+    let url = link_page.clone().or(warned_page.clone()).or(code.as_ref().map(|code| code.page.clone()));
+    let url = url.unwrap_or_else(|| if is_sign_in { sign_in_url(store, &storage) } else { page_url(store, &storage) });
     let data_dir = data_dir.to_path_buf();
     let (events, received) = mpsc::channel();
     let closed = events.clone();
@@ -95,12 +116,17 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
             let scripts: Vec<Value> = UPSTREAM
                 .scripts
                 .iter()
-                .filter(|script| script.platform == store.platform && !REDEEM_SCRIPTS.contains(&script.id.as_str()))
+                .filter(|script| match &code {
+                    Some(code) => code.is_for_script(&script.id),
+                    None => script.platform == store.platform && !REDEEM_SCRIPTS.contains(&script.id.as_str()),
+                })
                 .map(|script| script.registration())
                 .collect();
             let showing = match &link_page {
                 _ if is_sign_in => Showing::SignIn,
                 Some(_) => Showing::Link,
+                None if warned_page.is_some() => Showing::Unlinked,
+                None if code.is_some() => Showing::Code,
                 None => Showing::Store,
             };
             let site = https_host(&url).map(String::from);
@@ -134,7 +160,7 @@ pub fn run(context: tauri::Context, store: &'static Store, is_sign_in: bool, dat
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let mut signin = Signin { store, is_sign_in, was_signed_in, was_signed_out, is_google_popup: false, is_with_google: false, closed: None, showing, site, link_page, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None, popups: Popups::default() };
+                let mut signin = Signin { store, is_sign_in, was_signed_in, was_signed_out, is_google_popup: false, is_with_google: false, closed: None, showing, site, link_page, code, is_signed_out_here: false, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None, redeemed_since: None, confirmed: None, popups: Popups::default() };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
             });
@@ -195,7 +221,10 @@ fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
         Showing::SignedIn => return format!("Signed in to {name}. This window closes by itself."),
         Showing::Store => format!("{name} (Lootnap)"),
         Showing::Link => "Click \"Get game\", then agree on Epic's page to link your Epic account".into(),
+        Showing::Unlinked => "Click \"Get game\", then link your account at the game's store to Amazon".into(),
+        Showing::Code => "Lootnap redeems your code here. If the page asks for something, do it here".into(),
         Showing::Linked => return "Your Epic account is linked. You can close this window.".into(),
+        Showing::Redeemed => return "Your code is redeemed. This window closes by itself.".into(),
     };
     site.map_or(what.clone(), |site| format!("{site} - {what}"))
 }
@@ -213,6 +242,13 @@ fn is_done(is_sign_in: bool, signed_in_since: Option<Instant>, closed: Option<&C
         None => is_sign_in && signed_in_since.is_some(),
     };
     is_due && !may_lose_cookies
+}
+
+/// Whether the window has to go back to the page it was opened for: the user has signed in on another one. `is_signed_out_here`: the store
+/// has said so in this window.
+fn is_way_back(is_signed_out_here: &mut bool, recorded: &Value, is_there: bool) -> bool {
+    let was_signed_out = std::mem::replace(is_signed_out_here, *recorded == false);
+    was_signed_out && *recorded == true && !is_there
 }
 
 /// Signing in also switches a store on, for whoever starts from the tray: upstream leaves all but Epic and Steam off. These are the switches its popup would turn on.
@@ -361,6 +397,13 @@ struct Signin {
     closed: Option<Closed>,
     /// The offer whose claim here shows that the Epic account is linked.
     link_page: Option<Url>,
+    /// The one it redeems, and since when that is done.
+    code: Option<Redeemable>,
+    redeemed_since: Option<Instant>,
+    /// What said so: its page and entry.
+    confirmed: Option<(String, u64)>,
+    /// Its page has said here that the user is signed out.
+    is_signed_out_here: bool,
     showing: Showing,
     /// The host of the page in the window.
     site: Option<String>,
@@ -390,6 +433,8 @@ impl Signin {
                 if tray::take_request(&self.data_dir, tray::SIGN_IN_REQUEST) {
                     self.closed = None;
                     store_window::show_with_popups(&self.window);
+                    // "Try again", once more.
+                    self.redeem_again();
                 }
                 // Before the exchange, whose answer may be the last thing this loop waits for.
                 if self.store.platform == attempts::EPIC {
@@ -409,6 +454,7 @@ impl Signin {
                     store_window::close_finished_popups(self.window.app_handle());
                 }
             }
+            self.note_code();
             match received.recv_timeout(POLL_INTERVAL) {
                 Ok(SigninEvent::Page { event: PageEvent::Exchanged(raw), is_after_close }) => {
                     let Some(exchange) = pages::parse_exchange(&raw, pages::MAX_STORE_BYTES) else {
@@ -454,7 +500,8 @@ impl Signin {
     }
 
     fn is_done(&self) -> bool {
-        is_done(self.is_sign_in, self.signed_in_since, self.closed.as_ref(), Instant::now())
+        let is_redeemed = self.redeemed_since.is_some_and(|since| since.elapsed() >= CLOSE_AFTER);
+        is_redeemed || is_done(self.is_sign_in, self.signed_in_since, self.closed.as_ref(), Instant::now())
     }
 
     /// What the window leaves for later runs: that the user is still signed in, and whether Google is the way to do it again.
@@ -500,6 +547,56 @@ impl Signin {
         self.show(Showing::Linked);
     }
 
+    fn note_code(&mut self) {
+        // The user may have taken it off the list in the main window. A file that cannot be read now is read at the next turn.
+        let _ = self.storage.refresh();
+        let is_redeemed = self.code.as_ref().is_some_and(|code| !code.is_waiting(&self.storage));
+        if !is_redeemed {
+            self.redeemed_since = None;
+        } else if self.redeemed_since.is_none() {
+            self.redeemed_since = Some(Instant::now());
+            self.show(Showing::Redeemed);
+        }
+    }
+
+    /// Upstream's script redeems it as its page loads.
+    fn redeem_again(&self) {
+        if let Some(code) = self.code.as_ref().filter(|code| code.is_waiting(&self.storage)) {
+            let _ = self.window.navigate(code.page.clone());
+        }
+    }
+
+    /// What a page says that has to do with the code this window redeems.
+    fn answer_about_code(&mut self, host: &str, entry: &pages::Entry) -> Option<Value> {
+        let code = self.code.as_ref()?;
+        let (key, value) = match entry.kind.as_str() {
+            "storageGet" if entry.key == CODES_KEY => return code.read_by(host, &self.storage),
+            "storageSet" if entry.key == CODES_KEY => {
+                let list = code.written_by(host, &entry.value, &self.storage)?;
+                (CODES_KEY, list)
+            }
+            // Read twice when Lootnap was late to say that it has it.
+            "message" if self.confirmed == Some((entry.page.clone(), entry.id)) => return Some(json!(true)),
+            "message" if entry.message["action"] == "claimConfirmed" => {
+                let message = pages::check_message(host, &entry.message).ok()?;
+                (REDEEMED_KEY, codes::with_redeemed(&self.storage, &message, &entry.url))
+            }
+            _ => return None,
+        };
+        match self.storage.set(key, value) {
+            Ok(_) => {
+                if entry.kind == "message" {
+                    self.confirmed = Some((entry.page.clone(), entry.id));
+                }
+                Some(json!(true))
+            }
+            Err(error) => {
+                eprintln!("lootnap: could not save {key}: {error}");
+                None
+            }
+        }
+    }
+
     fn show(&mut self, showing: Showing) {
         self.showing = showing;
         let _ = self.window.set_title(&title(self.store, showing, self.site.as_deref()));
@@ -520,12 +617,22 @@ impl Signin {
         }
     }
 
+    /// The page that redeems the code sent the user to sign in, and the store does not lead back to it.
+    fn note_way_back(&mut self, recorded: &Value, page: &str) {
+        let is_there = self.code.as_ref().is_some_and(|code| code.page.as_str() == page);
+        if is_way_back(&mut self.is_signed_out_here, recorded, is_there) {
+            self.redeem_again();
+        }
+    }
+
     /// The scripts' own storage keys, and nothing for a message: no background runs here. An entry read twice does
     /// no harm, since a write only sets the same value again.
     fn answer(&mut self, page: &Url, entry: &pages::Entry) -> Value {
         let host = pages::entry_host(page, &entry.url).unwrap_or_default();
         let mut value = Value::Null;
-        if entry.kind == "storageGet" && pages::may_read(&host, &entry.key) {
+        if let Some(answer) = self.answer_about_code(&host, entry) {
+            value = answer;
+        } else if entry.kind == "storageGet" && pages::may_read(&host, &entry.key) {
             value = self.storage.get(&entry.key).clone();
         } else if entry.kind == "storageSet" && pages::may_write(&host, &entry.key, &entry.value) {
             if self.store.platform == attempts::EPIC
@@ -540,6 +647,7 @@ impl Signin {
             }
             if entry.key.strip_prefix("local:") == Some(&self.store.login_key) {
                 self.note_sign_in(&entry.value);
+                self.note_way_back(&entry.value, &entry.url);
                 if let Some(is_signed_in) = entry.value.as_bool()
                     && let Err(error) = sign_ins::note(&mut self.storage, self.store, is_signed_in, now_ms())
                 {
@@ -651,6 +759,16 @@ mod tests {
         forget_sign_in(store("indiegala"), &mut storage);
         assert_eq!(storage.get("local:indieGalaLoggedIn"), &Value::Null);
         assert_eq!(storage.get("local:epicLoggedIn"), true);
+    }
+
+    #[test]
+    fn after_a_sign_in_on_the_way_the_code_is_tried_again_once() {
+        let mut is_signed_out = false;
+        assert!(!is_way_back(&mut is_signed_out, &json!(true), false), "signed in all along: the script is at it");
+        assert!(!is_way_back(&mut is_signed_out, &json!(false), true));
+        assert!(!is_way_back(&mut is_signed_out.clone(), &json!(true), true), "loaded again by the store itself");
+        assert!(is_way_back(&mut is_signed_out, &json!(true), false));
+        assert!(!is_way_back(&mut is_signed_out, &json!(true), false));
     }
 
     #[test]

@@ -5,6 +5,7 @@ import { isComputer, isWebPage, openLink, own } from "./window-links";
 import { notice, stay } from "./window-notice";
 import { openProblemReport } from "./window-report";
 import { forgetWrites, storageChanged } from "./window-storage";
+import { tellAgain } from "./window-visits";
 // Upstream's full-screen layout, which it has for Firefox on Android: as wide as the window, with no 600 px limit.
 import "./window-layout";
 import "./window-new-user";
@@ -16,10 +17,7 @@ import "./window.css";
 const nextCheck = (text: string) => document.documentElement.style.setProperty("--lootnap-next-check", JSON.stringify(text));
 
 // What Rust calls. The container's page adds to it (page/web.ts), and a connected computer's window (page/computer.ts).
-Object.assign(globalThis, { __lootnap: { storageChanged, forgetWrites, notice, stay, nextCheck, runEnded, report: () => openProblemReport() } });
-
-// For Lootnap's own window: whether the user can see it. In a browser the connection says so (page/web-live.ts).
-if (!isWebPage) document.addEventListener("visibilitychange", () => void call("visible", { isVisible: !document.hidden }));
+Object.assign(globalThis, { __lootnap: { storageChanged, forgetWrites, notice, stay, nextCheck, runEnded, tellAgain, report: () => openProblemReport() } });
 
 async function saveCsv(text: string): Promise<void> {
     if (!isComputer) return call("saveCsv", { text });

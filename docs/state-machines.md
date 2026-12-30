@@ -24,9 +24,9 @@ which are suspicions. Most are rare or small; the table below has the ones that 
 
 Worked through on Dec 26 2026. Each finding has one of these words behind its number:
 
-- *Fixed* (68). Lootnap's own, and the code no longer does what the entry says. F1.6 is the one suspicion among them.
+- *Fixed* (69). Lootnap's own, and the code no longer does what the entry says. F1.6 is the one suspicion among them.
 - *Guarded* (8). The flaw is in upstream's code and still there; Lootnap now keeps the harm away from outside.
-- *Left* (17), for the reasons below.
+- *Left* (16), for the reasons below.
 - *Upstream's* (34). Only its developer can change them. None has been reported yet: that needs the owner's word.
 
 The fixes have tests where a test can run without a window. **They were not tried in a running app with a real store.** The macOS
@@ -34,7 +34,6 @@ menu (F1.6), the first question for notifications (F23.1) and closing a sign-in 
 
 | Left | Why |
 |---|---|
-| F1.3 | The next run puts it right |
 | F2.1, F2.2 | No harm found. The comment that was wrong is corrected |
 | F3.1?, F4.1?, F41.2?, F41.3? | Never seen, and nothing here shows that they happen |
 | F6.1 | No store is known to do it. A `shortcut:` in `page/handle.ts` says when to act |
@@ -48,7 +47,15 @@ menu (F1.6), the first question for notifications (F23.1) and closing a sign-in 
 | F32.1? | A second report does no harm |
 | F39.3 | Harmless until the format of `storage.json` changes. Whoever changes it has to end the old tray first |
 
-Of F11.1 one part is left: a game claimed on another device, which Lootnap does not hear of before its next claim page.
+## Since then (0.4.2, Dec 30 2026)
+
+- **F1.3 is fixed:** the tray clears what a run that was cut off left behind (`src/claim/course.rs`), and says that it was cut off.
+- **F11.1 is whole:** while a game waits, the look at Epic's sign-in opens its page and sees whether the user has it by now
+  ([signed-in.md](signed-in.md)).
+- **An age or PIN gate asks the user the first time,** without the three quiet tries (F11).
+- **F27 keeps two things:** the last check, and the last one that claimed.
+- **A code that waits is redeemed in Lootnap's own window** by "Try again" (`lootnap redeem`), where upstream's page tries it. What it found is noted in
+  `lootnap:redeemed`, and upstream's background hears of it in the next run.
 
 ## With the extension's 4.4.0 (Dec 28 2026)
 
@@ -141,7 +148,7 @@ watchdog, kill)
   sign-ins wait.
 - **F1.2** *Fixed.* `finish` moves the alarms on without looking at `failure` (`src/claim.rs:316-321`, `src/schedule.rs:85-98`).
   So a run that failed counts as the check that was due.
-- **F1.3** *Left.* A run that is cut off leaves `isClaiming`, `claimProgress` and the badge "…" behind
+- **F1.3** *Fixed in 0.4.2.* A run that is cut off leaves `isClaiming`, `claimProgress` and the badge "…" behind
   (`UP/background.ts:510-528`); the next run repairs them (`UP/background.ts:320-331`). Until then the "…" hides a store's
   problem in the menu (`src/tray/menu.rs:95-103`), and as the next run starts, the window shows the old count, "Claiming 3 of 5"
   (`src/window.rs:361`).
@@ -240,7 +247,7 @@ none → up, waited out quietly | up, shown to the user → passed · ended unso
 **A game that waits for the user.** Half-explicit: `QuietTry` (`src/flow.rs:65-71`) names what a run does, not where the game
 stands. Saved in `pending.json`.
 
-unknown → waiting (resting ⇄ due, three quiet tries) → spent → missed, kept 14 days · settled · held, while Epic's last checkout
+unknown → waiting (resting ⇄ due, three quiet tries; none at an age or PIN gate) → spent → missed, kept 14 days · settled · held, while Epic's last checkout
 is under 3 hours old
 
 - **F11.1** *Fixed.* Only a claim run settles a game (`src/claim/store_pages.rs:246-251`, `src/claim/store_pages.rs:299-308`).
@@ -418,8 +425,8 @@ must be drawn → true → out of date (up to a second)
   If the list changed in that second, another game is claimed. Rare.
 
 #### F27
-**The last run the menu shows.** Implicit: `lootnap:lastRun`. none → a claim → anything else, which a later quiet run may replace. No
-hazard found.
+**The last run the menu shows.** Implicit: `lootnap:lastRun`. none → a check, with the last claim beside it. The next check takes its place and
+keeps that claim. No hazard found.
 
 ### The store windows and the main window's page
 
@@ -891,6 +898,9 @@ or a store window. Each write is safe by itself (`src/storage.rs:103-124`); a re
 |---|---|---|---|
 | `lootnap:alarms` | run, main window | upstream has never run: look at once | F15, F17 |
 | `lootnap:lastRun` | run | "No run yet" | F27 |
+| `lootnap:run` | run, tray (which only clears it) | no run goes on | F1 |
+| `lootnap:signInsUnanswered` | run | every look got an answer | F30 |
+| `lootnap:redeemed` | store window, run (which clears it) | upstream has heard of every code redeemed by "Try again" | F27 |
 | `lootnap:badge` | run, main window, store window | no mark | U7 |
 | `lootnap:upstreamVersion` | run | a new user | F16 |
 | `lootnap:sessionsOf` | tray | the sign-ins may be another program's | F30 |
@@ -918,7 +928,7 @@ or a store window. Each write is safe by itself (`src/storage.rs:103-124`); a re
 
 | File | Written by | Machine |
 |---|---|---|
-| `pending.json` | run | F11 |
+| `pending.json` | run (also when a waiting game's page was last looked at: `looked_at`) | F11 |
 | `tray.json` | tray | F22, F24, F38 |
 | `attempts.jsonl` | run, store window, tray, updater | F35 |
 | `open.request` | a second start of Lootnap | F21 |

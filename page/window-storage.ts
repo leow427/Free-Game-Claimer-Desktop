@@ -4,7 +4,7 @@ import { Platforms } from "@/entrypoints/enums/platforms.ts";
 import { CLAIMED_VISIBLE_PLATFORMS_KEY, VISIBLE_PLATFORMS_KEY, withStoreShown } from "@/entrypoints/utils/platformFilter.ts";
 import { PLATFORM_BY_FLAG_KEY } from "@/entrypoints/utils/platformToggles.ts";
 import { call } from "./host";
-import { setWarningsAside } from "./window-browser";
+import { setWarningsAside, showRunResult } from "./window-browser";
 import { withOwnClaims } from "./window-own-claims";
 
 export { browser } from "./window-browser";
@@ -54,6 +54,7 @@ async function setItem(key: string, value: unknown): Promise<void> {
         await setWarningsAside(store, "storeOff");
         // It goes off with Epic.
         if (store === Platforms.Epic) await setWarningsAside(Platforms.Fab, "storeOff");
+        await showRunResult();
     }
     // A choice of stores from before Fab would hide its games.
     if (store === Platforms.Fab && value === true) {

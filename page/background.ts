@@ -19,7 +19,7 @@ const ALIVE_MS = 20_000;
 const SAME_AS_STARTUP = ["checkFreeGames", "retryAfterOffline"];
 const UNLOCK_ALARM = "epicUnlock";
 
-type Start = { installed?: object; message?: object; alarms: { name: string }[]; startup: boolean };
+type Start = { installed?: object; message?: object; redeemed: { message: object; sender: { url?: string } }[]; alarms: { name: string }[]; startup: boolean };
 type Incoming = { key: number; message: unknown; sender: { url?: string } };
 
 // Calls from Rust, so it can tell an idle report that crossed with one.
@@ -106,13 +106,15 @@ function reportWhenIdle(): void {
 }
 
 async function start(): Promise<void> {
-    const { installed, message, alarms, startup }: Start = await call("start");
+    const { installed, message, redeemed, alarms, startup }: Start = await call("start");
     await definition.main();
     if (installed) {
         // As in a browser, an error in its listener stops nothing else and does not bring the event back.
         await browser.runtime.onInstalled.emit(installed).catch((error: unknown) => console.error("[lootnap] onInstalled failed:", error));
         await call("installed");
     }
+    // The codes redeemed in a store's window since the last run: upstream counts them and lists them as claimed.
+    for (const { message, sender } of redeemed) await browser.runtime.onMessage.emit(message, sender);
     if (message) await browser.runtime.onMessage.emit(message, {});
     const isUnlock = ({ name }: { name: string }) => name === UNLOCK_ALARM;
     for (const alarm of alarms.filter((alarm) => !isUnlock(alarm) && !SAME_AS_STARTUP.includes(alarm.name))) await browser.alarms.onAlarm.emit(alarm);

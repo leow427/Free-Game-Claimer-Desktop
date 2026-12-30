@@ -3,11 +3,14 @@ import { useEffect, useState } from "react";
 
 export type Menu = {
     status: string[];
+    last_check: string;
+    next_check: string;
     is_unreadable: boolean;
     is_damaged: boolean;
     needs_user: boolean;
     is_busy: boolean;
     is_claiming: boolean;
+    has_claim: boolean;
     waiting: [title: string, page: string][];
     needs_link: boolean;
     codes: unknown[];

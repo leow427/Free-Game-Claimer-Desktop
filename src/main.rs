@@ -35,6 +35,8 @@ use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 
 use attempts::Log;
+use claim::codes::Redeemable;
+use signin::Purpose;
 use storage::Storage;
 use upstream::UPSTREAM;
 
@@ -42,9 +44,10 @@ const USAGE: &str = "usage: lootnap [--login]                 run the tray app a
        lootnap claim [--dry-run] [URL]  claim the free games of every store that is on, or the one Epic product page at
                                         URL, and exit; --dry-run is Epic only and stops before each order
        lootnap claim --scheduled        the same without showing a window, if upstream's schedule says it is time
-       lootnap claim --sign-ins         claim nothing, only ask the stores whether the user is still signed in
+       lootnap claim --sign-ins [STORE…]  claim nothing, only ask the stores whether the user is still signed in
        lootnap signin STORE             open a store's sign-in page: epic, steam, gog, indiegala or prime
        lootnap open STORE               open a store to look around with Lootnap's sign-in; changes no settings
+       lootnap redeem NAME              open the page that redeems a code of the list, which the tray names
        lootnap update [--from VERSION]  put a newer Lootnap in this one's place, if there is one; only for an installed Lootnap.
                                         --from: the version that is running, which may be another than this one
        lootnap connect LINK             connect this computer to a Lootnap server, with a link from that one's page: from then on the
@@ -142,10 +145,24 @@ fn main() {
         Some(command @ ("signin" | "open")) if args.len() == 2 => match UPSTREAM.stores.iter().find(|store| store.id == args[1]) {
             Some(store) => {
                 let _lock = lock_webview(&data_dir);
-                signin::run(context, store, command == "signin", &data_dir, open_log(), open_storage())
+                let purpose = if command == "signin" { Purpose::SignIn } else { Purpose::Look };
+                signin::run(context, store, purpose, &data_dir, open_log(), open_storage())
             }
             None => usage(&format!("unknown store: {}", args[1])),
         },
+        // The tray's, for the main window's link: the offer of upstream's warning, whichever store it is for.
+        Some("open") if args[1..] == ["prime", "--warned"] => {
+            let _lock = lock_webview(&data_dir);
+            signin::run(context, upstream::prime(), Purpose::Warned, &data_dir, open_log(), open_storage())
+        }
+        Some("redeem") if args.len() == 2 => {
+            let _lock = lock_webview(&data_dir);
+            let storage = open_storage();
+            // Else it was redeemed, or taken off the list, while this waited for its turn.
+            if let Some(code) = Redeemable::named(&storage, &args[1]) {
+                signin::run(context, code.store(), Purpose::Redeem(code), &data_dir, open_log(), storage)
+            }
+        }
         // The tray's, which it talks to over its standard input and output.
         #[cfg(unix)]
         Some("window") if args.len() == 1 && container::is_inside() => window::serve(Storage::open_or_wait(data_dir.join("storage.json")), log_path),

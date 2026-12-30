@@ -198,6 +198,10 @@ impl Host {
             };
         }
         if let Some(store) = self.sign_ins.store_in(id) {
+            if let Some((key, is_owned)) = self.sign_ins.read_product(page, &entry) {
+                self.note_product(&key, is_owned);
+                return self.answer_entry(id, answer(Value::Null));
+            }
             return match sign_ins::reported_sign_in(store, &host, &entry) {
                 Some(is_signed_in) => self.sign_ins.answer(is_signed_in),
                 None => self.refuse(id, &entry, "entry from a look's page that is not its sign-in state"),

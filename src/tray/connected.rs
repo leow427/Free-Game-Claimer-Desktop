@@ -143,7 +143,7 @@ impl Connected {
                 View { status: first.into_iter().chain(heard).chain([nothing_claimed.into()]).collect(), needs_user: true, ..own }
             }
             (.., Some(Status { menu, .. })) => View {
-                status: [format!("Connected to {name}")].into_iter().chain(menu.status.iter().cloned()).collect(),
+                status: [format!("Connected to {name}")].into_iter().chain(menu.status.iter().map(|line| with_servers_clock(line))).collect(),
                 start_at_login,
                 is_muted,
                 server: own.server,
@@ -267,6 +267,11 @@ impl Tray {
     }
 }
 
+/// The hour in that line is one of the server's clock.
+fn with_servers_clock(line: &str) -> String {
+    if line.starts_with("Next check at ") { format!("{line} (server's time)") } else { line.into() }
+}
+
 /// Those that mean the same here as without a server.
 const OWN_CLICKS: [&str; 8] = ["open", "shown", menu::REPORT, "login", "login-on", "login-off", "notifications", super::MARK_AGAIN];
 
@@ -285,7 +290,7 @@ fn calls_for(id: &str, menu: Option<&View>) -> Option<Vec<Value>> {
 }
 
 fn opens_a_store(id: &str) -> bool {
-    id == "link-epic" || ["signin-", "visit-", "claim-"].iter().any(|start| id.starts_with(start))
+    id == "link-epic" || ["signin-", "visit-", "claim-", "code-"].iter().any(|start| id.starts_with(start))
 }
 
 /// What became of a click, from the thread that asked the server. Empty: it does it.
@@ -436,6 +441,14 @@ mod tests {
     }
 
     #[test]
+    fn an_hour_the_server_names_is_one_of_its_own_clock() {
+        let menu = View { status: ["Last run", "Next check at 18:00"].map(String::from).into(), ..View::default() };
+        let shown = connected(Some(Status { menu, ..status(&[]) }), None).view(&Memory::default(), Some(true), false, NOW);
+        assert_eq!(shown.status, ["Connected to nas:5800", "Last run", "Next check at 18:00 (server's time)"]);
+        assert_eq!(with_servers_clock("Next check in about 2 hours"), "Next check in about 2 hours");
+    }
+
+    #[test]
     fn the_menu_is_the_servers_but_for_what_is_of_this_computer() {
         let server = View { automatic: true, is_claiming: true, start_at_login: Some(false), is_muted: true, status: vec!["Last run".into()], ..View::default() };
         let heard = Status { menu: server.clone(), ..status(&[]) };
@@ -455,10 +468,11 @@ mod tests {
     #[test]
     fn the_server_does_what_its_menu_offers_and_nothing_else() {
         let page = "https://store.epicgames.com/p/a";
-        let menu = View { automatic: true, waiting: vec![("A".into(), page.into())], ..View::default() };
+        let code = "https://www.gog.com/en/redeem?extRedeem=1";
+        let menu = View { automatic: true, waiting: vec![("A".into(), page.into())], redeemable: vec![code.into()], ..View::default() };
         let calls = |id: &str| calls_for(id, Some(&menu));
         let click = |id: &str| Some(vec![json!({ "op": "click", "id": id })]);
-        for id in ["signin-epic", "visit-steam", &format!("claim-{page}")] {
+        for id in ["signin-epic", "visit-steam", &format!("claim-{page}"), &format!("code-{code}")] {
             assert_eq!(calls(id), click(id));
             assert!(opens_a_store(id));
         }

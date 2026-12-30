@@ -2,29 +2,39 @@
 
 Written Dec 30 2026. The window, the menu and the server's page show what a store last said, however long ago that was. Epic had ended a
 sign-in hours before, Lootnap still said "Signed in", and the next free game would have been missed. 0.4.1 had each check ask where it did
-not know, which left hours between two checks. Since 0.4.2 every store is asked when the user opens Lootnap and while they look at it. The
+not know, which left hours between two checks. Since 0.4.2 every store is asked when the user opens Lootnap, and again when they come back to it
+after an hour. The
 looks are in `src/claim/sign_ins.rs`, and when they come is in `src/claim/recheck.rs`.
 
 ## What it means now
 
-- **Signed in:** the store said so within the last minutes. If it could not be asked, as without the internet, within about a day.
-- **Checking…:** the last word is over 10 minutes old, and the store is being asked.
+- **Signed in:** the store said so when the user opened Lootnap or later. It stays for as long as they do not leave the window.
+- **Checking…:** the store is being asked, because the user opened Lootnap or came back.
+- **No answer lately:** it was to be asked then and gave no answer: no internet, Steam's rest (8), a page that did not load. Or an automatic run
+  went without one while the window was open. The word's tooltip says when the store last said "signed in".
+- **In the icon's menu,** which asks nobody: "(signed in)" for an hour after the store said so, if no later look went without an answer. Then the store has no
+  word in brackets, which is usual while nobody has the window open. It can be clicked as before.
+- **Switched off:** nobody asks that store, so on the server's page "Signed in, switched off" stays for the same hour.
 - **Signed out:** the store said so. The menu has its "!", and the user gets a notification once.
-- **Neither, with "Sign in":** nobody knows. Lootnap still claims there, since only "signed out" stops upstream.
+- **Neither, with "Sign in":** nobody knows, for over a day or since ever. Lootnap still claims there, since only "signed out" stops upstream.
 
 ## When the stores are asked
 
 A run of its own does it, `lootnap claim --sign-ins`, which the tray starts:
 
-| | A store is due once its last proof, or the last try, is |
+| | Which stores are asked |
 |---|---|
-| The user opens the window or comes back to it | 2 minutes old, as in the extension |
-| The window stays visible | 5 minutes old |
-| Nobody looks, and Claim automatically is on | 30 minutes old |
-| Nobody looks, and it is off | never |
-| A store was just switched on, or its sign-in window closed without a word | at once, if it is not known to be signed in |
+| The window, or a page of the server's, is opened | Those whose last "signed in" is 2 minutes old or more, once |
+| The user comes back to one that is open | Those whose last "signed in" is over an hour old at that moment |
+| A store was just switched on, or its sign-in window closed without a word | That store, at once, if it is not known to be signed in |
+| Never otherwise | An open window asks nobody by itself, however long it is open |
 
-- One store that is due starts the run, which then asks all whose proof is over 2 minutes old. A proof from upstream or a store's page counts.
+- **The owner's decisions of Dec 30 2026.** While nobody looks, the stores are asked each time Lootnap claims by itself, on the schedule the user has
+  set: every 6 hours unless they chose otherwise. That run looks at every store without a proof of the last 30 minutes. With an hour chosen, a run starts
+  every hour only for upstream to say "not yet", and that one asks no store. With Claim automatically off nobody asks. And there is no timer.
+- **What is due stays due until it was tried once:** offline, while another run goes on, or after a click that ended the run. A try without an answer is not repeated.
+  Coming back again asks again, but not within 2 minutes of the last try.
+- The run asks only the stores the tray names (`lootnap claim --sign-ins epic gog`). A proof from upstream or a store's page counts.
 - It claims nothing, opens no page that upstream asks for, and leaves the alarms, the last run and the first run alone. It starts with upstream's
   `recheckLogins`, then come the looks below. No window, no text about a check, no greyed button.
 - None starts without the internet, within a minute after waking, before the first real run, or while anything else has the stores' webview. A
@@ -33,18 +43,18 @@ A run of its own does it, `lootnap claim --sign-ins`, which the tray starts:
   killed. The same happens when Lootnap quits or dies. A store that has not answered stays as it was and is due again. So is Epic if its renewal
   was cut short, or was over for less than 5 s: the cookies may not be written yet.
 
-**Visible** is what each system tells:
+**Opened** is a new window, or a page that was newly loaded. **Coming back** is told apart from it (`Openings` in `src/window.rs`, `page/window-visits.ts`):
 
-- macOS tells the page when its window is covered, minimized or on another desktop.
-- Windows and Linux: minimized, and the window's focus counts as coming back. Neither the page nor Lootnap is told that a window is covered, so
-  a covered one is asked about every 5 minutes.
-- The container's page: a browser that has it open and in front, also a phone, and the window of a connected computer, which shows that page.
-  A page that has gone without a word is noticed within seconds. The server asks the stores, never the connected computer.
+- Lootnap's own window has the focus again, on every system, or is shown from the menu. On macOS also when its page can be seen again after it was covered,
+  minimized or on another desktop.
+- A page of the server's, in a browser or in a connected computer's window, says so itself when it can be seen again or its window has the
+  focus. Without a network right after a sleep, it says so once it is connected.
+- A page that only connects anew, after a lost connection or an update of the server's process, is neither.
+- The window of a store on a connected computer is no opening either. The server asks the stores, never the connected computer.
 
-**What the window shows** is per store: "Checking…" from the first paint, until that store has answered. An answer of the last 10 minutes stays while the
-next one comes, or every line would change every five minutes. When it cannot be asked, or the run is
-over without an answer, it is what was recorded. The menu says "(checking…)". While a claim run goes on, a store with an old proof stays
-"Checking…", since its turn comes in that run or right after it.
+**What the window shows** is per store: "Checking…" from the first paint, until that store has answered or its look is over. Then "Signed in" or "No answer
+lately". That is only what is shown (`is_without_answer`, `is_confirmed`): upstream and the claim runs go by what is recorded, as below. The menu says "(checking…)".
+While a claim run goes on, a store that is due stays "Checking…", since its turn comes in that run or right after it.
 
 ## What a run learns by itself
 
@@ -63,10 +73,13 @@ over without an answer, it is what was recorded. The menu says "(checking…)". 
    also when it changes nothing. `lootnap:signInsSeen` has the time of the last "signed in" of each store. "Signed out" takes it out.
 2. **When:** once upstream is done and before the run's summary. Not in a run for one game, nor in one that failed.
 3. **Which stores:** switched on, not recorded as signed out, not heard from in this run, and the last proof is missing or 30 minutes
-   old (2 in a run that only asks). A store that nobody ever signed in to is left alone, unless it was just switched on.
+   old. A run that only asks has them named by the tray. A store that nobody ever signed in to is left alone, unless it was just switched on.
 4. **How:** the store's front page opens in a hidden window, one after the other and never beside another store's page. Upstream's script
    there says whether the user is signed in. At Epic, Lootnap also reads the header itself each second, since that script gives up after
    5 s. The window may write nothing but that one value, and its messages are refused. It closes at the first answer, or after 30 s.
+   While an Epic game waits for the user, Epic's look opens that game's page instead, each game's once a day: upstream's own reading of it
+   (`page/epic-owned.ts`) says whether the user has the game by now, claimed by hand or on another device, and the game then stops waiting.
+   Nothing is clicked. If that page does not say whether the user is signed in, the front page is asked as well.
 5. **Fab** has no such script. Lootnap has upstream's background ask Fab (`recheckFabSignIn`, called by `askFab` in
    `page/background.ts`). Upstream records a 200 as "signed in" and ignores a 401, since a bare page asked. So at a 401 Lootnap opens Fab's
    own page in a hidden window, which may write nothing, gives it 5 s, and asks again while it is open. Only a second 401 is "signed out".
@@ -109,8 +122,8 @@ minutes ago. So the next run looks, and without one they expire like the others.
 
 ## Limits
 
-- A store that ends a sign-in while the user looks is noticed within 5 minutes and the seconds the look takes.
-- Steam is not asked while it rests (8), so its "Signed in" can be up to a day old. Then it is not known.
+- A window the user never leaves shows the answer of its opening until the next automatic run. A sign-in that ends meanwhile, or while nobody looks,
+  is noticed by that run, up to 6 hours later, or a day with "Every day", unless the user comes back first.
 - A run gets longer by up to 30 s for each look without an answer, twice that for Fab, and by a renewal. Quitting Lootnap does not
   wait for it: a run that claims finishes by itself, and one that only asks ends.
 - Looks have met the real stores in 0.4.1 only. Prime Gaming's has not met the real Amazon.

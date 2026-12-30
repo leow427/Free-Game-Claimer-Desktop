@@ -8,6 +8,9 @@ const lootnap = (globalThis as any).__lootnap;
 lootnap.desktop = (news: object) => void call("desktop", { ...news }, "/own").catch(() => undefined);
 
 follow((isConnected) => {
-    if (isConnected) lootnap.forgetWrites();
+    if (isConnected) {
+        lootnap.forgetWrites();
+        lootnap.tellAgain();
+    }
     lootnap.stay(isConnected ? "" : AWAY);
 });

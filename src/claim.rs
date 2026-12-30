@@ -9,12 +9,13 @@
 //! Here are the process, the run's loop and what the `Host` keeps. The rest of the host is in the modules below:
 //! `calls` answers the background, `tabs` holds the windows, `store_pages` listens to them, `renewal` renews Epic's
 //! sign-in, `sign_ins` looks whether "signed in" is still true. What they decide is in `background`, `options`, `game`,
-//! `link`, `listed`, `mailbox`, `page`, `recheck`, `summary` and src/flow.rs, which work on plain values, so that a test can reach it
+//! `course`, `link`, `listed`, `mailbox`, `page`, `recheck`, `summary` and src/flow.rs, which work on plain values, so that a test can reach it
 //! without a window.
 
 mod background;
 mod calls;
-mod codes;
+pub mod codes;
+pub mod course;
 pub mod fab;
 mod game;
 pub mod link;
@@ -26,7 +27,7 @@ pub mod recheck;
 pub mod renewal;
 pub mod sign_ins;
 mod store_pages;
-mod summary;
+pub mod summary;
 mod tabs;
 
 use std::collections::{HashMap, VecDeque};
@@ -219,6 +220,8 @@ struct Host {
     trigger: Trigger,
     product: Option<String>,
     is_for_one_game: bool,
+    /// See `ClaimOptions`.
+    stores_to_ask: Vec<String>,
     message: Option<Value>,
     data_dir: PathBuf,
     log: Log,
@@ -284,6 +287,7 @@ impl Host {
             background,
             trigger: options.trigger,
             is_for_one_game: options.is_for_one_game(),
+            stores_to_ask: options.stores,
             product: options.product,
             message: options.message,
             pending: Pending::read(&data_dir),
@@ -327,6 +331,7 @@ impl Host {
     fn run(mut self, received: &Receiver<HostEvent>) -> i32 {
         self.log.record(&Event::ClaimRunStarted { trigger: self.trigger.name(), product: self.product.clone() });
         if self.trigger != Trigger::SignIns {
+            self.update(course::RUN_KEY, |storage| course::begun(storage, now_ms()));
             self.settle_pending();
         }
 
@@ -442,7 +447,7 @@ impl Host {
         }
         let summary = summary::sign_ins(&self.sign_ins.signed_out, self.failure.as_deref(), self.is_stopped);
         self.log.record(&Event::ClaimRunEnded { summary: summary.clone() });
-        // With a page of the container's always open there is one of these every five minutes, and the tray may run for months.
+        // There is one of these each time somebody opens the window, and the tray may run for months.
         self.log.trim();
         let _ = writeln!(std::io::stdout(), "lootnap claim --sign-ins: {summary}");
         i32::from(self.failure.is_some())
@@ -477,9 +482,12 @@ impl Host {
         // It is the page's own text and may be a code, so the log only says that there was one.
         let logged = summary::with_prize(&self.results, prize.as_ref().map(|_| "a prize"));
         let results = summary::with_prize(&self.results, prize.as_deref());
+        let unreached = summary::unreached(&self.asked_hosts, &self.storage);
         let stores = Stores {
             unclaimed: listed::unclaimed(&self.storage, now_ms()),
-            unreached: summary::unreached(&self.asked_hosts, &self.storage),
+            // It asked no other store.
+            unchecked: if self.is_for_one_game { Vec::new() } else { summary::unchecked(&self.storage, &unreached) },
+            unreached,
             signed_out: crate::tray::signed_out(&self.storage),
             found_signed_out: std::mem::take(&mut self.sign_ins.signed_out),
         };
@@ -490,6 +498,7 @@ impl Host {
         if let Some(run) = summary::last_run(&results, self.failure.as_deref(), &stores, is_scheduled, has_asked, before, now_ms()) {
             self.store(LAST_RUN_KEY, run);
         }
+        self.update(course::RUN_KEY, course::over);
         self.log.record(&Event::ClaimRunEnded { summary: summary::summary(&logged, self.failure.as_deref(), &stores) });
         let mode = if self.trigger == Trigger::DryRun { " --dry-run (nothing ordered)" } else { "" };
         // Not `println!`, which panics when nobody reads stdout any more.

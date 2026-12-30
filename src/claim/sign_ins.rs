@@ -6,13 +6,15 @@ use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use tauri::Url;
 
 use super::options::Trigger;
-use super::{Host, fab, recheck};
+use super::{Host, LAST_OPENED_KEY, fab, recheck};
 use crate::attempts::{self, Event, PageState, now_ms};
 use crate::pages::{self, Entry};
+use crate::schedule;
 use crate::storage::Storage;
-use crate::upstream::{Store, UPSTREAM};
+use crate::upstream::{Store, UPSTREAM, epic_page, epic_product_key};
 
 /// By store, when it last said that the user is signed in, in Unix milliseconds.
 pub const SEEN_KEY: &str = "lootnap:signInsSeen";
@@ -21,7 +23,7 @@ const SIGN_OUT_WINDOW_MS: u64 = 14 * 24 * HOUR_MS;
 const MAX_SIGN_OUTS: usize = 10;
 const HOUR_MS: u64 = 60 * 60 * 1000;
 /// In a run that claims too. One that does nothing else asks for a fresher proof (src/claim/recheck.rs).
-const LOOK_AFTER_MS: u64 = recheck::UNSEEN_MS;
+const LOOK_AFTER_MS: u64 = 30 * 60 * 1000;
 /// For so long "signed in" is believed without a new proof.
 const BELIEVED_MS: u64 = 24 * HOUR_MS;
 /// An hour more for the tray, so that a daily run comes first.
@@ -34,6 +36,8 @@ pub const FAB_LOADS: Duration = Duration::from_secs(15);
 const STEAM_REFUSED_KEY: &str = "local:steamRefusedAt";
 const STEAM_REST_MS: u64 = 23 * HOUR_MS;
 const LOOK_TIMEOUT: Duration = Duration::from_secs(30);
+/// For the page of a game that waits for the user, as long as upstream gives one that says it is loading, and a little for its script.
+const PRODUCT_TIMEOUT: Duration = Duration::from_secs(60);
 const PROBE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The page a look opens. Upstream's script says there whether the user is signed in.
@@ -182,11 +186,52 @@ pub fn forget_outdated(storage: &mut Storage, runs: Runs, now: u64) -> io::Resul
     Ok(())
 }
 
+/// How old a store's proof has to be for a look in that run. None: only a store that is wanted gets one. `is_for_some`: the tray has
+/// named those to ask. Or an hour is chosen, for which a run starts every hour, and this one was not at that hour, so it claims nothing.
+fn look_after(trigger: Trigger, is_for_some: bool) -> Option<u64> {
+    match trigger {
+        Trigger::SignIns | Trigger::Scheduled if is_for_some => None,
+        Trigger::SignIns => Some(recheck::FRESH_MS),
+        _ => Some(LOOK_AFTER_MS),
+    }
+}
+
 /// What a page in a look's window may say: whether its store shows the user as signed in.
 pub fn reported_sign_in(store: &Store, host: &str, entry: &Entry) -> Option<bool> {
     // Fab's page has no script of upstream's.
     let is_report = front_page(store).is_some() && entry.kind == "storageSet" && entry.key == login_key(store) && pages::may_write(host, &entry.key, &entry.value);
     entry.value.as_bool().filter(|_| is_report)
+}
+
+/// Runs page/epic-owned.ts in a look at a game's page.
+fn owned_script() -> Value {
+    json!({ "id": "epicOwned", "matches": ["https://store.epicgames.com/*"], "allFrames": false })
+}
+
+/// What that script says of the game `key`: whether the user has it. `page`: where the webview says the window is. None: it is not that
+/// script's word, or on another page.
+fn reported_owned(key: &str, page: &Url, entry: &Entry) -> Option<bool> {
+    let is_there = |address: &str| epic_product_key(address).as_deref() == Some(key);
+    (entry.kind == "epicPage" && is_there(page.as_str()) && is_there(&entry.url)).then(|| entry.value == "owned")
+}
+
+#[derive(Debug, PartialEq)]
+enum LookStep {
+    Wait,
+    End,
+    /// The game's page did not say whether the user is signed in.
+    OpenFrontPage,
+}
+
+/// `is_read`: a game's page has said what it shows. None at any other page.
+fn look_step(answer: Option<bool>, is_read: Option<bool>, is_gone: bool, open_for: Duration) -> LookStep {
+    match (answer, is_read) {
+        (Some(true), Some(false)) if !is_gone && open_for < PRODUCT_TIMEOUT => LookStep::Wait,
+        (Some(_), _) => LookStep::End,
+        (None, _) if !is_gone && open_for < LOOK_TIMEOUT => LookStep::Wait,
+        (None, Some(_)) => LookStep::OpenFrontPage,
+        (None, None) => LookStep::End,
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -227,6 +272,8 @@ struct Look {
     since: Instant,
     probed_at: Option<Instant>,
     answer: Option<bool>,
+    /// The game whose page is open, by upstream's key, and whether it has been read.
+    product: Option<(String, bool)>,
     /// Fab's alone, as `fab_step` has them.
     is_refused: bool,
     clear_since: Option<Instant>,
@@ -236,7 +283,7 @@ struct Look {
 impl Look {
     fn new(store: &'static Store, window: Option<u64>) -> Look {
         let since = Instant::now();
-        Look { store, window, since, probed_at: None, answer: None, is_refused: false, clear_since: None, is_asked_again: false }
+        Look { store, window, since, probed_at: None, answer: None, product: None, is_refused: false, clear_since: None, is_asked_again: false }
     }
 
     /// What Fab said beside a page that shows a check, or that is gone, proves nothing: it is asked anew.
@@ -271,6 +318,14 @@ impl SignIns {
     /// The store whose front page is open in that tab.
     pub fn store_in(&self, tab: u64) -> Option<&'static Store> {
         self.open.as_ref().filter(|look| look.window == Some(tab)).map(|look| look.store)
+    }
+
+    /// What a game's page shows, if that is what the entry says: the game's key, and whether the user has it.
+    pub fn read_product(&mut self, page: &Url, entry: &Entry) -> Option<(String, bool)> {
+        let (key, is_read) = self.open.as_mut()?.product.as_mut()?;
+        let is_owned = reported_owned(key, page, entry)?;
+        *is_read = true;
+        Some((key.clone(), is_owned))
     }
 
     pub fn answer(&mut self, is_signed_in: bool) {
@@ -350,12 +405,14 @@ impl Host {
             return VecDeque::new();
         }
         let now = now_ms();
-        let limit = if self.trigger == Trigger::SignIns { recheck::FRESH_MS } else { LOOK_AFTER_MS };
+        let is_counted = *self.storage.get(LAST_OPENED_KEY) != self.last_opened;
+        let limit = look_after(self.trigger, !self.stores_to_ask.is_empty() || schedule::is_on_the_hour(&self.storage) && !is_counted);
         let is_due = |store: &&Store| {
             let (recorded, is_proven) = (self.storage.get(&login_key(store)), self.sign_ins.proven.contains(store.id.as_str()));
             let is_on = store.is_switched_on(&self.storage);
-            let is_wanted = is_on && !is_proven && recheck::is_wanted(&self.storage, store);
-            is_wanted || needs_look(is_on, recorded, seen_at(&self.storage, store), is_proven, limit, now)
+            let is_named = self.stores_to_ask.contains(&store.id) && *recorded != false;
+            let is_wanted = is_on && !is_proven && (is_named || recheck::is_wanted(&self.storage, store));
+            is_wanted || limit.is_some_and(|limit| needs_look(is_on, recorded, seen_at(&self.storage, store), is_proven, limit, now))
         };
         let mut due: Vec<&Store> = UPSTREAM.stores.iter().filter(is_due).collect();
         // Last: upstream asks these again for a while when they do not answer, which would open a page beside the next store's.
@@ -372,6 +429,9 @@ impl Host {
 
     fn start_look(&mut self, store: &'static Store) {
         self.close_unused_request_tabs();
+        if store.platform == attempts::EPIC && self.look_at_a_waiting_game(store) {
+            return;
+        }
         let window = match page_to_open(store, &self.storage, now_ms()) {
             Some(page) => match self.open_look(page, &store.registrations()) {
                 Some(id) => Some(id),
@@ -387,6 +447,28 @@ impl Host {
             },
         };
         self.sign_ins.open = Some(Look::new(store, window));
+    }
+
+    /// The user may have claimed it in their own browser. Epic's page for it says too whether they are signed in, so no second one opens.
+    fn look_at_a_waiting_game(&mut self, store: &'static Store) -> bool {
+        let Some(key) = self.pending.next_look(now_ms()) else {
+            return false;
+        };
+        self.save_pending();
+        let scripts: Vec<Value> = store.registrations().into_iter().chain([owned_script()]).collect();
+        let Some(id) = self.open_look(&epic_page(&key), &scripts) else {
+            return false;
+        };
+        self.sign_ins.open = Some(Look { product: Some((key, false)), ..Look::new(store, Some(id)) });
+        true
+    }
+
+    /// It waits for the user no more once they have it. Anything else its page shows changes nothing.
+    pub fn note_product(&mut self, key: &str, is_owned: bool) {
+        if is_owned {
+            self.pending.settle(key);
+            self.save_pending();
+        }
     }
 
     fn open_look(&mut self, page: &str, scripts: &[Value]) -> Option<u64> {
@@ -433,11 +515,18 @@ impl Host {
         let answer = look.answer.or(self.storage.get(&login_key(look.store)).as_bool().filter(|_| is_recorded));
         // Closed, or its page crashed.
         let is_gone = look.window.is_some_and(|id| !self.tabs.contains_key(&id));
-        if answer.is_some() || is_gone || look.since.elapsed() >= LOOK_TIMEOUT {
+        let step = look_step(answer, look.product.as_ref().map(|(_, is_read)| *is_read), is_gone, look.since.elapsed());
+        if step != LookStep::Wait {
             let (store, window) = (look.store, look.window);
             self.sign_ins.open = None;
             if let Some(id) = window {
                 self.close_tab(id);
+            }
+            if step == LookStep::OpenFrontPage
+                && let Some(id) = front_page(store).and_then(|page| self.open_look(page, &store.registrations()))
+            {
+                self.sign_ins.open = Some(Look::new(store, Some(id)));
+                return;
             }
             return self.end_look(store, answer);
         }
@@ -477,7 +566,13 @@ impl Host {
             self.sign_ins.signed_out.push(&store.platform);
         }
         let stored = if recorded == before { Ok(Value::Null) } else { self.store_for_page(&key, recorded) };
-        let kept = |storage: &mut Storage| keep_time(storage, store, seen).and_then(|()| recheck::note_asked(storage, store));
+        let kept = |storage: &mut Storage| {
+            keep_time(storage, store, seen)?;
+            if answer.is_none() {
+                recheck::note_unanswered(storage, store, now_ms())?;
+            }
+            recheck::note_asked(storage, store)
+        };
         if let Err(error) = stored.and_then(|_| kept(&mut self.storage).map_err(|error| error.to_string())) {
             let _ = writeln!(std::io::stderr(), "lootnap: could not save {key}: {error}");
         }
@@ -518,6 +613,19 @@ mod tests {
         assert!(!needs_look(true, &Value::Null, None, false, LOOK_AFTER_MS, NOW), "nobody ever signed in there");
     }
 
+    /// Nothing else asks them while nobody looks.
+    #[test]
+    fn each_run_that_claims_by_itself_asks_every_store() {
+        let limit = look_after(Trigger::Scheduled, false).unwrap();
+        for minutes in [31, 6 * 60] {
+            assert!(needs_look(true, &json!(true), Some(NOW - minutes * 60_000), false, limit, NOW), "{minutes}");
+        }
+        assert_eq!(look_after(Trigger::Scheduled, true), None, "upstream said \"not yet\"");
+        assert_eq!(look_after(Trigger::ClaimNow, true), Some(LOOK_AFTER_MS));
+        assert_eq!(look_after(Trigger::SignIns, false), Some(recheck::FRESH_MS));
+        assert_eq!(look_after(Trigger::SignIns, true), None, "only a store was switched on");
+    }
+
     #[test]
     fn a_looks_answer_is_recorded_and_none_is_no_sign_out() {
         let young = Some(NOW - BELIEVED_MS + 1);
@@ -549,6 +657,49 @@ mod tests {
         assert_eq!(storage.get(SEEN_KEY), &json!({ "epic": NOW + 2, "gog": NOW + 1 }));
         note(&mut storage, store("epic"), false, NOW + 3).unwrap();
         assert_eq!(storage.get(SEEN_KEY), &json!({ "gog": NOW + 1 }));
+    }
+
+    #[test]
+    fn only_the_page_of_the_game_that_waits_says_whether_the_user_has_it() {
+        let said = |page: &str, from: &str, kind: &str, value: Value| {
+            let entry = json!({ "page": "a", "id": 1, "url": from, "kind": kind, "value": value });
+            reported_owned("p/a", &Url::parse(page).unwrap(), &serde_json::from_value(entry).unwrap())
+        };
+        const PAGE: &str = "https://store.epicgames.com/en-US/p/a";
+        assert_eq!(said(PAGE, PAGE, "epicPage", json!("owned")), Some(true));
+        assert_eq!(said("https://store.epicgames.com/de/p/a", "https://store.epicgames.com/de/p/a", "epicPage", json!("owned")), Some(true));
+        for other in ["get", "gate", "unknown", "loading", "securityCheck", "priced", "signedOut", "OWNED"] {
+            assert_eq!(said(PAGE, PAGE, "epicPage", json!(other)), Some(false), "{other}");
+        }
+        assert_eq!(said(PAGE, PAGE, "epicPage", json!({ "kind": "owned" })), Some(false));
+        assert_eq!(said(PAGE, PAGE, "storageSet", json!("owned")), None);
+        for other in ["https://store.epicgames.com/en-US/p/b", "https://store.epicgames.com/", "https://www.gog.com/en-US/p/a"] {
+            assert_eq!(said(other, PAGE, "epicPage", json!("owned")), None, "{other}");
+            assert_eq!(said(PAGE, other, "epicPage", json!("owned")), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_look_at_a_game_that_waits_ends_with_both_answers_or_asks_the_front_page() {
+        let (soon, later, long) = (Duration::from_secs(9), LOOK_TIMEOUT, PRODUCT_TIMEOUT);
+        let step = |answer, is_read, open_for| look_step(answer, is_read, false, open_for);
+        assert_eq!(step(Some(true), Some(false), later), LookStep::Wait, "the page may still be loading");
+        assert_eq!(step(Some(true), Some(false), long), LookStep::End);
+        assert_eq!(step(Some(true), Some(true), soon), LookStep::End);
+        assert_eq!(step(Some(false), Some(false), soon), LookStep::End, "signed out, it says nothing of the game");
+        assert_eq!(step(None, Some(true), soon), LookStep::Wait);
+        assert_eq!(step(None, Some(true), later), LookStep::OpenFrontPage);
+        assert_eq!(look_step(None, Some(false), true, soon), LookStep::OpenFrontPage);
+        // Any other page, as before.
+        assert_eq!((step(Some(true), None, soon), step(None, None, soon), step(None, None, later)), (LookStep::End, LookStep::Wait, LookStep::End));
+        assert_eq!(look_step(None, None, true, soon), LookStep::End);
+    }
+
+    #[test]
+    fn upstream_still_gives_a_games_page_as_long() {
+        let source = include_str!("../../upstream/wxt-dev-wxt/entrypoints/epic.content.ts");
+        assert!(source.contains("BUY_BUTTON_TIMEOUT_MS = 15_000;") && source.contains("LOADING_TIMEOUT_MS = 45_000;"));
+        assert!(include_str!("../../page/epic-owned.ts").contains("{ pageMs: 15_000, loadingMs: 45_000 }"));
     }
 
     #[test]

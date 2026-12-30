@@ -96,6 +96,11 @@ impl Storage {
         Ok(std::mem::take(&mut self.unseen))
     }
 
+    /// Why it cannot be read: see `is_damaged`.
+    pub fn is_file_damaged(&self) -> bool {
+        self.path.as_deref().is_some_and(is_damaged)
+    }
+
     pub fn values(&self) -> &Map<String, Value> {
         &self.values
     }

@@ -6,6 +6,7 @@ mod connected;
 mod menu;
 mod queue;
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -19,13 +20,15 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, RunEvent};
 
 use crate::attempts::{Event, Log, now_ms};
-use crate::claim::recheck::{self, Asking};
-use crate::claim::{link, sign_ins};
+use crate::claim::codes::Redeemable;
+use crate::claim::recheck::{self, Asking, Visits};
+use crate::claim::{course, link, sign_ins};
 use crate::flow::{self, Pending, Told};
 use crate::notify::{GIFT_BOX, Notice, in_menu};
 use crate::old_name;
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, LAST_RUN_KEY, Storage, is_damaged, write_private};
+use crate::upstream::Store;
 use crate::window::{IS_CLAIMING_KEY, State, Word, finished_text};
 use crate::{EXIT_BUSY, autostart, container, notify, sessions, update};
 use connected::{Connected, Memory};
@@ -47,11 +50,17 @@ const STORE: &str = "Store window open";
 const UPDATING: &str = "Updating Lootnap";
 /// Nobody asked for it, so nothing waits for it and nothing shows it but the stores' "Checking…".
 const SIGN_INS: &str = "Checking the sign-ins";
+/// From the main window, once a page of its own or of the container's is newly there (src/window.rs).
+pub const OPENED: &str = "window-opened";
+/// The same once the user is back at one that was open.
+pub const CAME_BACK: &str = "looked-at";
 /// For it to end by itself, before it is stopped.
 const LOOK_ENDS_WITHIN: Duration = Duration::from_secs(2);
 /// Of a Lootnap that was quit, which leaves it going, or started by hand.
 const ELSEWHERE: &str = "Still busy with something from before";
 const OFFLINE: &str = "This computer is offline. Try again when it has internet.";
+/// The same in the container, whose page is read on other computers.
+const SERVER_OFFLINE: &str = "The server Lootnap runs on is offline. Try again when it has internet.";
 pub const MOVED: &str = "Lootnap was moved. Quit it and open it again.";
 const NOT_STARTED: &str = "The new version of Lootnap does not start. Download it again from \
     github.com/leow427/Lootnap/releases.";
@@ -87,6 +96,9 @@ struct Settings {
     /// Lootnap has turned Start at login on, or the user chose. So it is in a file from before Lootnap did that.
     #[serde(default = "yes")]
     is_login_settled: bool,
+    /// Where this program was at its last start, for `autostart::follow_move`.
+    #[serde(default)]
+    program: Option<PathBuf>,
     /// Of a connected computer.
     #[serde(default)]
     server: Memory,
@@ -261,8 +273,9 @@ struct Tray {
     window: Option<Window>,
     last_scheduled: Option<u64>,
     asking: Asking,
-    /// Since when the user can see the main window, or a page of the container's. None while nobody does.
-    looking_since: Option<u64>,
+    /// `asking.tried` before the last look, which a click may end.
+    tried_before: BTreeMap<String, u64>,
+    visits: Visits,
     /// When the last run that is over had started, of those that ask the stores about the sign-ins.
     last_look: Option<u64>,
     /// A quiet run has run since the start.
@@ -336,7 +349,8 @@ impl Tray {
             window: None,
             last_scheduled: None,
             asking: Asking::default(),
-            looking_since: None,
+            tried_before: BTreeMap::new(),
+            visits: Visits::default(),
             last_look: None,
             is_start_checked: false,
             is_updated: false,
@@ -358,6 +372,7 @@ impl Tray {
     }
 
     fn run(mut self, clicked: &Receiver<String>) {
+        self.follow_move();
         self.start_at_login_by_default();
         loop {
             self.tick();
@@ -374,8 +389,21 @@ impl Tray {
         }
     }
 
+    /// Start at login goes along with an app that was moved.
+    fn follow_move(&mut self) {
+        let id = &self.app.config().identifier;
+        match autostart::follow_move(self.settings.program.as_deref(), id) {
+            Ok(Some(program)) if self.settings.program.as_ref() != Some(&program) => {
+                self.start_at_login = autostart::is_on(id);
+                self.settings.program = Some(program);
+                self.save_settings();
+            }
+            Ok(_) => {}
+            Err(error) => eprintln!("lootnap: Start at login did not follow Lootnap to its new place: {error}"),
+        }
+    }
+
     /// Once, for a new user. Where it cannot be, as on the disk image Lootnap came on, the next start tries again.
-    /// shortcut: an app moved after that is no longer started, keep the user's wish if people move theirs.
     fn start_at_login_by_default(&mut self) {
         if self.settings.is_login_settled || !autostart::is_by_default() {
             return;
@@ -439,6 +467,9 @@ impl Tray {
         self.failed_reads = 0;
         // The next time is news.
         self.is_unreadable_told = false;
+        if self.running().is_none() && let Err(error) = course::tidy(&mut storage) {
+            eprintln!("lootnap: could not put right what a run left that was cut off: {error}");
+        }
         let alarms = schedule::alarms(storage.get(ALARMS_KEY));
         // utils/scheduling.ts, isActive.
         let is_active = *storage.get(ACTIVE_KEY) != false;
@@ -448,10 +479,10 @@ impl Tray {
         // A run that claims looks too, and one of these comes after it.
         self.asking.may_start =
             is_online && !storage.get(INSTALLED_KEY).is_null() && self.running().is_none_or(|what| what == SIGN_INS || is_claim_run(what));
-        let is_look_due = recheck::is_any_due(&storage, self.asking.started, self.looking_since(), now);
+        let look_due = recheck::due(&storage, &self.asking(), self.visits(), now);
         let runs = sign_ins::Runs {
             is_running: self.running().is_some(),
-            is_coming: is_active && is_due || self.asking.may_start && is_look_due,
+            is_coming: is_active && is_due || self.asking.may_start && !look_due.is_empty(),
             last: self.last_look,
         };
         if let Err(error) = sign_ins::forget_outdated(&mut storage, runs, now) {
@@ -466,8 +497,8 @@ impl Tray {
             }
         }
         let is_run_first = is_active && is_due;
-        if self.running().is_none() && !is_run_first && is_look_due && self.asking.may_start && self.is_awake() {
-            self.start_look(now);
+        if self.running().is_none() && !is_run_first && !look_due.is_empty() && self.asking.may_start && self.is_awake() {
+            self.start_look(&look_due, now);
         }
         self.update_window();
         // Only now, after what the user asked for meanwhile: the new version would know nothing of it.
@@ -496,7 +527,7 @@ impl Tray {
             is_moved: self.is_moved,
             is_muted: self.are_notices_denied,
             is_online,
-            checking: recheck::checking(&storage, &self.asking(), self.looking_since(), now),
+            checking: recheck::checking(&storage, &self.asking(), self.visits(), now),
             now,
         };
         self.draw(menu::view(&storage, self.running().filter(|what| *what != SIGN_INS), &waiting, &own));
@@ -509,6 +540,13 @@ impl Tray {
         {
             let code = status.ok().and_then(|status| status.code());
             let is_clicked = child.is_clicked;
+            if is_claim_run(child.asked.what) && has_died(code) {
+                let started = child.started;
+                let noted = Storage::open(self.data_dir.join("storage.json")).and_then(|mut storage| course::note_death(&mut storage, started));
+                if let Err(error) = noted {
+                    eprintln!("lootnap: could not note that a run was cut off: {error}");
+                }
+            }
             let is_done = is_clicked && is_claim_run(child.asked.what) && code == Some(0);
             self.is_start_checked |= is_check_done(&child.asked.args, code);
             if asks_the_stores(&child.asked.args) {
@@ -639,7 +677,7 @@ impl Tray {
 
     fn draw(&mut self, view: View) {
         if self.shown.as_ref() != Some(&view) {
-            self.show_mark(view.needs_user);
+            self.show_mark(&view);
             match menu::build_menu(&self.app, &view) {
                 Ok(menu) => {
                     let _ = self.tray.set_menu(Some(menu));
@@ -655,16 +693,25 @@ impl Tray {
         }
     }
 
-    /// Beside the gift box. Windows has no place for a text.
-    fn show_mark(&self, needs_user: bool) {
-        let _ = self.tray.set_title(needs_user.then_some("!"));
+    /// Beside the gift box, as on the extension's icon. Windows has no place for a text, so the icon itself has a dot there when Lootnap
+    /// needs the user.
+    fn show_mark(&self, view: &View) {
+        #[cfg(not(target_os = "windows"))]
+        let _ = self.tray.set_title(Some(view.mark()).filter(|mark| !mark.is_empty()));
+        #[cfg(target_os = "windows")]
+        if let Some(icon) = self.app.default_window_icon() {
+            let (width, height) = (icon.width(), icon.height());
+            let shown = if view.needs_user { with_dot(icon.rgba(), width, height) } else { icon.rgba().to_vec() };
+            let _ = self.tray.set_icon(Some(tauri::image::Image::new_owned(shown, width, height)));
+        }
+        let _ = self.tray.set_tooltip(Some(view.tooltip()));
     }
 
     fn click(&mut self, id: &str) {
-        // The main window's word on whether the user sees it. The next tick, which comes at once, acts on it.
+        // The main window's word. The next tick, which comes at once, acts on it.
         match id {
-            "looked-at" => return self.looking_since = Some(now_ms()),
-            "left-alone" => return self.looking_since = None,
+            OPENED => return self.visits.opened = Some(now_ms()),
+            CAME_BACK => return self.visits.back = Some(now_ms()),
             _ => {}
         }
         if self.click_connected(id) {
@@ -674,8 +721,10 @@ impl Tray {
             #[cfg(target_os = "linux")]
             MARK_AGAIN => {
                 // The panel is told only of a change.
-                self.show_mark(false);
-                self.show_mark(self.shown.as_ref().is_some_and(|view| view.needs_user));
+                if let Some(view) = &self.shown {
+                    self.show_mark(&View::default());
+                    self.show_mark(view);
+                }
                 // Not the menu, which may be open.
                 return;
             }
@@ -701,6 +750,8 @@ impl Tray {
             }
             // Opens on the offer's page while the link is needed.
             "link-epic" => self.ask(&["open", "prime"], STORE),
+            // The main window's link in upstream's warning.
+            "link-store" => self.ask(&["open", "prime", "--warned"], STORE),
             "automatic" => {
                 let is_active = self.shown.as_ref().is_some_and(|view| view.automatic);
                 let stored = Storage::open(self.data_dir.join("storage.json"))
@@ -709,11 +760,19 @@ impl Tray {
                     notify::show(TITLE, &format!("Claim automatically was not changed: {error}."));
                 }
             }
-            // Only macOS has such a switch Lootnap knows of.
+            #[cfg(target_os = "macos")]
             "notifications" => open_in_browser(&format!(
                 "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={}",
                 self.app.config().identifier
             )),
+            #[cfg(target_os = "windows")]
+            "notifications" => open_in_browser("ms-settings:notifications"),
+            #[cfg(target_os = "linux")]
+            "notifications" => {
+                if let Err(error) = start_alone(Command::new("gnome-control-center").arg("notifications")) {
+                    self.answer(&format!("The system's settings could not be opened: {error}."));
+                }
+            }
             "start-anew" => {
                 match sessions::start_over(&self.app.config().identifier, &self.data_dir) {
                     Ok(()) => self.open_window(Word::Show),
@@ -742,10 +801,12 @@ impl Tray {
                         self.answer("That game doesn't wait for you any more.");
                     }
                 } else if let Some(page) = id.strip_prefix("code-") {
-                    if Storage::open(self.data_dir.join("storage.json")).is_ok_and(|storage| menu::has_code(&storage, page)) {
-                        open_in_browser(page);
-                    } else {
-                        self.answer("That code is not in the list any more.");
+                    let storage = Storage::open(self.data_dir.join("storage.json")).ok().filter(|storage| menu::has_code(storage, page));
+                    match storage.map(|storage| Redeemable::on(&storage, page)) {
+                        Some(Some(code)) => self.ask(&["redeem", &code.name()], STORE),
+                        // Upstream has no script that redeems it there.
+                        Some(None) => open_in_browser(page),
+                        None => self.answer("That code is not in the list any more."),
                     }
                 }
             }
@@ -804,18 +865,22 @@ impl Tray {
     }
 
     /// None as long as there is no window: the last word of one that has closed may come late.
-    fn looking_since(&self) -> Option<u64> {
-        self.looking_since.filter(|_| self.window.is_some())
+    fn visits(&self) -> Visits {
+        if self.window.is_some() { self.visits } else { Visits::default() }
     }
 
     fn asking(&self) -> Asking {
-        Asking { is_running: self.running() == Some(SIGN_INS), ..self.asking.clone() }
+        let running = if self.running() == Some(SIGN_INS) { self.asking.running.clone() } else { Vec::new() };
+        Asking { running, ..self.asking.clone() }
     }
 
     /// Only while nothing is `running`.
-    fn start_look(&mut self, now: u64) {
-        self.asking.started = Some(now);
-        self.start(Asked::new(&["claim", "--sign-ins"], SIGN_INS), false);
+    fn start_look(&mut self, stores: &[&Store], now: u64) {
+        self.tried_before = self.asking.tried.clone();
+        self.asking.running = stores.iter().map(|store| store.id.clone()).collect();
+        self.asking.tried.extend(self.asking.running.iter().map(|id| (id.clone(), now)));
+        let args: Vec<&str> = ["claim", "--sign-ins"].into_iter().chain(stores.iter().map(|store| store.id.as_str())).collect();
+        self.start(Asked::new(&args, SIGN_INS), false);
         // It goes on for as long as this end of the pipe is held (src/claim.rs).
         if let Some(stdin) = self.child.as_mut().and_then(|child| child.process.stdin.as_mut()) {
             let _ = writeln!(stdin, "go");
@@ -825,7 +890,7 @@ impl Tray {
     /// For whatever is to have the stores' webview instead. What it has not asked is due again after that.
     fn end_look(&mut self) {
         if let Some(mut look) = self.child.take_if(|child| child.asked.what == SIGN_INS) {
-            self.asking.started = None;
+            self.asking.tried = std::mem::take(&mut self.tried_before);
             end(&mut look.process, LOOK_ENDS_WITHIN);
         }
     }
@@ -882,7 +947,7 @@ impl Tray {
         if let Ok(Some(status)) = window.process.try_wait() {
             let wanted = window.wanted.take();
             self.window = None;
-            self.looking_since = None;
+            self.visits = Visits::default();
             // The next tick starts it anew.
             if container::is_inside() {
                 return eprintln!("lootnap: the page has ended: {status}");
@@ -925,7 +990,7 @@ impl Tray {
     fn start(&mut self, asked: Asked, is_clicked: bool) {
         // Each store would have to run out of time first.
         if is_clicked && asked.what == CLAIMING && !schedule::is_online() {
-            return self.answer(OFFLINE);
+            return self.answer(if container::is_inside() { SERVER_OFFLINE } else { OFFLINE });
         }
         let spawned = update::own_exe().and_then(|exe| {
             let mut command = Command::new(exe);
@@ -966,6 +1031,24 @@ impl Tray {
             eprintln!("lootnap: could not save the settings: {error}");
         }
     }
+}
+
+/// The icon with a red dot in its lower right corner, white around it. `rgba`: four bytes for each pixel.
+#[cfg(any(target_os = "windows", test))]
+fn with_dot(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
+    const RED: [u8; 4] = [0xd9, 0x2d, 0x20, 0xff];
+    const WHITE: [u8; 4] = [0xff; 4];
+    let radius = f64::from(width.min(height)) * 0.27;
+    let (x, y) = (f64::from(width) - radius, f64::from(height) - radius);
+    let mut dotted = rgba.to_vec();
+    for (at, pixel) in (0..).zip(dotted.as_chunks_mut::<4>().0) {
+        let (column, row) = (f64::from(at % width) + 0.5, f64::from(at / width) + 0.5);
+        let away = (column - x).hypot(row - y);
+        if away <= radius {
+            *pixel = if away <= radius * 0.78 { RED } else { WHITE };
+        }
+    }
+    dotted
 }
 
 /// What a click that opens the main window has to tell it.
@@ -1028,6 +1111,12 @@ fn is_check_done(args: &[String], code: Option<i32>) -> bool {
     args == ["claim", "--scheduled"] && code != Some(EXIT_BUSY)
 }
 
+/// Whether a claim run that ended with that exit code did so before its end: killed, crashed, or without a result. A run that did get there
+/// says how it went, also one that failed.
+fn has_died(code: Option<i32>) -> bool {
+    !matches!(code, Some(0 | 1 | EXIT_BUSY))
+}
+
 /// Whether a run started with this looks at every store. `is_looking`: upstream is at it. Before that it may still find
 /// claiming switched off, and look at nothing.
 fn is_check(args: &[String], is_looking: bool) -> bool {
@@ -1065,6 +1154,12 @@ fn unreadable_notice(is_damaged: bool) -> Notice {
     Notice::new("Lootnap claims nothing now", body)
 }
 
+/// The same in the main window, for as long as it is so.
+pub fn unreadable_text(is_damaged: bool) -> String {
+    let Notice { title, body, .. } = unreadable_notice(is_damaged);
+    format!("{title}. {body}")
+}
+
 fn link_notice() -> Notice {
     const CHOICE: &str = "Link your Epic account at Amazon";
     let body = format!("{} Until then Prime Gaming's Epic games can't be claimed.", in_menu(&format!("Choose \"{CHOICE}\"")));
@@ -1082,7 +1177,7 @@ fn failure_notice(what: &str, code: Option<i32>) -> Option<String> {
         Some(0) => return None,
         Some(EXIT_BUSY) => "A claim run or a store window is already open.".into(),
         // It leaves its reason in storage when it can.
-        Some(1) if what == CLAIMING => format!("The claim run did not finish. {}", in_menu("See \"Last run\"")),
+        Some(1) if what == CLAIMING => format!("The claim run did not finish. {}", in_menu("See \"Last check\"")),
         _ if what == CLAIMING => "The claim run stopped unexpectedly.".into(),
         _ => "The store window closed because of an error.".into(),
     })
@@ -1105,13 +1200,18 @@ pub fn open_in_browser(page: &str) {
 #[cfg(target_os = "linux")]
 pub fn xdg_open(page: &str, token: Option<&str>) -> std::io::Result<()> {
     let mut command = Command::new("xdg-open");
-    // The browser must not write to the tray's pipe, which the main window has as its output.
-    command.arg(page).stdin(Stdio::null()).stdout(Stdio::null());
+    command.arg(page);
     if let Some(token) = token {
         // On Wayland and on X11.
         command.env("XDG_ACTIVATION_TOKEN", token).env("DESKTOP_STARTUP_ID", token);
     }
-    let mut process = command.spawn()?;
+    start_alone(&mut command)
+}
+
+#[cfg(target_os = "linux")]
+fn start_alone(command: &mut Command) -> std::io::Result<()> {
+    // The browser must not write to the tray's pipe, which the main window has as its output.
+    let mut process = command.stdin(Stdio::null()).stdout(Stdio::null()).spawn()?;
     // Where it starts the browser itself, it ends with the browser.
     std::thread::spawn(move || process.wait());
     Ok(())
@@ -1120,6 +1220,19 @@ pub fn xdg_open(page: &str, token: Option<&str>) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dot_is_in_one_corner_of_the_icon() {
+        let icon = vec![0; 32 * 32 * 4];
+        let dotted = with_dot(&icon, 32, 32);
+        let pixel = |x: usize, y: usize| &dotted[(y * 32 + x) * 4..][..4];
+        assert_eq!(dotted.len(), icon.len());
+        assert_eq!(pixel(23, 23), [0xd9, 0x2d, 0x20, 0xff]);
+        assert_eq!(pixel(31, 23), [0xff; 4], "its edge");
+        for (x, y) in [(0, 0), (31, 0), (0, 31), (10, 10), (31, 31)] {
+            assert_eq!(pixel(x, y), [0; 4], "{x} {y}");
+        }
+    }
 
     #[test]
     fn a_click_that_a_closing_store_window_missed_opens_it_again() {
@@ -1243,6 +1356,12 @@ mod tests {
     }
 
     #[test]
+    fn a_run_that_was_killed_or_crashed_has_died() {
+        assert!(has_died(None) && has_died(Some(6)) && has_died(Some(101)));
+        assert!(!has_died(Some(0)) && !has_died(Some(1)) && !has_died(Some(EXIT_BUSY)));
+    }
+
+    #[test]
     fn a_look_for_an_update_that_was_cut_short_is_due_in_an_hour() {
         const NOW: u64 = 1_800_000_000_000;
         let saved = Some(update::counts_from(None, NOW));
@@ -1269,11 +1388,11 @@ mod tests {
     fn a_process_the_user_started_fails_out_loud() {
         assert_eq!(failure_notice(CLAIMING, Some(0)), None);
         assert!(failure_notice(CLAIMING, Some(EXIT_BUSY)).unwrap().contains("already open"));
-        assert!(failure_notice(CLAIMING, Some(1)).unwrap().contains("Last run"));
+        assert!(failure_notice(CLAIMING, Some(1)).unwrap().contains("Last check"));
         // 6: the run ended without a result.
         for code in [None, Some(6)] {
             let text = failure_notice(CLAIMING, code).unwrap();
-            assert!(text.contains("unexpectedly") && !text.contains("Last run"), "{text}");
+            assert!(text.contains("unexpectedly") && !text.contains("Last check"), "{text}");
         }
         assert!(failure_notice(SIGN_IN, Some(1)).unwrap().contains("store window"));
     }
