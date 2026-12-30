@@ -7,7 +7,8 @@ signed in with Google ([below](#signed-in-with-google-dec-29-2026)).
 
 ## Flow
 
-It all happens in the claim run's host, `src/claim/renewal.rs`. Upstream sees one claim tab that took longer.
+It all happens in the claim run's host, `src/claim/renewal.rs`. Upstream sees one claim tab that took longer, or nothing if a look at the
+sign-in started it (6).
 
 1. A claim tab's script finds the store signed out and sends `epicClaimSignedOut`, then waits for the answer before it asks
    to close its tab. The first time in a run, the host keeps that message back: no answer, not passed on, not followed.
@@ -26,7 +27,10 @@ It all happens in the claim run's host, `src/claim/renewal.rs`. Upstream sees on
 5. Not at all before a claim run has once started with Epic signed in (`lootnap:epicWasSignedIn`) or claimed a game there: a new
    user who starts a claim before signing in would wait a minute for nothing. Until Dec 24 2026 only their first claim was
    spared that.
-6. Once per run. A second `epicClaimSignedOut`, also after a renewal that seemed to work, is passed on at once.
+6. Since Dec 30 2026 it also starts without a claim: when a run that had nothing to claim at Epic looks whether the user is still signed
+   in, and is not ([signed-in.md](signed-in.md)). There is no claim tab and no kept message then. Renewed, Epic stays recorded as signed
+   in. Not renewed, it is recorded as signed out.
+7. Once per run. A second `epicClaimSignedOut`, also after a renewal that seemed to work, is passed on at once.
 
 Scheduled runs open no Epic page while the store is recorded as signed out, so a renewal that failed is not repeated every
 few hours: the user is asked, once, as now.

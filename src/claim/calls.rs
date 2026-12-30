@@ -289,6 +289,7 @@ impl Host {
                 tab.kept_until = tabs::kept_until(tab.kept_until, &result, Instant::now());
             }
             if let Some(host) = call.host.filter(|_| result.is_ok()) {
+                self.sign_ins.note_fetched(&host, result.as_ref().unwrap_or(&Value::Null));
                 self.asked_hosts.insert(host, true);
             }
             respond(call.responder, result);

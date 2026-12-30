@@ -8,8 +8,9 @@
 //!
 //! Here are the process, the run's loop and what the `Host` keeps. The rest of the host is in the modules below:
 //! `calls` answers the background, `tabs` holds the windows, `store_pages` listens to them, `renewal` renews Epic's
-//! sign-in. What they decide is in `background`, `options`, `game`, `link`, `listed`, `mailbox`, `page`, `summary`
-//! and src/flow.rs, which work on plain values, so that a test can reach it without a window.
+//! sign-in, `sign_ins` looks whether "signed in" is still true. What they decide is in `background`, `options`, `game`,
+//! `link`, `listed`, `mailbox`, `page`, `summary` and src/flow.rs, which work on plain values, so that a test can reach it
+//! without a window.
 
 mod background;
 mod calls;
@@ -22,6 +23,7 @@ mod mailbox;
 mod options;
 mod page;
 pub mod renewal;
+pub mod sign_ins;
 mod store_pages;
 mod summary;
 mod tabs;
@@ -47,6 +49,7 @@ use fab::Fab;
 pub use options::parse_args;
 use options::{ClaimOptions, Trigger};
 use renewal::Renewal;
+use sign_ins::SignIns;
 use summary::{GameResult, Stores};
 pub use tabs::LAST_EPIC_CHECKOUT_KEY;
 use tabs::Tab;
@@ -91,8 +94,8 @@ enum HostEvent {
     Exchanged(u64, u64, String),
     /// What `execute` returned for call `n`.
     Executed(u64, String),
-    /// What the renewal's page looks like.
-    Probed(String),
+    /// What the page in that tab looks like, a renewal's or a look's.
+    Probed(u64, String),
     /// Whether the renewal's page had a Google button to press.
     GooglePressed(bool),
     WindowGone { label: String, has_crashed: bool },
@@ -196,6 +199,7 @@ struct Host {
     background: WebviewWindow,
     trigger: Trigger,
     product: Option<String>,
+    is_for_one_game: bool,
     message: Option<Value>,
     data_dir: PathBuf,
     log: Log,
@@ -218,6 +222,7 @@ struct Host {
     renewal: Option<Renewal>,
     /// Once per run. Also set when there is nothing to renew.
     is_renewal_tried: bool,
+    sign_ins: SignIns,
     registered: Vec<Value>,
     /// The list of codes as the background last read it.
     codes_read: Value,
@@ -252,6 +257,7 @@ impl Host {
             app,
             background,
             trigger: options.trigger,
+            is_for_one_game: options.is_for_one_game(),
             product: options.product,
             message: options.message,
             pending: Pending::read(&data_dir),
@@ -273,6 +279,7 @@ impl Host {
             fab: Fab::default(),
             renewal: None,
             is_renewal_tried: !was_signed_in,
+            sign_ins: SignIns::default(),
             registered: Vec::new(),
             codes_read: Value::Null,
             fired: Vec::new(),
@@ -321,6 +328,10 @@ impl Host {
             self.open_next_tab();
             self.exchange_with_pages();
             if let Some(reason) = overdue(self.background_state.is_started, started.elapsed()) {
+                // Upstream was done in time.
+                if self.sign_ins.is_looking() {
+                    break;
+                }
                 self.failure = Some(reason.into());
             }
             let turn = turned_at.elapsed();
@@ -328,7 +339,7 @@ impl Host {
             if self.background_state.is_silent_after(turn) {
                 self.failure.get_or_insert("upstream's background stopped answering".into());
             }
-            if self.failure.is_some() || self.is_over() {
+            if self.failure.is_some() || (self.sign_ins.is_looking() || self.is_over()) && self.look_at_sign_ins() {
                 break;
             }
         }
@@ -361,9 +372,13 @@ impl Host {
         true
     }
 
-    fn finish(mut self) -> i32 {
+    fn close_all_tabs(&mut self) {
         let open: Vec<u64> = self.tabs.keys().copied().collect();
         open.into_iter().for_each(|id| self.close_tab(id));
+    }
+
+    fn finish(mut self) -> i32 {
+        self.close_all_tabs();
         self.forget_unopened();
         if let Some(page) = link::warned_of(&self.storage, self.started_at) {
             self.store(link::LINK_PAGE_KEY, page);
@@ -395,6 +410,7 @@ impl Host {
             unclaimed: listed::unclaimed(&self.storage, now_ms()),
             unreached: summary::unreached(&self.asked_hosts, &self.storage),
             signed_out: crate::tray::signed_out(&self.storage),
+            found_signed_out: std::mem::take(&mut self.sign_ins.signed_out),
         };
         let summary = summary::summary(&results, self.failure.as_deref(), &stores);
         let is_scheduled = self.trigger == Trigger::Scheduled;
@@ -416,7 +432,7 @@ impl Host {
             HostEvent::Popup(id, url) => self.note_popup(id, &url),
             HostEvent::Exchanged(id, number, raw) => self.handle_reply(id, number, &raw),
             HostEvent::Executed(n, raw) => self.handle_executed(n, &raw),
-            HostEvent::Probed(raw) => self.follow_renewal_page(&raw),
+            HostEvent::Probed(id, raw) => self.note_probe(id, &raw),
             HostEvent::GooglePressed(is_pressed) => self.note_google_pressed(is_pressed),
             HostEvent::WindowGone { label, has_crashed } => {
                 if label == BACKGROUND_WINDOW {
@@ -438,7 +454,12 @@ impl Host {
 
     /// A value the background or a page wrote, announced to the background as a browser does.
     fn store_for_page(&mut self, key: &str, value: Value) -> Result<Value, String> {
-        self.update_for_page(key, |_| value)
+        let is_signed_in = value.as_bool();
+        let stored = self.update_for_page(key, |_| value)?;
+        if let Some(is_signed_in) = is_signed_in {
+            self.note_sign_in(key, is_signed_in);
+        }
+        Ok(stored)
     }
 
     fn update_for_page(&mut self, key: &str, change: impl FnOnce(&Storage) -> Value) -> Result<Value, String> {

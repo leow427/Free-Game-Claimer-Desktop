@@ -47,25 +47,25 @@ pub struct Renewal {
     google_at: Option<Instant>,
     /// Logs what the page shows, the only sign of why a renewal failed.
     tracker: Tracker,
-    /// The claim tab's "signed out", kept back until this has failed.
-    pub kept: PageMessage,
+    /// The claim tab's "signed out", kept back until this has failed. None: a look at the sign-in found it out.
+    pub kept: Option<PageMessage>,
 }
 
 impl Host {
-    pub fn start_renewal(&mut self, kept: PageMessage) {
+    pub fn start_renewal(&mut self, kept: Option<PageMessage>) {
         self.is_renewal_tried = true;
         self.log.record(&Event::RenewalStarted { store: attempts::EPIC.into() });
         let store = UPSTREAM.stores.iter().find(|store| store.platform == attempts::EPIC).expect("Epic is a store");
         let url = signin::sign_in_url(store, &self.storage);
-        let scripts: Vec<Value> =
-            UPSTREAM.scripts.iter().filter(|script| script.platform == store.platform).map(|script| script.registration()).collect();
         let is_with_google = *self.storage.get(WITH_GOOGLE_KEY) == true;
-        match self.open_window(url.as_str(), "Lootnap", false, &scripts, None, is_with_google) {
+        match self.open_window(url.as_str(), "Lootnap", false, &store.registrations(), None, is_with_google) {
             Ok(window) => {
                 self.tabs.get_mut(&window).expect("the tab is open").is_renewal = true;
                 // The page only waits for its answer, and Epic's two pages at once are the most memory Lootnap ever takes. Not
                 // sent to an empty page instead: WebKit may keep the one before it.
-                if let Some(tab) = self.tabs.get_mut(&kept.tab) {
+                if let Some(kept) = &kept
+                    && let Some(tab) = self.tabs.get_mut(&kept.tab)
+                {
                     let (_, page, id) = &kept.answer_to;
                     tab.page.leave((page.clone(), *id));
                     tab.mailbox.leave_page();
@@ -77,7 +77,7 @@ impl Host {
             }
             Err(_) => {
                 self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: false });
-                self.pass_on(kept);
+                self.note_not_signed_in(kept);
             }
         }
     }
@@ -90,10 +90,17 @@ impl Host {
         self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed });
         store_window::close_popups(&self.app);
         self.close_tab(window);
-        if renewed {
-            self.reload_claim(kept.tab);
-        } else {
-            self.pass_on(kept);
+        match kept {
+            _ if !renewed => self.note_not_signed_in(kept),
+            Some(kept) => self.reload_claim(kept.tab),
+            None => {}
+        }
+    }
+
+    fn note_not_signed_in(&mut self, kept: Option<PageMessage>) {
+        match kept {
+            Some(kept) => self.pass_on(kept),
+            None => self.note_not_renewed(),
         }
     }
 
@@ -137,16 +144,28 @@ impl Host {
             return;
         };
         renewal.probed_at = Some(Instant::now());
-        if let Some(tab) = self.tabs.get(&renewal.window) {
+        let window = renewal.window;
+        self.probe(window);
+    }
+
+    pub fn probe(&self, id: u64) {
+        if let Some(tab) = self.tabs.get(&id) {
             let events = self.events.clone();
             let _ = tab.window.eval_with_callback(attempts::PROBE, move |raw| {
-                let _ = events.send(HostEvent::Probed(raw));
+                let _ = events.send(HostEvent::Probed(id, raw));
             });
         }
     }
 
-    pub fn follow_renewal_page(&mut self, raw: &str) {
-        let (Some(renewal), Some(probe)) = (&mut self.renewal, attempts::parse_probe(raw)) else {
+    pub fn note_probe(&mut self, id: u64, raw: &str) {
+        let Some(probe) = attempts::parse_probe(raw) else {
+            return;
+        };
+        if let Some(is_signed_in) = probe.page.signed_in.filter(|_| self.sign_ins.store_in(id).is_some()) {
+            self.sign_ins.answer(is_signed_in);
+        }
+        // A look's page may answer only once it is closed, and the renewal it led to is open.
+        let Some(renewal) = self.renewal.as_mut().filter(|renewal| renewal.window == id) else {
             return;
         };
         let is_due = is_google_due(renewal.google_at, &probe.page, Instant::now());

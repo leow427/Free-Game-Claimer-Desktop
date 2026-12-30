@@ -123,6 +123,8 @@ pub enum Event {
     /// Lootnap pressed the Google button there, for a user who signs in that way.
     GooglePressed { store: String },
     RenewalEnded { store: String, renewed: bool },
+    /// Whether a store's own page, or Fab's answer, showed the user as signed in; null if neither came.
+    SignInChecked { store: String, signed_in: Option<bool> },
     GiveawayMissed { title: String },
     ClaimRunEnded { summary: String },
 }
@@ -296,6 +298,12 @@ mod tests {
         let page: Value = serde_json::from_str(&log_line(&Event::Page(serde_json::from_value(page).unwrap()), 0)).unwrap();
         assert_eq!(page["event"], "page");
         assert_eq!(page["signed_in"], true);
+    }
+
+    #[test]
+    fn a_look_without_an_answer_is_logged_as_one() {
+        let line = log_line(&Event::SignInChecked { store: "GOG".into(), signed_in: None }, 0);
+        assert_eq!(line, r#"{"at":"1970-01-01T00:00:00.000Z","event":"sign_in_checked","signed_in":null,"store":"GOG"}"#);
     }
 
     #[test]

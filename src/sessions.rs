@@ -6,6 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::claim::sign_ins::SEEN_KEY;
 use crate::storage::{Storage, set_aside};
 use crate::upstream::UPSTREAM;
 
@@ -51,6 +52,7 @@ fn forget_sign_ins_of_another(storage: &mut Storage, name: &str) -> io::Result<(
             storage.set(&login_key, Value::Null)?;
         }
     }
+    storage.set(SEEN_KEY, Value::Null)?;
     // Last, so that an interrupted start does it again.
     storage.set(SESSIONS_OF_KEY, name.into())?;
     Ok(())
@@ -69,6 +71,7 @@ mod tests {
             storage.set(&format!("local:{}", store.login_key), json!(store.id != "steam")).unwrap();
         }
         storage.set("local:active", json!(true)).unwrap();
+        storage.set(SEEN_KEY, json!({ "epic": 1 })).unwrap();
         storage.set(SESSIONS_OF_KEY, name).unwrap();
         storage
     }
@@ -80,6 +83,7 @@ mod tests {
             assert_eq!(storage.get(&format!("local:{}", store.login_key)), &expected, "{}", store.id);
         }
         assert_eq!(storage.get("local:active"), true);
+        assert_eq!(storage.get(SEEN_KEY), &Value::Null, "or a run would look, and say \"signed out\"");
         assert_eq!(storage.get(SESSIONS_OF_KEY), "io.example.app");
     }
 

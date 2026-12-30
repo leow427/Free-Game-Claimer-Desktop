@@ -50,6 +50,8 @@ pub struct Tab {
     pub kept_until: Instant,
     /// Epic's sign-in page, opened to renew the sign-in; no tab to upstream either.
     pub is_renewal: bool,
+    /// A store's front page, opened to see whether the user is signed in; no tab to upstream either.
+    pub is_look: bool,
     /// Loaded again, after a renewal or by itself, and its new page is yet to be told to claim.
     pub reload: Option<Reload>,
     pub mailbox: Mailbox,
@@ -60,7 +62,7 @@ pub struct Tab {
 
 impl Tab {
     pub fn is_upstreams(&self) -> bool {
-        self.fetches_for.is_none() && !self.is_renewal
+        self.fetches_for.is_none() && !self.is_renewal && !self.is_look
     }
 
     pub fn is_fabs(&self) -> bool {
@@ -106,6 +108,10 @@ pub struct Reload {
 impl Host {
     /// Upstream waits only for Epic's pages to close before it asks for the next one, and each page is a webview of its own.
     pub fn open_next_tab(&mut self) {
+        // The run is over but for its looks at the sign-ins: what upstream still asks for is left to the next one.
+        if self.sign_ins.is_looking() {
+            return;
+        }
         let has_open_message = |id: u64| self.open_messages.values().any(|(tab, ..)| *tab == id);
         if self.tabs.iter().any(|(id, tab)| tab.holds_up_next(has_open_message(*id))) {
             return;
@@ -219,6 +225,7 @@ impl Host {
             opened_at: Instant::now(),
             kept_until: Instant::now() + REQUEST_TAB_SPARE_TIME,
             is_renewal: false,
+            is_look: false,
             reload: None,
             mailbox: Mailbox::default(),
             claim: None,
@@ -310,7 +317,7 @@ impl Host {
 
     pub fn close_tab(&mut self, id: u64) {
         // First, while the claim tab is still there to note that it was signed out.
-        if self.renewal.as_ref().is_some_and(|renewal| [renewal.window, renewal.kept.tab].contains(&id)) {
+        if self.renewal.as_ref().is_some_and(|renewal| renewal.window == id || renewal.kept.as_ref().is_some_and(|kept| kept.tab == id)) {
             self.end_renewal(false);
         }
         let Some(tab) = self.tabs.remove(&id) else {
