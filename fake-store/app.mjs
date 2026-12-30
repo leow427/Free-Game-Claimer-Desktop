@@ -104,8 +104,9 @@ export class App {
 
     /** Whose sign-ins it records. At its start the app with its icon forgets those of another (src/sessions.rs). */
     get sessionsOf() {
-        // Read only here: the container for these tests does not have the file.
-        return process.platform === "darwin" ? this.name : JSON.parse(readFileSync(join(import.meta.dirname, "..", "tauri.conf.json"), "utf8")).identifier;
+        if (process.platform === "darwin") return this.name;
+        // Read only here: the container for these tests does not have the file. The ending is that of a test copy (src/main.rs).
+        return `${JSON.parse(readFileSync(join(import.meta.dirname, "..", "tauri.conf.json"), "utf8")).identifier}.test`;
     }
 
     environment() {
