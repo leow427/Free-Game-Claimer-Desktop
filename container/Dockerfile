@@ -68,6 +68,8 @@ COPY --from=pages /usr/local/bin/node /usr/local/bin/node
 COPY --from=pages /lootnap/node_modules/playwright-core /lootnap/node_modules/playwright-core
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
 RUN node /lootnap/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+# Whose sign-ins a test copy records (fake-store/app.mjs).
+COPY tauri.conf.json /lootnap/tauri.conf.json
 COPY fake-store /lootnap/fake-store
 COPY upstream/wxt-dev-wxt /lootnap/upstream/wxt-dev-wxt
 COPY container/play/startapp.sh /startapp.sh

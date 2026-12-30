@@ -238,6 +238,26 @@ export const cases = [
         },
     },
     {
+        name: "signed in is true: opening the server's page asks every store, with no computer connected",
+        isElsewhere: !isElsewhere,
+        isAlone: true,
+        isSlow: true,
+        async play({ store, app, server }) {
+            store.signedIn.clear();
+            const run = app.start([], { ...believed(), "lootnap:sessionsOf": app.sessionsOf });
+            const visitor = await Visitor.arrive(app, {});
+            try {
+                await visitor.signIn();
+                await until("every store signed out", () => isKnown(app, false), 2 * RUN_MS, 500);
+                await until("no store with \"Signed in\" on the page", async () => !(await visitor.page.locator("body").innerText()).includes("Signed in"), 10_000);
+                await visitor.picture("signed out of every store");
+                deepEqual([claimRuns(run), pairs(server), store.orders], [[], [], []]);
+            } finally {
+                await visitor.leave();
+            }
+        },
+    },
+    {
         name: "signed in is true: a computer that is connected to a server keeps asking there",
         isElsewhere: !isElsewhere,
         isAlone: true,
