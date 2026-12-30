@@ -737,6 +737,10 @@ the captcha is there to go on in. So "Try again" is never grey in Lootnap: it br
 one that goes on is over. "Claim <game>" in the menu does the same for a game that waits from an earlier run. Fab's warning has the button too when it is
 about a captcha: upstream's text for it says to press "Try again", but upstream gives only Epic one. With no page of Fab's waiting it does what Claim now does.
 
+**Those went away by themselves too.** The server's automatic check of 16:01 UTC that day met two captchas in Epic's checkout, from 386 to 507 s and from
+520 to 633 s into the attempt, and the game was claimed at 16:12. The times are from the server's log. It does not say who solved them; the owner says that
+nobody did. So all three seen so far in a hidden page were gone after about two minutes. That is no promise for the next one, so "Try again" is still needed.
+
 ## IndieGala refuses the sign-in (Dec 26 2026)
 
 **Solved the same evening with a new account** ([below](#what-worked-a-new-account-with-a-password)). The old one was not let in again.
