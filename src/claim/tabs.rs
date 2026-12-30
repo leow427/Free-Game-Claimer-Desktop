@@ -342,7 +342,7 @@ impl Host {
             if claim.store == fab::FAB {
                 return self.fab.checkouts.push(claim);
             }
-            self.end_claim(claim, &tab.opened_url);
+            self.end_claim(claim, &tab.opened_url, self.is_quiet(tab.is_shown));
         }
     }
 

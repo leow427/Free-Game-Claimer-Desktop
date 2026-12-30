@@ -64,6 +64,8 @@ pub struct View {
     pub unconfirmed: Vec<String>,
     /// Games that wait for the user: title and Epic's page.
     pub waiting: Vec<(String, String)>,
+    /// The page of the game that the run going on has open for the user, if it has one.
+    pub open_claim: Option<String>,
     /// Prime Gaming's offers wait for the user to link the Epic account at Amazon.
     pub needs_link: bool,
     /// See `codes_of`.
@@ -92,6 +94,11 @@ impl View {
             "" => "Lootnap".into(),
             means => format!("Lootnap: {means}"),
         }
+    }
+
+    /// Whether the game on that page can be claimed now: with nothing in the way, or by going on where the run that is in the way waits.
+    fn can_claim(&self, page: &str) -> bool {
+        !self.is_busy || self.open_claim.as_deref() == Some(page)
     }
 
     /// Whether that click, which came from the container's page, is one on an item the menu has.
@@ -246,6 +253,7 @@ pub fn view(storage: &Storage, running: Option<&str>, waiting: &[(&str, &str)], 
             UPSTREAM.stores.iter().filter(is_unconfirmed).map(|store| store.platform.clone()).collect()
         },
         waiting: waiting.iter().map(|(key, title)| (shorten(title), epic_page(key))).collect(),
+        open_claim: running.filter(|what| is_claim_run(what)).and(course::waiting_game(storage)).map(epic_page),
         needs_link,
         codes: waiting_codes,
         redeemable: codes::pages(storage),
@@ -351,7 +359,7 @@ pub fn build_menu(app: &AppHandle, view: &View) -> tauri::Result<Menu<tauri::Wry
         .item(&MenuItemBuilder::with_id("claim", "Claim now").enabled(!view.is_busy).build(app)?);
     for (title, page) in &view.waiting {
         let item = MenuItemBuilder::with_id(format!("claim-{page}"), format!("Claim {title}"));
-        menu = menu.item(&item.enabled(!view.is_busy).build(app)?);
+        menu = menu.item(&item.enabled(view.can_claim(page)).build(app)?);
     }
     if view.needs_link {
         menu = menu.item(&MenuItemBuilder::with_id("link-epic", "Link your Epic account at Amazon").enabled(!view.is_busy).build(app)?);
@@ -615,6 +623,18 @@ mod tests {
         pending.settle("p/b");
         assert!(!is_waiting(&pending, page));
         assert!(!is_waiting(&pending, "https://www.example.com/") && !is_waiting(&pending, ""));
+    }
+
+    #[test]
+    fn a_game_that_waits_can_be_claimed_while_the_run_has_its_page_open() {
+        let storage = storage(&[(course::RUN_KEY, json!({ "startedAt": NOW, "waits": "p/b" }))]);
+        let (page, other) = (epic_page("p/b"), epic_page("p/a"));
+        let waiting = view(&storage, Some(CLAIMING), &[("p/a", "A"), ("p/b", "B")], &OWN);
+        assert!(waiting.is_busy && waiting.can_claim(&page) && !waiting.can_claim(&other));
+        let killed = view(&storage, None, &[("p/b", "B")], &OWN);
+        assert_eq!(killed.open_claim, None, "the run is gone, and has yet to be tidied up after");
+        assert!(killed.can_claim(&page));
+        assert!(!view(&storage, Some(crate::tray::SIGN_IN), &[("p/b", "B")], &OWN).can_claim(&page));
     }
 
     #[test]

@@ -38,6 +38,39 @@ pub fn is_claiming(storage: &Storage) -> bool {
     storage.get(RUN_KEY)["isClaiming"] == true
 }
 
+/// The game whose page the run has open for the user to go on in, as `Pending` names it. Empty for a page that is none of those games'.
+pub fn waiting_game(storage: &Storage) -> Option<&str> {
+    storage.get(RUN_KEY)["waits"].as_str()
+}
+
+/// For the run, once that is another one, or after `ask_to_show`.
+pub fn waiting(storage: &Storage, game: Option<&str>) -> Value {
+    let mut run = storage.get(RUN_KEY).clone();
+    if run["startedAt"].is_u64() {
+        run["waits"] = json!(game);
+        run["isShowAsked"] = Value::Null;
+    }
+    run
+}
+
+/// For a click of the user's, who wants to go on in that page if it is one that `is_meant`. False: there is none.
+pub fn ask_to_show(storage: &mut Storage, is_meant: impl Fn(&str) -> bool) -> io::Result<bool> {
+    let mut is_asked = false;
+    storage.update(RUN_KEY, |storage| {
+        let mut run = storage.get(RUN_KEY).clone();
+        is_asked = waiting_game(storage).is_some_and(is_meant);
+        if is_asked {
+            run["isShowAsked"] = json!(true);
+        }
+        run
+    })?;
+    Ok(is_asked)
+}
+
+pub fn is_show_asked(storage: &Storage) -> bool {
+    storage.get(RUN_KEY)["isShowAsked"] == true
+}
+
 /// For the end of a run.
 pub fn over(storage: &Storage) -> Value {
     cut_off_at(storage).map_or(Value::Null, |at| json!({ "cutOffAt": at }))
@@ -111,6 +144,30 @@ mod tests {
         storage.set(BADGE_KEY, json!("")).unwrap();
         tidy(&mut storage).unwrap();
         assert_eq!(*storage.get(BADGE_KEY), "", "the window was opened during it");
+    }
+
+    #[test]
+    fn a_click_shows_the_page_that_waits_and_no_other() {
+        let mut storage = storage(&[]);
+        let tell = |storage: &mut Storage, game| {
+            let run = waiting(storage, game);
+            storage.set(RUN_KEY, run).unwrap();
+        };
+        assert!(!ask_to_show(&mut storage, |_| true).unwrap(), "nothing runs");
+        begin(&mut storage, NOW);
+        assert!(!ask_to_show(&mut storage, |_| true).unwrap(), "it waits for nobody");
+        tell(&mut storage, Some("p/a"));
+        assert!(!ask_to_show(&mut storage, |game| game == "p/b").unwrap() && !is_show_asked(&storage));
+        assert!(ask_to_show(&mut storage, |game| game == "p/a").unwrap() && is_show_asked(&storage));
+        tell(&mut storage, Some("p/a"));
+        assert_eq!((waiting_game(&storage), is_show_asked(&storage)), (Some("p/a"), false), "shown, once for each click");
+        assert!(ask_to_show(&mut storage, |_| true).unwrap(), "again, if it is behind another window by now");
+        tell(&mut storage, None);
+        assert_eq!((waiting_game(&storage), is_show_asked(&storage)), (None, false), "the captcha went away");
+
+        tell(&mut storage, Some("p/a"));
+        tidy(&mut storage).unwrap();
+        assert_eq!(waiting_game(&storage), None, "the run was killed");
     }
 
     #[test]

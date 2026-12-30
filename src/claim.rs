@@ -30,6 +30,7 @@ mod store_pages;
 pub mod summary;
 mod tabs;
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -358,6 +359,7 @@ impl Host {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
             self.announce_changes();
+            self.show_waiting();
             self.expire_calls();
             self.close_spent_request_tabs();
             self.probe_renewal();
@@ -586,6 +588,27 @@ impl Host {
         for change in self.storage.refresh().unwrap_or_default() {
             self.announce(&change.key, &change.old, &change.new);
         }
+    }
+
+    /// A page that waits for the user is hidden in a scheduled run, but the main window has a warning of it already, and the menu may have the
+    /// game. They know from this that it is there, and a click there brings it to the front.
+    fn show_waiting(&mut self) {
+        let waits = |tab: &Tab| tab.claim.as_ref().is_some_and(|claim| claim.needs_user);
+        // The one in front, or else the one that came first.
+        let waiting = self.tabs.iter().filter(|(_, tab)| waits(tab)).max_by_key(|(id, tab)| (tab.is_raised, Reverse(**id)));
+        let (id, game) = waiting.map(|(id, tab)| (*id, tab.claim.as_ref().and_then(|claim| claim.key.clone()).unwrap_or_default())).unzip();
+        let is_asked = course::is_show_asked(&self.storage);
+        if let Some(id) = id.filter(|_| is_asked) {
+            self.raise_tab(id);
+        }
+        if is_asked || course::waiting_game(&self.storage) != game.as_deref() {
+            self.update(course::RUN_KEY, |storage| course::waiting(storage, game.as_deref()));
+        }
+    }
+
+    /// Nobody is to see anything of a page that is not shown (yet).
+    fn is_quiet(&self, is_shown: bool) -> bool {
+        self.trigger == Trigger::Scheduled && !is_shown
     }
 
     /// Lootnap's own values.

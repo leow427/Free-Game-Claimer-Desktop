@@ -28,7 +28,7 @@ use crate::notify::{GIFT_BOX, Notice, in_menu};
 use crate::old_name;
 use crate::schedule::{self, ALARMS_KEY};
 use crate::storage::{INSTALLED_KEY, LAST_RUN_KEY, Storage, is_damaged, write_private};
-use crate::upstream::Store;
+use crate::upstream::{Store, epic_page};
 use crate::window::{IS_CLAIMING_KEY, State, Word, finished_text};
 use crate::{EXIT_BUSY, autostart, container, notify, sessions, update};
 use connected::{Connected, Memory};
@@ -803,7 +803,9 @@ impl Tray {
                 } else if let Some((platform, link)) = id.strip_prefix("listed ").and_then(|game| game.rsplit_once(' ')) {
                     self.ask(&["claim", "--listed", platform, link], CLAIMING);
                 } else if let Some(page) = id.strip_prefix("claim-") {
-                    if menu::is_waiting(&self.pending(now_ms()), page) {
+                    if self.show_open_claim(page) {
+                        // Its window comes to the front.
+                    } else if menu::is_waiting(&self.pending(now_ms()), page) {
                         self.ask(&["claim", page], CLAIMING);
                     } else {
                         self.answer("That game doesn't wait for you any more.");
@@ -825,6 +827,12 @@ impl Tray {
         if let Some(window) = &mut self.window {
             window.told = None;
         }
+    }
+
+    /// Has the run that is going on show the page it has open for that game. False: it has none.
+    fn show_open_claim(&self, page: &str) -> bool {
+        let is_shown = |mut storage| course::ask_to_show(&mut storage, |game| epic_page(game) == page);
+        self.is_claiming() && Storage::open(self.data_dir.join("storage.json")).and_then(is_shown).unwrap_or(false)
     }
 
     /// For a click that starts something: now, or once what runs is over.

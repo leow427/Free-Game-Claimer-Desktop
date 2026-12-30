@@ -147,7 +147,8 @@ Kept throughout:
 - A log of every claim attempt and whether a captcha showed, so the rate is a number, not a guess.
 - A captcha is solved in Lootnap's own window. It belongs to the checkout page in Lootnap's webview, so
   solving one in another browser does nothing.
-- A scheduled run never raises a window. A run the user started brings its window to the front, and keeps it
+- A scheduled run never raises a window by itself. While a captcha waits in its hidden page, "Try again" in the
+  window and "Claim <game>" in the menu bring that page to the front (Dec 30 2026, "A captcha in a hidden window"). A run the user started brings its window to the front, and keeps it
   there, when a captcha or another check needs them (changed Dec 21 2026, see "First signed-in dry run").
 
 The flow for one game:
@@ -725,6 +726,11 @@ was shown, so nobody can have solved it. The plan stays as it is.
 From Dec 25 at 19:21 to Dec 26 at 19:25 the installed app claimed five games by itself, four of Epic's and one of GOG's. The sign-in to Epic was
 69 hours old at the last of them. The captcha came 6 hours after the checkout before; another claim 6 hours after one, and
 one 12 hours after, met none.
+
+**The user could not get at it (Dec 30 2026, the owner).** For those ten minutes the window said "Needs captcha" and to press "Try again", which was
+grey, since a run was going on. Then the captcha was gone, and the warning with it. In the extension that button is grey during a run too, but the tab with
+the captcha is there to go on in. So "Try again" is never grey in Lootnap: it brings the page that waits to the front, or, with none, starts a run once the
+one that goes on is over. "Claim <game>" in the menu does the same for a game that waits from an earlier run.
 
 ## IndieGala refuses the sign-in (Dec 26 2026)
 

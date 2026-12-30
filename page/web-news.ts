@@ -12,6 +12,7 @@ export type Menu = {
     is_claiming: boolean;
     has_claim: boolean;
     waiting: [title: string, page: string][];
+    open_claim: string | null;
     needs_link: boolean;
     codes: unknown[];
     automatic: boolean;

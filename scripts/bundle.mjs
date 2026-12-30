@@ -102,6 +102,15 @@ const problemReport = {
     },
 };
 
+// "Try again" in a warning is never grey. In the extension the tab with the captcha is there to go on in while a run goes on. In Lootnap it may
+// be hidden, and this button is what shows it (`retry_epic` in src/window.rs).
+const retryAnytime = {
+    name: "lootnap-retry-anytime",
+    setup(build) {
+        change(build, "HealthStatus.tsx", (text, file) => replaceOnce(text, " onClick={retry} disabled={isClaiming}>", " onClick={retry}>", file));
+    },
+};
+
 // Upstream's settings get Lootnap's own switch, above this one of theirs.
 const startAtLogin = {
     name: "lootnap-start-at-login",
@@ -383,7 +392,7 @@ await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);
 const windowOptions = {
-    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, loginStatus, serverSettings, serverTime, problemReport],
+    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, loginStatus, serverSettings, serverTime, retryAnytime, problemReport],
     alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
     jsx: "automatic",
     jsxImportSource: "preact",

@@ -25,7 +25,7 @@ use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalRect, Phy
 
 use crate::attempts::{self, now_ms};
 use crate::claim::codes::{self, Redeemable};
-use crate::claim::link;
+use crate::claim::{course, link};
 use crate::claim::recheck::{self, Asking, CHECKING_KEY, UNCONFIRMED_KEY, Visits};
 use crate::claim::sign_ins;
 use crate::extension::{extension_key, is_permitted, respond, uses_indiegala};
@@ -961,7 +961,7 @@ impl MainWindow {
             }
             "hasPermission" => Ok(json!(is_permitted(call, uses_indiegala(&self.storage), || !notify::is_denied()))),
             "claim" => self.ask_tray("claim"),
-            "retryEpicClaim" => self.ask_tray("retry-epic"),
+            "retryEpicClaim" => self.retry_epic(),
             "claimListedGame" => {
                 let (platform, link) = (text("platform")?, text("link")?);
                 if !UPSTREAM.stores.iter().any(|store| store.platform == platform) || !is_one_word(link) || store_host(link).is_none() {
@@ -1025,6 +1025,16 @@ impl MainWindow {
 
     fn update(&mut self, key: &str, change: impl FnOnce(&Storage) -> Value) -> Result<Value, String> {
         self.storage.update(key, change).map(|_| Value::Null).map_err(|error| error.to_string())
+    }
+
+    /// "Try again" in a warning, which may be there because of the very run that is going on (scripts/bundle.mjs, `retryAnytime`).
+    fn retry_epic(&mut self) -> Result<Value, String> {
+        // Not by storage alone, where a run that was killed may have left it.
+        if self.state.is_claiming && course::ask_to_show(&mut self.storage, |_| true).map_err(|error| error.to_string())? {
+            return Ok(Value::Null);
+        }
+        // It starts one, or says what that has to wait for.
+        tell_tray("retry-epic")
     }
 
     fn ask_tray(&mut self, click: &str) -> Result<Value, String> {
@@ -1162,6 +1172,7 @@ pub use tests::served;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::claim::course::RUN_KEY;
 
     fn storage() -> Storage {
         let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
@@ -1535,6 +1546,24 @@ mod tests {
         assert_eq!(heard(&events, &hears, "runEnded").len(), 1);
         // It may have ended while the page was away.
         assert_eq!(heard(&events, &visited(&events, "a"), "runEnded").len(), 1);
+    }
+
+    #[test]
+    fn try_again_shows_the_captcha_of_the_run_that_is_going_on() {
+        let (directory, window, mut run) = window_and_run("try-again");
+        run.set(RUN_KEY, json!({ "startedAt": 1, "waits": "p/a" })).unwrap();
+        let events = served(window);
+        let try_again = json!({ "op": "retryEpicClaim" });
+        let mut is_asked = || {
+            run.refresh().unwrap();
+            course::is_show_asked(&run)
+        };
+        assert_eq!(asked(&events, try_again.clone()), Ok(Value::Null));
+        assert!(!is_asked(), "that run was killed, so the tray starts another");
+        events.send(WindowEvent::Tray(State { is_busy: true, is_claiming: true, ..State::default() })).unwrap();
+        assert_eq!(asked(&events, try_again), Ok(Value::Null), "not refused as busy");
+        assert!(is_asked());
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

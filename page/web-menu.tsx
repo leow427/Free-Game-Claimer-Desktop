@@ -83,7 +83,7 @@ function State({ news, stores }: { news: News; stores: Listed[] }) {
                     <button type="button" className="btn btn-primary" onClick={click("start-anew")}>Start over with empty settings</button>
                 )}
                 {menu?.waiting.map(([title, page]) => (
-                    <button type="button" className="btn btn-primary" key={page} disabled={menu.is_busy} onClick={click(`claim-${page}`)}>
+                    <button type="button" className="btn btn-primary" key={page} disabled={menu.is_busy && menu.open_claim !== page} onClick={click(`claim-${page}`)}>
                         Claim {title}
                     </button>
                 ))}
