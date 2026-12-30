@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::{Host, fab};
-use crate::attempts::{self, Event, now_ms};
+use crate::attempts::{self, Event, PageState, now_ms};
 use crate::pages::{self, Entry};
 use crate::storage::Storage;
-use crate::upstream::{Store, UPSTREAM, https_host};
+use crate::upstream::{Store, UPSTREAM};
 
 /// By store, when it last said that the user is signed in, in Unix milliseconds.
 pub const SEEN_KEY: &str = "lootnap:signInsSeen";
@@ -22,8 +22,10 @@ const LOOK_AFTER_MS: u64 = 5 * HOUR_MS;
 const BELIEVED_MS: u64 = 24 * HOUR_MS;
 /// An hour more for the tray, so that a daily run comes first.
 const EXPIRES_AFTER_MS: u64 = BELIEVED_MS + HOUR_MS;
-/// How long Fab's own page may take to bring a sign-in back once it has loaded.
+/// How long Fab's own page may take to bring a sign-in back once it is there and shows no check.
 const FAB_SETTLES: Duration = Duration::from_secs(5);
+/// A page that has not finished by then counts as loaded: a video in a hidden one can keep it from ever finishing.
+pub const FAB_LOADS: Duration = Duration::from_secs(15);
 /// When Steam last refused upstream, which then leaves it alone for so long: asking on may prolong a block (utils/steamGames.ts).
 const STEAM_REFUSED_KEY: &str = "local:steamRefusedAt";
 const STEAM_REST_MS: u64 = 23 * HOUR_MS;
@@ -96,10 +98,23 @@ pub fn note(storage: &mut Storage, store: &Store, is_signed_in: bool, now: u64) 
     keep_time(storage, store, is_signed_in.then_some(now))
 }
 
+/// Whether a run is at it, or starts within the hour (`schedule::may_start`), so that nothing has to expire before it. After one
+/// that failed none is due for a while (`schedule::is_run_due`), so runs that keep failing hold nothing up.
+pub fn is_proof_coming(is_running: bool, is_automatic: bool, is_due: bool) -> bool {
+    is_running || is_automatic && is_due
+}
+
+/// Upstream counts a sign-out only where it was told of the sign-in, and never heard that the tray no longer knew. Before `new` is
+/// written: "signed out" takes the store's time out, so upstream's own way from "signed out" to "not known" and back is none.
+pub fn is_unheard_sign_out(storage: &Storage, key: &str, new: &Value) -> bool {
+    let is_known = || UPSTREAM.stores.iter().any(|store| login_key(store) == key && seen_at(storage, store).is_some());
+    *new == false && storage.get(key).is_null() && is_known()
+}
+
 /// For the tray, whatever the settings say of when a run comes: one may fail, or be weeks away.
-pub fn forget_outdated(storage: &mut Storage, is_running: bool, now: u64) -> io::Result<()> {
+pub fn forget_outdated(storage: &mut Storage, is_proof_coming: bool, now: u64) -> io::Result<()> {
     let is_signed_in = |store: &&Store| *storage.get(&login_key(store)) == true;
-    let stores: Vec<&Store> = UPSTREAM.stores.iter().filter(|store| !is_running && is_signed_in(store)).collect();
+    let stores: Vec<&Store> = UPSTREAM.stores.iter().filter(|store| !is_proof_coming && is_signed_in(store)).collect();
     for store in stores {
         match seen_at(storage, store).filter(|at| *at <= now) {
             // From before Lootnap kept the time, or the clock was set back. The next run looks.
@@ -129,11 +144,11 @@ enum FabStep {
 }
 
 /// Upstream asks Fab from a bare page, where it takes no 401 for a sign-out: Fab's own page may bring the sign-in back. `is_refused`:
-/// Fab has answered 401 to the last question. `loaded_for`: how long its own page has been there.
-fn fab_step(is_refused: bool, is_page_open: bool, loaded_for: Option<Duration>, is_asked_again: bool) -> FabStep {
+/// Fab has answered 401 to the last question. `clear_for`: how long its own page has been there without a check.
+fn fab_step(is_refused: bool, is_page_open: bool, clear_for: Option<Duration>, is_asked_again: bool) -> FabStep {
     match (is_page_open, is_asked_again) {
         (false, _) if is_refused => FabStep::OpenPage,
-        (true, false) if loaded_for.is_some_and(|time| time >= FAB_SETTLES) => FabStep::AskAgain,
+        (true, false) if clear_for.is_some_and(|time| time >= FAB_SETTLES) => FabStep::AskAgain,
         (true, true) if is_refused => FabStep::SignedOut,
         _ => FabStep::Wait,
     }
@@ -160,14 +175,23 @@ struct Look {
     answer: Option<bool>,
     /// Fab's alone, as `fab_step` has them.
     is_refused: bool,
-    loaded_at: Option<Instant>,
+    clear_since: Option<Instant>,
     is_asked_again: bool,
 }
 
 impl Look {
     fn new(store: &'static Store, window: Option<u64>) -> Look {
         let since = Instant::now();
-        Look { store, window, since, probed_at: None, answer: None, is_refused: false, loaded_at: None, is_asked_again: false }
+        Look { store, window, since, probed_at: None, answer: None, is_refused: false, clear_since: None, is_asked_again: false }
+    }
+
+    /// What Fab said beside a page that shows a check, or that is gone, proves nothing: it is asked anew.
+    fn settle(&mut self, is_clear: bool) {
+        if is_clear {
+            self.clear_since.get_or_insert_with(Instant::now);
+        } else {
+            (self.clear_since, self.is_asked_again) = (None, false);
+        }
     }
 }
 
@@ -198,6 +222,19 @@ impl SignIns {
     pub fn answer(&mut self, is_signed_in: bool) {
         if let Some(look) = &mut self.open {
             look.answer.get_or_insert(is_signed_in);
+        }
+    }
+
+    /// What the page in that tab looks like. `is_usable`: it has loaded, or never finishes.
+    pub fn note_page(&mut self, tab: u64, page: &PageState, is_usable: bool) {
+        let Some(look) = self.open.as_mut().filter(|look| look.window == Some(tab)) else {
+            return;
+        };
+        if look.store.platform == fab::FAB {
+            let is_fabs = page.origin.strip_prefix("https://") == Some(fab::HOST);
+            look.settle(is_usable && is_fabs && !page.security_check && !page.captcha);
+        } else if let Some(is_signed_in) = page.signed_in {
+            self.answer(is_signed_in);
         }
     }
 
@@ -288,11 +325,12 @@ impl Host {
         let Some(look) = &mut self.sign_ins.open else {
             return;
         };
-        let tab = look.window.and_then(|id| self.tabs.get(&id));
-        let is_loaded = tab.is_some_and(|tab| tab.page.is_loaded && https_host(&tab.page.url) == Some(fab::HOST));
-        look.loaded_at = is_loaded.then(|| look.loaded_at.unwrap_or_else(Instant::now));
-        let loaded_for = look.loaded_at.map(|at| at.elapsed());
-        match fab_step(look.is_refused, look.window.is_some(), loaded_for, look.is_asked_again) {
+        // It went on to another page. The next probe says what that is.
+        if look.window.and_then(|id| self.tabs.get(&id)).is_some_and(|tab| !tab.page.is_usable_after(FAB_LOADS)) {
+            look.settle(false);
+        }
+        let clear_for = look.clear_since.map(|at| at.elapsed());
+        match fab_step(look.is_refused, look.window.is_some(), clear_for, look.is_asked_again) {
             FabStep::Wait => {}
             FabStep::OpenPage => {
                 let store = look.store;
@@ -329,15 +367,16 @@ impl Host {
             }
             return self.end_look(store, answer);
         }
-        if look.store.platform == fab::FAB {
-            return self.follow_fab();
-        }
-        // Upstream's script gives up after 5 s, and Epic's header may take longer.
-        if look.store.platform == attempts::EPIC && look.probed_at.is_none_or(|at| at.elapsed() >= PROBE_INTERVAL) {
+        // At Epic upstream's script gives up after 5 s, and the header may take longer. At Fab a check may show.
+        let is_fab = look.store.platform == fab::FAB;
+        if (is_fab || look.store.platform == attempts::EPIC) && look.probed_at.is_none_or(|at| at.elapsed() >= PROBE_INTERVAL) {
             look.probed_at = Some(Instant::now());
             if let Some(id) = look.window {
                 self.probe(id);
             }
+        }
+        if is_fab {
+            self.follow_fab();
         }
     }
 
@@ -373,6 +412,7 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schedule;
 
     const NOW: u64 = 1_800_000_000_000;
 
@@ -473,6 +513,85 @@ mod tests {
         assert_eq!(after(both(0), false), ([Value::Null, Value::Null], both(0)));
         assert_eq!(after(both(young), false), ([json!(true), json!(true)], both(young)), "a daily run comes first");
         assert_eq!(after(both(old), true), ([json!(true), json!(true)], both(old)), "it may just be finding out");
+    }
+
+    #[test]
+    fn a_run_that_is_due_comes_before_signed_in_expires() {
+        const MINUTE_MS: u64 = HOUR_MS / 60;
+        let after = |is_active: bool, is_due: bool| {
+            let mut storage = storage(&[("local:epicLoggedIn", json!(true)), (SEEN_KEY, json!({ "epic": NOW - EXPIRES_AFTER_MS }))]);
+            forget_outdated(&mut storage, is_proof_coming(false, is_active, is_due), NOW).unwrap();
+            storage.get("local:epicLoggedIn").clone()
+        };
+        let alarm = json!([{ "name": "check", "scheduledTime": NOW - 2 * 24 * HOUR_MS, "periodInMinutes": 360 }]);
+        let alarms = schedule::alarms(&alarm);
+        let is_due = schedule::is_run_due(&alarms, false, None, NOW);
+        assert_eq!(after(true, is_due), true, "just awake after a weekend");
+        assert_eq!(after(false, is_due), Value::Null, "Auto-claim is off, so no run comes");
+        // It could not start at all, so nothing moved its alarm.
+        assert_eq!(after(true, schedule::is_run_due(&alarms, false, Some(NOW - MINUTE_MS), NOW)), Value::Null);
+        // It ran for longer than the tray waits between two, and failed.
+        let failed_at = NOW - MINUTE_MS;
+        let left = schedule::after_failed_run(alarms.clone(), &alarms, false, failed_at);
+        assert_eq!(after(true, schedule::is_run_due(&left, false, Some(NOW - HOUR_MS), NOW)), Value::Null);
+        assert!(is_proof_coming(true, false, false), "a run is at it");
+        assert!(!is_proof_coming(false, true, false));
+    }
+
+    #[test]
+    fn a_sign_out_counts_also_after_the_sign_in_had_expired() {
+        let is_unheard = |login: Value, seen: Value, key: &str, new: Value| {
+            is_unheard_sign_out(&storage(&[("local:epicLoggedIn", login), (SEEN_KEY, seen)]), key, &new)
+        };
+        let (epic, seen) = ("local:epicLoggedIn", json!({ "epic": 5 }));
+        assert!(is_unheard(Value::Null, seen.clone(), epic, json!(false)));
+        assert!(is_unheard(Value::Null, json!({ "epic": 0 }), epic, json!(false)));
+        assert!(!is_unheard(Value::Null, Value::Null, epic, json!(false)), "upstream's own look at a sign-in that had ended");
+        assert!(!is_unheard(Value::Null, json!({ "gog": 5 }), epic, json!(false)), "another store's");
+        assert!(!is_unheard(json!(true), seen.clone(), epic, json!(false)), "upstream hears the true itself");
+        assert!(!is_unheard(Value::Null, seen.clone(), epic, json!(true)));
+        assert!(!is_unheard(Value::Null, seen, "local:counter", json!(false)));
+    }
+
+    #[test]
+    fn fabs_page_settles_only_once_no_check_shows_and_never_answers() {
+        let page = |origin: &str, security_check: bool, captcha: bool| PageState {
+            origin: origin.into(),
+            path: "(other)".into(),
+            signed_in: Some(true),
+            security_check,
+            captcha,
+            checkout_path: None,
+            order: None,
+            done: None,
+            owned: 0,
+        };
+        let fab = |security_check: bool, captcha: bool| page("https://www.fab.com", security_check, captcha);
+        let mut sign_ins = SignIns { open: Some(Look::new(store("fab"), Some(7))), ..SignIns::default() };
+        let mut is_settling = |tab: u64, page: PageState, is_usable: bool| {
+            sign_ins.note_page(tab, &page, is_usable);
+            let look = sign_ins.open.as_mut().unwrap();
+            assert_eq!(look.answer, None, "only Fab's answer to the background says it");
+            let is_settling = look.clear_since.is_some();
+            assert!(is_settling || !look.is_asked_again, "it is asked anew once the check is over");
+            look.is_asked_again = is_settling;
+            is_settling
+        };
+        assert!(!is_settling(7, fab(true, false), true));
+        assert!(!is_settling(7, fab(false, false), false), "it is still loading");
+        assert!(!is_settling(8, fab(false, false), true), "another tab's");
+        assert!(!is_settling(7, page("https://www.epicgames.com", false, false), true), "not Fab's page");
+        assert!(is_settling(7, fab(false, false), true));
+        assert!(is_settling(7, fab(false, false), true));
+        assert!(!is_settling(7, fab(false, true), true), "a captcha came");
+        assert!(is_settling(7, fab(false, false), true));
+        assert!(!is_settling(7, fab(true, false), true), "the check came back");
+
+        let mut epic = SignIns { open: Some(Look::new(store("epic"), Some(7))), ..SignIns::default() };
+        epic.note_page(8, &page("https://store.epicgames.com", false, false), true);
+        assert_eq!(epic.open.as_ref().unwrap().answer, None);
+        epic.note_page(7, &page("https://store.epicgames.com", false, false), false);
+        assert_eq!(epic.open.unwrap().answer, Some(true), "Epic's header says it as soon as it is there");
     }
 
     #[test]

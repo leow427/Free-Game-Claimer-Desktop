@@ -161,9 +161,8 @@ impl Host {
         let Some(probe) = attempts::parse_probe(raw) else {
             return;
         };
-        if let Some(is_signed_in) = probe.page.signed_in.filter(|_| self.sign_ins.store_in(id).is_some()) {
-            self.sign_ins.answer(is_signed_in);
-        }
+        let is_usable = self.tabs.get(&id).is_some_and(|tab| tab.page.is_usable_after(sign_ins::FAB_LOADS));
+        self.sign_ins.note_page(id, &probe.page, is_usable);
         // A look's page may answer only once it is closed, and the renewal it led to is open.
         let Some(renewal) = self.renewal.as_mut().filter(|renewal| renewal.window == id) else {
             return;

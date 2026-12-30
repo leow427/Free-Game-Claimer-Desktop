@@ -426,11 +426,12 @@ impl Tray {
         let alarms = schedule::alarms(storage.get(ALARMS_KEY));
         // utils/scheduling.ts, isActive.
         let is_active = *storage.get(ACTIVE_KEY) != false;
-        if let Err(error) = sign_ins::forget_outdated(&mut storage, self.running().is_some(), now) {
-            eprintln!("lootnap: could not forget an old sign-in: {error}");
-        }
         let is_first = schedule::is_first_due(&storage, self.is_start_checked);
         let is_due = schedule::is_run_due(&alarms, is_first, self.last_scheduled, now);
+        let is_proof_coming = sign_ins::is_proof_coming(self.running().is_some(), is_active, is_due);
+        if let Err(error) = sign_ins::forget_outdated(&mut storage, is_proof_coming, now) {
+            eprintln!("lootnap: could not forget an old sign-in: {error}");
+        }
         let may_run = is_active && self.running().is_none();
         let is_online = schedule::is_online();
         self.offline_since = schedule::offline_since(may_run && is_due, is_online, self.offline_since);

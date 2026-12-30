@@ -33,9 +33,11 @@ game would have been missed. Now each run finds out where it does not know, in `
    5 s. The window may write nothing but that one value, and its messages are refused. It closes at the first answer, or after 30 s.
 5. **Fab** has no such script. Lootnap has upstream's background ask Fab (`recheckFabSignIn`, called by `askFab` in
    `page/background.ts`). Upstream records a 200 as "signed in" and ignores a 401, since a bare page asked. So at a 401 Lootnap opens Fab's
-   own page in a hidden window, which may write nothing, gives it 5 s once it has loaded, and asks again while it is open. Only a second
-   401 is "signed out". The 30 s count anew from the page's opening. Fab comes last, since upstream asks again for a while when there is
-   no answer.
+   own page in a hidden window, which may write nothing, gives it 5 s, and asks again while it is open. Only a second 401 is "signed out".
+   The 5 s start once the page is there and shows neither Cloudflare's check nor a captcha, which Lootnap looks at each second. One that
+   comes later, or another page, starts them anew, and Fab is then asked anew too. A page that has not finished after 15 s counts as
+   loaded, since a video can keep a hidden one from ever finishing. The 30 s count anew from the page's opening. Fab comes last, since
+   upstream asks again for a while when there is no answer.
 6. **Signed out at Epic:** Lootnap first tries to renew the sign-in ([renew-epic-sign-in.md](renew-epic-sign-in.md)), once per run.
    Only if that fails is it recorded.
 7. **No answer** proves nothing: a page that does not load, crashes or is closed. What is recorded stays for 24 hours after the last
@@ -45,7 +47,9 @@ game would have been missed. Now each run finds out where it does not know, in `
 9. **The log** gets `sign_in_checked` with the store and `signed_in`: true, false, or null for no answer. At Epic it is what the page
    said, before a renewal.
 10. **After the looks** upstream goes on until it has nothing left to do: it hears what they found, and counts Epic's sign-outs for its
-    hint that Epic keeps signing the user out. There are no second looks.
+    hint that Epic keeps signing the user out. There are no second looks. Upstream counts only from "signed in" to "signed out". Where
+    the sign-in had become "not known" in between, Lootnap tells it "signed in" as the old value, if the store still has a time in
+    `lootnap:signInsSeen`. Upstream's own change from "signed out" to "not known" leaves none, so nothing counts twice.
 
 The run's summary names a store that a look found signed out: "nothing to claim; sign in to Epic Games". While games are only listed, no
 store needs a sign-in, so there it is not said, as before.
@@ -55,6 +59,11 @@ store needs a sign-in, so there it is not said, as before.
 A run may be weeks away, fail, or leave out a store that is switched off. So the tray goes by the time alone: "signed in" without a proof
 for 25 hours becomes "not known", an hour more than in a run, so that a daily one comes first. Not while something runs, and not on a
 computer that is connected to a server.
+
+Nor while a run is due and Auto-claim is on. A computer that slept over a weekend would otherwise say "Sign in" at every store until
+that run has looked. It starts a minute after waking, or after at most an hour awake without a network. This believes nothing for good:
+for 15 minutes after a run's start none is due (`is_run_due`), and one that failed is due again only an hour later (`after_failed_run`).
+Between the two, what is too old expires. With Auto-claim off, or once the check at Lootnap's start is done, no run is due.
 
 A sign-in without a time is from before the update, and one with a time ahead of now had its clock set back. The tray gives both a time 5
 hours ago. So the next run looks, and without one they expire like the others.

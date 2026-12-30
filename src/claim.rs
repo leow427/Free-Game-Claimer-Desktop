@@ -472,8 +472,14 @@ impl Host {
     }
 
     fn update_for_page(&mut self, key: &str, change: impl FnOnce(&Storage) -> Value) -> Result<Value, String> {
-        let old = self.storage.update(key, change).map_err(|error| error.to_string())?;
-        if let Some(old) = old {
+        let mut is_unheard = false;
+        let old = self.storage.update(key, |storage| {
+            let new = change(storage);
+            is_unheard = sign_ins::is_unheard_sign_out(storage, key, &new);
+            new
+        });
+        if let Some(old) = old.map_err(|error| error.to_string())? {
+            let old = if is_unheard { json!(true) } else { old };
             let new = self.storage.get(key).clone();
             self.announce(key, &old, &new);
         }
