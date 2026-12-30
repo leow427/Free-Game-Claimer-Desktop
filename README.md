@@ -133,9 +133,9 @@ store, which lets you look around in a store with Lootnap's sign-in. If you quit
   accepted once, and **Lootnap accepts it for you** if you haven't yet. Fab uses your Epic account, but you sign in to it separately.
   It's new in Lootnap and hasn't been tried with a real account yet.
 - **Prime Gaming** needs Amazon Prime. No Epic account? Untick Epic under Prime Gaming in the window.
-- **IndieGala:** sign in with your email and password. Its Google button brought us back to the home page, signed out. It may email
-  you a code when your internet address changes, as when a VPN goes on or off. If it refuses you in an ordinary browser too, Lootnap
-  is not the cause. Signing in also turns on its daily Wheel of Fortune. You can untick it in the window.
+- **IndieGala:** sign in with Google, or with your email and password. Google has worked for us, but once its button only brought us back to
+  the home page, signed out. If that happens to you, use your password. IndieGala may email you a code when your internet address changes,
+  as when a VPN goes on or off. If it refuses you in an ordinary browser too, Lootnap is not the cause. Signing in also turns on its daily Wheel of Fortune. You can untick it in the window.
 
 ### When a game needs you
 

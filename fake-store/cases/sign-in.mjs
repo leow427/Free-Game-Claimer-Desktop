@@ -75,7 +75,7 @@ export const cases = [
             store.signedIn.clear();
             store.freebies = [freebie("Paper Harbor")];
             const run = app.start(["signin", "indiegala"], { "local:indieGalaCheck": false });
-            const window = await app.user.window("Sign in to IndieGala with your email and password");
+            const window = await app.user.window("Sign in to IndieGala with Google, or with your email and password");
             await signIn(app.user, window, { name: "Email", button: "Login" });
             equal(await run.ended, 0);
             deepEqual([app.stored()["local:indieGalaLoggedIn"], app.stored()["local:indieGalaCheck"]], [true, true]);

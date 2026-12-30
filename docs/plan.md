@@ -751,8 +751,10 @@ The debug copy read only the code and the message on the page, never a field, an
 
 The owner made an account under a different email address, with IndieGala's Google button.
 
-- **Google's button does not sign in to Lootnap's window:** it led back to the home page, signed out, twice (20:30). Chrome did the same
-  with the old account.
+- **Google's button did not sign in to Lootnap's window that evening:** it led back to the home page, signed out, twice (20:30). Chrome did
+  the same with the old account. **It works since:** the owner signed in with it, and says so on Dec 30. The server's log has one sign-in
+  window of IndieGala, on Dec 29 at 21:13 UTC, and the next scheduled run claimed 8 freebies there from 22:13 on. Why it failed on Dec 26 is
+  not known. So the window and the README name Google first, and the password for when it leads back signed out.
 - **An account made with Google has no password, and IndieGala's settings page cannot give it one.** It answers "Error [e510] - Current
   password is wrong" and has no field for a current password. Others with a Google account
   [met](https://forums.indiegala.com/threads/getting-e510-error-when-changing-account-details.25969/)

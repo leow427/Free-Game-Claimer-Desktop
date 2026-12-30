@@ -214,7 +214,7 @@ fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
         Showing::SignIn => match store.id.as_str() {
             "steam" => "Sign in to Steam with your account name and password, and tick \"Remember me\"".into(),
             "gog" => "Choose Sign in on GOG's page, then use your email and password".into(),
-            "indiegala" => "Sign in to IndieGala with your email and password".into(),
+            "indiegala" => "Sign in to IndieGala with Google, or with your email and password".into(),
             "prime" => "Choose Sign in on Amazon's page, use your email and password, and tick \"Keep me signed in\"".into(),
             "fab" => "Sign in to Fab with your Epic Games account, and tick \"Remember me\"".into(),
             _ => format!("Sign in to {name} with Google, or with your email and password and \"Remember me\" ticked"),
@@ -876,7 +876,7 @@ mod tests {
         assert_eq!(sign_in("fab"), "Sign in to Fab with your Epic Games account, and tick \"Remember me\"");
         assert_eq!(sign_in("steam"), "Sign in to Steam with your account name and password, and tick \"Remember me\"");
         assert_eq!(sign_in("gog"), "Choose Sign in on GOG's page, then use your email and password");
-        assert_eq!(sign_in("indiegala"), "Sign in to IndieGala with your email and password");
+        assert_eq!(sign_in("indiegala"), "Sign in to IndieGala with Google, or with your email and password");
         assert_eq!(sign_in("prime"), "Choose Sign in on Amazon's page, use your email and password, and tick \"Keep me signed in\"");
         assert_eq!(of("epic", Showing::SignedIn), "Signed in to Epic Games. This window closes by itself.");
         assert_eq!(of("epic", Showing::Store), "Epic Games (Lootnap)");
