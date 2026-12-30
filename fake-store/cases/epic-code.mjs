@@ -21,10 +21,21 @@ const ended = (events) => events.filter(({ event }) => event === "renewal_ended"
 const wantsCode = () => ({ "local:epicLoggedIn": false, "lootnap:epicSignedInWithGoogle": "code" });
 
 /** A check with a game to claim, while Epic has ended the sign-in: the button is left alone, and no other code comes. */
-async function staysAway(store, app) {
+async function staysAway(store, app, note = "code", codesSent = 1) {
     const { summary, events } = await app.run({ args: ["--scheduled"], storage: due() });
     equal(summary, "not signed in, so not claimed: Lantern Keeper");
-    deepEqual([pressed(events), store.codesSent, known(app)], [0, 1, "code"]);
+    deepEqual([pressed(events), store.codesSent, known(app)], [0, codesSent, note]);
+}
+
+/** The user takes Google and types the code. Nobody has it within 10 s, and Lootnap looks at the page each second. */
+async function signsInWithCode(app, run, window) {
+    await app.user.click(window, "Sign in with Google");
+    await app.user.reads(window, "Enter the code we sent you");
+    await until("the log's line on the popup", () => run.events().some(({ event }) => event === "popup_closed"));
+    await wait(13_000);
+    await app.user.type(window, "Security code", CODE);
+    await app.user.click(window, "Continue");
+    equal(await run.ended, 0);
 }
 
 export const cases = [
@@ -76,20 +87,30 @@ export const cases = [
             store.signedIn.delete("epic");
             Object.assign(store, { isKnownToGoogle: true, wantsCode: true });
             const run = app.start(["signin", "epic"], { "local:epicLoggedIn": false });
-            const window = await app.user.window("Sign in to Epic Games");
-            await app.user.click(window, "Sign in with Google");
-            await app.user.reads(window, "Enter the code we sent you");
-            await until("the log's line on the popup", () => run.events().some(({ event }) => event === "popup_closed"));
-            // Nobody has the code sooner. Lootnap looks at the page each second.
-            await wait(10_000);
-            await app.user.type(window, "Security code", CODE);
-            await app.user.click(window, "Continue");
-            equal(await run.ended, 0);
+            await signsInWithCode(app, run, await app.user.window("Sign in to Epic Games"));
             deepEqual([app.stored()["local:epicLoggedIn"], known(app)], [true, "code"]);
             ok(!(app.output + JSON.stringify(app.stored())).includes(CODE), "the code is nobody's business");
             // Epic ends such a sign-in after 8 hours.
             store.signedIn.delete("epic");
             await staysAway(store, app);
+        },
+    },
+    {
+        name: "Epic wants a code: at a page that Lootnap does not know, a check sets off one, and none after the user typed the next",
+        isSlow: true,
+        async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper")];
+            store.signedIn.delete("epic");
+            Object.assign(store, { isKnownToGoogle: true, wantsCode: true, isCodePageUnknown: true });
+            const storage = { ...due(), "local:epicLoggedIn": true, "lootnap:epicSignedInWithGoogle": true };
+            const { events } = await app.run({ args: ["--scheduled"], storage });
+            deepEqual([pressed(events), ended(events), known(app), store.codesSent], [1, [[false, "popup_closed"]], "stuck", 1]);
+            const run = app.start(["signin", "epic"]);
+            await signsInWithCode(app, run, await app.user.window(WITHOUT_GOOGLE));
+            deepEqual([app.stored()["local:epicLoggedIn"], known(app), store.codesSent], [true, "stuck", 2]);
+            // Epic ends such a sign-in after 8 hours.
+            store.signedIn.delete("epic");
+            await staysAway(store, app, "stuck", 2);
         },
     },
     {

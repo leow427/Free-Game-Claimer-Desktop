@@ -533,11 +533,12 @@ impl Signin {
         let recorded = self.storage.get(&login_key);
         // Put aside when the window opened, and nothing said since: the store has to be asked.
         let is_unanswered = self.was_signed_in && recorded.is_null();
+        let was_stuck = *self.storage.get(WITH_GOOGLE_KEY) == renewal::STUCK;
         let is_epic_open = self.store.platform == fab::FAB && *recorded == true && *self.storage.get(&sign_ins::login_key(sign_ins::epic())) != true;
         let kept = if was_right(self.store, self.was_signed_in, recorded) {
             Some((login_key.as_str(), json!(true)))
         } else if has_epics_sign_in(self.store) && *recorded == true {
-            self.way_in.way(self.popups.is_with_google).map(|way| (WITH_GOOGLE_KEY, way.stored()))
+            self.way_in.way(self.popups.is_with_google, was_stuck).map(|way| (WITH_GOOGLE_KEY, way.stored()))
         } else {
             None
         };

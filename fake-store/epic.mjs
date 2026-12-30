@@ -169,12 +169,15 @@ export function checkout(game) {
 
 /** Where Epic asks for the code it has sent. Path and field are what other projects know of the real page, which was not seen. */
 const CODE_PATH = "/id/login/mfa";
+/** The same at a page that Lootnap does not know, for `isCodePageUnknown`. */
+const OTHER_CODE_PATH = "/id/login/made-up";
+const codePath = (store) => (store.isCodePageUnknown ? OTHER_CODE_PATH : CODE_PATH);
 
-const codePage = `<!DOCTYPE html><html lang="en-US"><head><meta charset="utf-8"><title>Two-factor sign in | Epic Games</title></head><body>
-<h1>Enter the code we sent you</h1><form id="code"><label>Security code<input name="code-input-0" type="text"></label><button type="submit">Continue</button></form>
+const codePage = (field) => `<!DOCTYPE html><html lang="en-US"><head><meta charset="utf-8"><title>Two-factor sign in | Epic Games</title></head><body>
+<h1>Enter the code we sent you</h1><form id="code"><label>Security code<input name="${field}" type="text"></label><button type="submit">Continue</button></form>
 <script>document.getElementById("code").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const answer = await fetch("/id/api/code", { method: "POST", body: event.target.elements["code-input-0"].value });
+    const answer = await fetch("/id/api/code", { method: "POST", body: event.target.elements["${field}"].value });
     if ((await answer.json()).isRight) location.href = new URLSearchParams(location.search).get("redirectUrl");
 });</script></body></html>`;
 
@@ -187,7 +190,7 @@ function signInWithPassword(store, body) {
     if (!store.wantsCode || answer.json.problem) return answer;
     store.signedIn.delete("epic");
     sendCode(store);
-    return { json: { problem: null, leadsTo: CODE_PATH } };
+    return { json: { problem: null, leadsTo: codePath(store) } };
 }
 
 /**
@@ -195,12 +198,12 @@ function signInWithPassword(store, body) {
  * button's id and its address are the real page's, as of Dec 29 2026. Whether that asks its server before it opens the popup is not known.
  */
 const openGoogle = "window.open('/id/login/google/forward', 'sandbox', 'width=400,height=600')";
-const googleButton = (asksFirst) => `<button type="button" id="login-with-google"
-    onclick="${asksFirst ? `fetch('/id/api/google').then(() => ${openGoogle})` : openGoogle}">Sign in with Google</button>
+const googleButton = (store) => `<button type="button" id="login-with-google"
+    onclick="${store.googleAsksMs ? `fetch('/id/api/google').then(() => ${openGoogle})` : openGoogle}">Sign in with Google</button>
 <script>window.addEventListener("message", ({ origin, data }) => {
     if (origin !== location.origin) return;
     if (data === "signed-in") location.href = new URLSearchParams(location.search).get("redirectUrl");
-    if (data === "code") location.href = "${CODE_PATH}" + location.search;
+    if (data === "code") location.href = "${codePath(store)}" + location.search;
     if (data === "unknown") document.getElementById("sign-in-problem").textContent = "There is no Epic Games account for that Google account.";
 });</script>`;
 
@@ -216,7 +219,7 @@ function signInPage(store) {
     const renew = `setTimeout(() => fetch("/id/api/renew", { method: "POST" }).then((answer) => answer.json())
         .then(({ isRenewed }) => { if (isRenewed) location.href = new URLSearchParams(location.search).get("redirectUrl"); }), 1500)`;
     return `<!DOCTYPE html><html lang="en-US"><head><meta charset="utf-8"><title>Sign in to Your Epic Games account | Epic Games</title></head><body>
-<div id="root"><h1>Sign in to Epic Games</h1>${signInForm({ path: "/id/api/login", nameLabel: "Email Address", buttonLabel: "Continue" })}${googleButton(store.googleAsksMs)}</div>
+<div id="root"><h1>Sign in to Epic Games</h1>${signInForm({ path: "/id/api/login", nameLabel: "Email Address", buttonLabel: "Continue" })}${googleButton(store)}</div>
 <iframe height="1" width="1" style="display:none;visibility:hidden"></iframe>
 <div role="presentation" class="MuiDialog-root MuiModal-root" style="visibility:hidden"><h1>One more step</h1>
 <h4>Please complete a security check to continue</h4><button type="button">TRY AGAIN</button></div>
@@ -256,7 +259,7 @@ const list = (elements) => ({ json: { data: { Catalog: { searchStore: { elements
 /**
  * `store`: { games, signedIn: a Set of store ids, isRenewable, isKnownToGoogle (it asks
  * nothing), isGoogleStranger (Epic has no account for Google's), wantsCode (after the right password or Google, Epic sends a code, counted in
- * codesSent, and signs the user in only once one was typed on a page of its own), googleAsksMs (the button asks Epic for so long before it opens Google's popup), headerMs (after that the header says who is there), isSessionOld ("Get" leads to the sign-in page, though the header still
+ * codesSent, and signs the user in only once one was typed on a page of its own), isCodePageUnknown (that page is one that Lootnap does not know), googleAsksMs (the button asks Epic for so long before it opens Google's popup), headerMs (after that the header says who is there), isSessionOld ("Get" leads to the sign-in page, though the header still
  * shows an account), library: a Set of slugs, orders and clicks: what happened }. A game, apart from slug, title, id and namespace,
  * may have: price in cents, captchaMs (it goes away by itself then, or once solved), isWindowsOnly, saysThanks, hasNoMapping,
  * hasGate (only a person gets past it), isDead (its page never answers), startsInDays (announced, not free yet), endsInDays, hangingImage and slowness, how many times
@@ -271,7 +274,8 @@ export function epic(store) {
         "www.epicgames.com": ({ url, body }) => {
             if (url.pathname === "/id/login") return { html: signInPage(store) };
             if (url.pathname === "/id/api/login") return signInWithPassword(store, body);
-            if (url.pathname === CODE_PATH) return { html: codePage };
+            if (url.pathname === CODE_PATH) return { html: codePage("code-input-0") };
+            if (url.pathname === OTHER_CODE_PATH) return { html: codePage("made-up") };
             if (url.pathname === "/id/api/code") {
                 if (body) store.signedIn.add("epic");
                 return { json: { isRight: Boolean(body) } };

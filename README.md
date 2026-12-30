@@ -115,7 +115,7 @@ use your password. No password yet? "Forgot password" on the store's page is a w
 
 **Google at Epic doesn't last.** Epic forgets such a sign-in after 8 hours. Lootnap then tries to sign in through Google again by itself, and tells you if it
 can't. So far that has only worked with a made-up store, not yet with the real Epic. **Does Epic send you a code when you sign in?** Then use your email and
-password there, with "Remember me" ticked: with Google, Epic wants a new code each time, and only you can enter it. Since 0.4.3 Lootnap stops trying when it
+password there, with "Remember me" ticked: with Google, Epic may want a new code each time, and only you can enter it. Since 0.4.3 Lootnap stops trying when it
 sees that, so you don't get one code after the other. Leave Epic's two-step sign-in on, though: Epic asks for it before it gives away some of its games.
 
 **If a store signs you out,** Lootnap notices. It asks every store you use whether you're still signed in when you open its window, and each time it claims by

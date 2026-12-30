@@ -24,15 +24,17 @@ pub const EPIC_LOGIN_KEY: &str = "local:epicLoggedIn";
 pub const SIGN_IN_RECHECK_KEY: &str = "local:epicSignInRecheckAt";
 /// Whether a run ever started with Epic signed in. Before that a renewal would only keep a new user waiting for a minute.
 pub const WAS_SIGNED_IN_KEY: &str = "lootnap:epicWasSignedIn";
-/// Whether the user last signed in to Epic with Google. Epic ends such a sign-in after 8 hours and has no "Remember me" for it. `CODE`: they
-/// did, and Epic wants a code each time. Only `true` has the button pressed, since each press sends one.
+/// Whether the user last signed in to Epic with Google. Epic ends such a sign-in after 8 hours and has no "Remember me" for it. Only `true` has the
+/// button pressed, since each press may have Epic send a code. `CODE`: it asked for one. `STUCK`: it let the user no further than its sign-in
+/// page, most likely for a code too, but at a page that Lootnap does not know.
 pub const WITH_GOOGLE_KEY: &str = "lootnap:epicSignedInWithGoogle";
 pub const CODE: &str = "code";
+pub const STUCK: &str = "stuck";
 /// How many renewals were begun since Epic last knew the user, and did not bring that back (`tries_kept`). No value: none.
 pub const FAILED_KEY: &str = "lootnap:epicRenewalsFailed";
 /// After a failure so many runs try again: the network may have been gone, or Google in trouble. Then only the user can help.
 const MAX_RETRIES: u64 = 3;
-const EPIC_STORE: &str = "https://store.epicgames.com";
+pub const EPIC_STORE: &str = "https://store.epicgames.com";
 /// As `sign_in_service` names it.
 pub const GOOGLE: &str = "google";
 /// Epic's sign-in page signs the user in within seconds when it does so by itself. Google gets as long again.
@@ -177,10 +179,10 @@ impl Host {
         renewal.popups.rest().iter().for_each(|event| self.log.record(event));
         self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed, reason });
         // First, or a run that is killed in between would leave Google as the way in with no failure at all.
-        if is_code_news(renewal.is_with_google, reason) {
-            self.store(WITH_GOOGLE_KEY, json!(CODE));
+        if let Some(news) = news_of_google(renewal.is_with_google, reason) {
+            self.store(WITH_GOOGLE_KEY, json!(news));
         }
-        self.keep_tries(tries_kept(renewal.tries_before, end, renewal.is_with_google, reason));
+        self.keep_tries(tries_kept(renewal.tries_before, end, renewal.is_with_google, reason, renewal.is_google_pressed));
         let Renewal { window, kept, seen, .. } = renewal;
         if end == End::CutOff {
             // Epic stays recorded as it was, and the run closes the windows.
@@ -364,15 +366,19 @@ pub fn is_code_page(page: &PageState) -> bool {
     page.origin == "https://www.epicgames.com" && page.path == "/id/login/mfa"
 }
 
-/// Whether a renewal has found out that Google is not enough: Epic asked for a code, or Google let the user in and Epic kept them at its sign-in page,
-/// most likely with a page for the code that Lootnap does not know. Somebody who never used Google is left as they are.
-fn is_code_news(is_with_google: bool, reason: Option<&str>) -> bool {
-    is_with_google && matches!(reason, Some("code_wanted" | "popup_closed"))
+/// What a renewal has found out about Google as the way in, for `WITH_GOOGLE_KEY`. Somebody who never used it is left as they are.
+fn news_of_google(is_with_google: bool, reason: Option<&str>) -> Option<&'static str> {
+    match reason {
+        Some("code_wanted") if is_with_google => Some(CODE),
+        Some("popup_closed") if is_with_google => Some(STUCK),
+        _ => None,
+    }
 }
 
-/// Whether the way in through Google is known to need a code each time.
+/// Whether Epic wants more than Google of this user, as a rule a code.
 pub fn wants_code(storage: &Storage) -> bool {
-    *storage.get(WITH_GOOGLE_KEY) == CODE
+    let known = storage.get(WITH_GOOGLE_KEY);
+    *known == CODE || *known == STUCK
 }
 
 /// The log's word for why a renewal did not work. A check explains more than what was or was not pressed under it.
@@ -414,8 +420,13 @@ fn tries_after(before: u64, end: End, is_with_google: bool) -> u64 {
 
 /// The same, once it is known why it failed. If Google let the user in and Epic kept them at its sign-in page, another try would only ask once more for
 /// whatever it wants.
-fn tries_kept(before: u64, end: End, is_with_google: bool, reason: Option<&str>) -> u64 {
-    if reason == Some("popup_closed") { MAX_RETRIES + 1 } else { tries_after(before, end, is_with_google) }
+fn tries_kept(before: u64, end: End, is_with_google: bool, reason: Option<&str>, is_pressed: bool) -> u64 {
+    match end {
+        End::TimedOut if reason == Some("popup_closed") => MAX_RETRIES + 1,
+        // Epic may have sent a code by then, and a click of the user's can cut off the next one too.
+        End::CutOff if is_pressed => before + 1,
+        _ => tries_after(before, end, is_with_google),
+    }
 }
 
 fn keep_tries(storage: &mut Storage, tries: u64) -> io::Result<()> {
@@ -558,7 +569,7 @@ mod tests {
         storage.set(EPIC_LOGIN_KEY, json!(false)).unwrap();
         let mut end_with = |before: u64, end: End, popup: GooglePopup| {
             let reason = why_not(end, false, true, true, popup);
-            keep_tries(&mut storage, tries_kept(before, end, true, Some(reason))).unwrap();
+            keep_tries(&mut storage, tries_kept(before, end, true, Some(reason), true)).unwrap();
             (is_tried_again(&storage, Trigger::Scheduled), may_renew(&storage))
         };
         for before in 0..=3 {
@@ -575,23 +586,32 @@ mod tests {
         ] {
             assert_eq!(end_with(0, end, popup), (true, true), "{end:?} {popup:?}");
         }
-        assert_eq!(tries_kept(2, End::TimedOut, true, Some("check_shown")), 3);
-        assert_eq!((tries_kept(2, End::Renewed, true, None), tries_kept(1, End::TimedOut, false, Some("not_with_google"))), (0, 0));
+        assert_eq!(tries_kept(2, End::TimedOut, true, Some("check_shown"), true), 3);
+        let mut presses = 0;
+        let mut count = 0;
+        while count <= MAX_RETRIES && presses < 10 {
+            count = tries_kept(count, End::CutOff, true, Some("cut_off"), true);
+            presses += 1;
+        }
+        assert_eq!(presses, 4, "a click of the user's cuts it off again and again");
+        let unpressed = |before| tries_kept(before, End::CutOff, true, Some("cut_off"), false);
+        assert_eq!((unpressed(3), unpressed(0)), (3, 1), "nothing was pressed yet");
+        assert_eq!((tries_kept(2, End::Renewed, true, None, true), tries_kept(1, End::TimedOut, false, Some("not_with_google"), false)), (0, 0));
     }
 
     #[test]
     fn a_code_is_remembered_of_google_only() {
-        assert!(is_code_news(true, Some("code_wanted")) && is_code_news(true, Some("popup_closed")));
-        assert!(!is_code_news(false, Some("code_wanted")), "a password is still the way in");
+        assert_eq!([Some("code_wanted"), Some("popup_closed")].map(|reason| news_of_google(true, reason)), [Some("code"), Some("stuck")]);
+        assert_eq!(news_of_google(false, Some("code_wanted")), None, "a password is still the way in");
         for reason in [None, Some("cut_off"), Some("window_gone"), Some("check_shown"), Some("popup_left_open"), Some("store_silent"), Some("no_popup"), Some("no_button")] {
-            assert!(!is_code_news(true, reason), "{reason:?}");
+            assert_eq!(news_of_google(true, reason), None, "{reason:?}");
         }
         let wants = |value: Value| {
             let mut storage = empty();
             storage.set(WITH_GOOGLE_KEY, value).unwrap();
             wants_code(&storage)
         };
-        assert!(wants(json!("code")) && !wants(json!(true)) && !wants(json!(false)) && !wants(Value::Null));
+        assert!(wants(json!("code")) && wants(json!("stuck")) && !wants(json!(true)) && !wants(json!(false)) && !wants(Value::Null));
     }
 
     #[test]

@@ -47,7 +47,7 @@ Upstream forgets "signed out" right before it opens that page. If the page says 
 
 The count goes up as a renewal starts, and back when it works. So a process that is killed in it leaves its try counted, and the next run that claims
 tries again; one that crashes Lootnap each time ends after four. A renewal that the host itself ends, after a click of the user's or as the run fails, uses no
-try up, but leaves the count at 1 at least, or Epic would stay "signed out" with nobody trying. That goes for other ways in than Google too: they
+try up unless Google's button was pressed by then, since Epic may have sent a code. It leaves the count at 1 at least, or Epic would stay "signed out" with nobody trying. That goes for other ways in than Google too: they
 get that one try, and a real failure sets their count to 0.
 
 Two failures leave no other try, since Epic may have sent the user a code and would send the next: `code_wanted` and `popup_closed` set the count to 4,
@@ -111,7 +111,8 @@ sign-in in the same webview lasts for years, though, and the Google button then 
 - **The log** says in `renewal_started` whether Google is the known way in (`with_google`). Then come `google_pressed` and the popup's
   `popup_closed`: the site it was on last and who closed it, "window" if it was still open at the end.
 
-The note has a third value, `"code"`: Google is the way in, but Epic then wants more, as a rule a code. Only `true` has the button pressed.
+The note has two more values. `"code"`: Google is the way in, but Epic then asked for a code. `"stuck"`: Epic kept the user at its sign-in page after
+Google, most likely for a code too, but at a page that Lootnap does not know. Only `true` has the button pressed.
 
 A sign-in from before this has no note, so its user signs in with Google once more.
 
@@ -128,11 +129,12 @@ three tries after it would have sent more, and all of that again 8 hours after t
   nobody has seen the real page in Lootnap yet. The log's `page` lines will tell.
 - **In a renewal** it ends the renewal at once, and the note becomes `"code"`. Somebody who signs in another way keeps their note. No other try
   follows until the user signs in. If they do so with Google and a code, a later renewal only opens Epic's page, which may still know them, and presses nothing.
-- **If the page is another one,** Google's popup closes and Epic keeps the user at its sign-in page: `popup_closed`. That counts as a code too. Only a user who
-  then takes Google again, and is through with that page within 40 s, has the button pressed once more 8 hours later.
+- **If the page is another one,** Google's popup closes and Epic keeps the user at its sign-in page: `popup_closed`. The note becomes `"stuck"`, which
+  counts as a code too. If the user then takes Google again, only the time can tell whether Epic wanted a code: at over 10 s between Google's popup and the
+  store the note stays `"stuck"`, and at less it becomes `true` again. So such a page costs the user one code that they did not ask for, not one after each sign-in.
 - **In a sign-in window** a code after Google's popup makes the note `"code"`, Google without one `true`, and a code without Google's popup `false`. So
   once the user has turned the codes off and signed in with Google, the renewal works again. The time at the page for the code does not count as time at the sign-in page.
-- **What the user is told,** while the note is `"code"`: the notification that asks to sign in to Epic and the title of its window say to use email and
+- **What the user is told,** while the note is `"code"` or `"stuck"`: the notification that asks to sign in to Epic and the title of its window say to use email and
   password with "Remember me" instead of Google. Whoever was told of the sign-out before is told once more when the code is new.
 - **Not told apart:** a sign-in page that was too slow to lead on within 60 s. So the texts say that Epic "may" want a code. Once Epic has led on to its
   store, it wants none, and the next runs try again as before: `store_silent`.
