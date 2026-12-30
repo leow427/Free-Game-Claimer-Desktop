@@ -47,6 +47,8 @@ function productScript(game) {
             + '<button type="button">Cancel</button><button type="button"><span>Continue</span></button>');
         box.querySelector("button:last-of-type").addEventListener("click", () => { box.remove(); openCheckout(); });
     });
+    const gate = document.querySelector('[data-testid="content-gate"]');
+    gate?.querySelector("button").addEventListener("click", () => gate.parentElement.remove());
     // Signed in, the page asks what the account owns before the button says anything.
     if (button.textContent === "Loading") {
         fetch(`/api/owned/${game.slug}`).then((answer) => answer.json()).then(({ isOwned }) => label(isOwned ? "In Library" : "Get"));
@@ -111,6 +113,10 @@ function page(store, path, title, main) {
 
 const buttonClass = "eds_370_3ezmi30 eds_370_3ezmi32 eds_370_g1avra2 eds_370_g1avra0 eds_370_19s876i0 eds_370_g1avra9 eds_370_3ezmi37";
 
+/** Over the page, as upstream's test has it. The real one wants a date of birth before its button works. */
+const gate = ({ title }) => `<div class="_takeover_1q1t6_27" style="position:fixed;inset:0;background:#fff"><section data-testid="content-gate" role="dialog" aria-label="${title}">
+<h5>${title}</h5><span>Enter your date of birth to continue</span><a href="/">Back to Store</a><button type="button">Continue</button></section></div>`;
+
 function product(store, game) {
     const label = store.signedIn.has("epic") ? "Loading" : "Get";
     return `<div class="_pageLayout_pkny4_7"><main id="main-focus" tabindex="-1" class="_layout_1gvtf_25">
@@ -125,6 +131,7 @@ function product(store, game) {
 <button type="button" tabindex="0" aria-label="Wishlist, ${game.title}" aria-pressed="false" class="${buttonClass}"><span class="eds_370_3ezmi3f">Wishlist</span></button></div>
 <div><span>Developer</span><span>Made-up Studio</span></div></section></div></div>
 ${game.hangingImage ? `<img src="https://cdn1.epicgames.com/offer/${game.id}/never.png" alt="">` : ""}</main></div>
+${game.hasGate ? gate(game) : ""}
 ${inline(productScript, { slug: game.slug, id: game.id, namespace: game.namespace, isWindowsOnly: game.isWindowsOnly, isSessionOld: store.isSessionOld })}`;
 }
 
@@ -219,7 +226,7 @@ const list = (elements) => ({ json: { data: { Catalog: { searchStore: { elements
  * nothing), isSessionOld ("Get" leads to the sign-in page, though the header still
  * shows an account), library: a Set of slugs, orders and clicks: what happened }. A game, apart from slug, title, id and namespace,
  * may have: price in cents, captchaMs (it goes away by itself then, or once solved), isWindowsOnly, saysThanks, hasNoMapping,
- * isDead (its page never answers), startsInDays (announced, not free yet), endsInDays, hangingImage and slowness, how many times
+ * hasGate (only a person gets past it), isDead (its page never answers), startsInDays (announced, not free yet), endsInDays, hangingImage and slowness, how many times
  * longer than usual the store takes.
  */
 export function epic(store) {
