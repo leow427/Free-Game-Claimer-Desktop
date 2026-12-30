@@ -21,6 +21,7 @@ const looks = (events) => events.filter(({ event }) => event === "sign_in_checke
 const isKnown = (app, isSignedIn) => Object.values(recorded(app)).every((value) => value === isSignedIn);
 /** No check is due, and each store said an hour ago that the user is signed in. */
 const believed = () => ({ ...rested(), ...allSignedIn(), "lootnap:signInsSeen": Object.fromEntries(Object.keys(STORES).map((id) => [id, Date.now() - HOUR])) });
+const provenAfter = (app, since) => Object.values(app.stored()["lootnap:signInsSeen"] ?? {}).filter((at) => at >= since).length;
 /** Since when Lootnap has a proof for every store, 0 if one is missing. */
 const provenSince = (app) => Math.min(...Object.keys(STORES).map((id) => app.stored()["lootnap:signInsSeen"]?.[id] ?? 0));
 /** None of the ordinary runs, which claim: opening the window is no wish to claim something. */
@@ -142,9 +143,9 @@ export const cases = [
         },
     },
     {
-        name: "signed in is true: not asked again within hours",
+        name: "signed in is true: not asked again within minutes",
         async play({ app, server }) {
-            const seen = { epic: Date.now() - HOUR };
+            const seen = { epic: Date.now() - HOUR / 6 };
             const { events } = await app.run({ args: ["--scheduled"], storage: { ...due(), "local:epicLoggedIn": true, "lootnap:signInsSeen": seen } });
             deepEqual([looks(events), openedAt(server, "store.epicgames.com")], [[], 0]);
             equal(app.stored()["local:epicLoggedIn"], true);
@@ -195,12 +196,12 @@ export const cases = [
             store.games = [];
             const run = app.start([], { ...believed(), "lootnap:sessionsOf": app.sessionsOf });
             const main = await app.user.window("Lootnap", 60_000);
-            // What the window says before that is an hour old.
+            // What the window says of a store before that is an hour old. Its text is read first: a proof that comes meanwhile is no excuse.
             await until("a new proof for every store", async () => {
                 const text = await app.user.read(main);
-                const isProven = provenSince(app) >= since;
-                ok(isProven || !text.includes("Signed in"), `the window calls an old answer "Signed in": ${text.slice(0, 900)}`);
-                return isProven;
+                const proven = provenAfter(app, since);
+                ok(text.split("Signed in").length - 1 <= proven, `${proven} have answered, and the window says: ${text.slice(0, 900)}`);
+                return proven === Object.keys(STORES).length;
             }, 2 * RUN_MS, 200);
             await app.user.reads(main, "Signed in");
             ok(isKnown(app, true), JSON.stringify(recorded(app)));
