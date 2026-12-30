@@ -16,7 +16,6 @@ const PREFIX = "lootnap-fake-store-";
 const OTHER_DISPLAY = ":9";
 const { version: upstreamVersion } = JSON.parse(
     readFileSync(join(import.meta.dirname, "..", "upstream", "wxt-dev-wxt", "package.json"), "utf8"));
-const { identifier } = JSON.parse(readFileSync(join(import.meta.dirname, "..", "tauri.conf.json"), "utf8"));
 
 const apps = new Set();
 
@@ -105,7 +104,8 @@ export class App {
 
     /** Whose sign-ins it records. At its start the app with its icon forgets those of another (src/sessions.rs). */
     get sessionsOf() {
-        return process.platform === "darwin" ? this.name : identifier;
+        // Read only here: the container for these tests does not have the file.
+        return process.platform === "darwin" ? this.name : JSON.parse(readFileSync(join(import.meta.dirname, "..", "tauri.conf.json"), "utf8")).identifier;
     }
 
     environment() {

@@ -73,6 +73,51 @@ export const cases = [
         },
     },
     {
+        name: "signed in is true: Fab's security check is no sign-out",
+        async play({ store, app }) {
+            store.signedIn.delete("fab");
+            store.isFabChecking = true;
+            const seen = { fab: Date.now() - 6 * HOUR };
+            const { events } = await app.run({ args: ["--scheduled"], storage: { ...due(), "local:fabCheck": true, "local:fabLoggedIn": true, "lootnap:signInsSeen": seen } });
+            equal(app.stored()["local:fabLoggedIn"], true);
+            deepEqual(looks(events), [["Fab", null]]);
+        },
+    },
+    {
+        name: "signed in is true: Fab ended it, and its page never finishes loading",
+        async play({ store, app }) {
+            store.signedIn.delete("fab");
+            store.isFabEndless = true;
+            const { events } = await app.run({ args: ["--scheduled"], storage: { ...due(), "local:fabCheck": true, "local:fabLoggedIn": true } });
+            equal(app.stored()["local:fabLoggedIn"], false);
+            deepEqual(looks(events), [["Fab", false]]);
+        },
+    },
+    {
+        name: "signed in is true: Epic ended it after Lootnap had stopped believing it",
+        async play({ store, app }) {
+            store.signedIn.delete("epic");
+            await app.run({ args: ["--scheduled"], storage: { ...due(), "local:epicLoggedIn": null, "lootnap:signInsSeen": { epic: Date.now() - 60 * HOUR } } });
+            equal(app.stored()["local:epicLoggedIn"], false);
+            equal(app.stored()["local:epicSignOuts"]?.length, 1);
+        },
+    },
+    {
+        name: "signed in is true: nobody is asked to sign in after a weekend asleep",
+        isElsewhere,
+        async play({ app }) {
+            const since = Date.now();
+            app.start([], { ...due(), "local:epicLoggedIn": true, "lootnap:signInsSeen": { epic: since - 60 * HOUR }, "lootnap:sessionsOf": app.sessionsOf });
+            const shown = new Set();
+            await until("a new proof that Epic knows the user", () => {
+                const stored = app.stored();
+                shown.add(stored["local:epicLoggedIn"]);
+                return stored["lootnap:signInsSeen"]?.epic >= since;
+            }, RUN_MS);
+            deepEqual([...shown], [true]);
+        },
+    },
+    {
         name: "signed in is true: still signed in everywhere",
         isSlow: true,
         async play({ store, app, server }) {
