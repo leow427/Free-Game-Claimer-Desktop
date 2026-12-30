@@ -170,7 +170,8 @@ public static class Hands {
         return said.Kind == (IntPtr)1 ? (IntPtr)1 : said.Kind == (IntPtr)3 ? (IntPtr)0x200020 : IntPtr.Zero;
     }
 
-    /// Lootnap tells what it was not asked for only while somebody uses the keyboard or the mouse. A move by nothing counts for Windows.
+    /// Lootnap tells what it was not asked for only while somebody uses the keyboard or the mouse. A move by nothing counts for Windows,
+    /// except while a window with more rights than this is in front (../as-user.ps1).
     static void UseMouse() {
         for (;; Thread.Sleep(15000)) mouse_event(1, 0, 0, 0, UIntPtr.Zero);
     }

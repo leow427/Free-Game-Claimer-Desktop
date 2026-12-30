@@ -5,6 +5,7 @@
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <gdk/gdkx.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -96,22 +97,31 @@ static gboolean is_on_top(GdkWindow *window) {
     return is_it;
 }
 
+/// From the display itself: GTK takes a window for shown that never came onto the screen.
+static gboolean is_on_screen(GdkWindow *window) {
+    XWindowAttributes found;
+    return XGetWindowAttributes(GDK_WINDOW_XDISPLAY(window), GDK_WINDOW_XID(window), &found) && found.map_state == IsViewable;
+}
+
 static JSCValue *windows(void) {
     GPtrArray *all = g_ptr_array_new_with_free_func(g_object_unref);
     GList *open = gtk_window_list_toplevels();
+    GList *stack = gdk_screen_get_window_stack(gdk_screen_get_default());
+    GList *front = g_list_last(stack);
     for (GList *next = open; next; next = next->next) {
         GtkWidget *window = next->data;
         if (!find_in(window, WEBKIT_TYPE_WEB_VIEW)) continue;
         GdkWindow *shown = gtk_widget_get_window(window);
-        GdkWindowState state = shown ? gdk_window_get_state(shown) : GDK_WINDOW_STATE_WITHDRAWN;
         JSCValue *one = new_object();
         set(one, "id", jsc_value_new_number(json, GPOINTER_TO_UINT(window)));
         set_text(one, "title", gtk_window_get_title(GTK_WINDOW(window)));
-        set_flag(one, "isVisible", gtk_widget_get_mapped(window) && !(state & (GDK_WINDOW_STATE_ICONIFIED | GDK_WINDOW_STATE_WITHDRAWN)));
+        set_flag(one, "isVisible", shown && is_on_screen(shown));
         set_flag(one, "isFocused", gtk_window_is_active(GTK_WINDOW(window)));
         set_flag(one, "isOnTop", shown && is_on_top(shown));
+        set_flag(one, "isInFront", shown && front && front->data == shown);
         g_ptr_array_add(all, one);
     }
+    g_list_free_full(stack, g_object_unref);
     g_list_free(open);
     JSCValue *list = new_list(all);
     g_ptr_array_unref(all);

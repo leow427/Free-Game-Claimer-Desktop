@@ -80,6 +80,25 @@ export const cases = [
         },
     },
     {
+        name: "the main window, put away, comes back from the menu",
+        isElsewhere,
+        async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper")];
+            const { user } = app;
+            const { main } = await open(app);
+            // More than once: on Linux it was a matter of milliseconds whether it came back (`raise` in src/store_window.rs).
+            for (let times = 0; times < 5; times++) {
+                await user.leave(main);
+                await user.gone(MAIN);
+                await user.choose("Open Lootnap");
+                await user.front(MAIN);
+            }
+            await user.click(main, "Claim now");
+            await user.reads(main, "Check finished: claimed: Lantern Keeper.", RUN_MS);
+            deepEqual(store.orders, ["lantern-keeper"]);
+        },
+    },
+    {
         name: "sign in from the menu, then claim",
         isElsewhere,
         async play({ store, app }) {
@@ -89,7 +108,8 @@ export const cases = [
             await app.user.reads(main, "Epic Games: you're not signed in, so Lootnap can't claim its free games.");
             await menuSays(app.user, "Signed out, choose Sign in: Epic Games");
             await app.user.choose("Sign in", "Epic Games (signed out)");
-            const window = await app.user.window("Sign in to Epic Games");
+            // The main window is still open.
+            const window = await app.user.front("Sign in to Epic Games");
             await app.user.reads(window, "Password");
             await app.show("a sign-in");
             await app.user.type(window, "Email Address", ACCOUNT.email);
