@@ -6,8 +6,8 @@ import { epicGame, rested } from "../made-up.mjs";
 import { until } from "../user.mjs";
 
 const MAIN = "Lootnap";
-const VERSION = readFileSync(new URL("../../Cargo.toml", import.meta.url), "utf8").match(/^version = "(.+)"$/m)[1];
-const TITLE = `What's new in ${VERSION}`;
+// Only once a case is played: the container has no such file, and reads this one too.
+const title = () => `What's new in ${readFileSync(new URL("../../Cargo.toml", import.meta.url), "utf8").match(/^version = "(.+)"$/m)[1]}`;
 // A line of the extension's own.
 const EXTENSIONS = "Hide games you don't want to see";
 
@@ -18,6 +18,7 @@ const afterUpdate = (name, seen, check) => ({
     async play({ store, app }) {
         store.games = [epicGame("Lantern Keeper")];
         const { user } = app;
+        const TITLE = title();
         app.start([], { ...rested(), ...seen });
         const main = await user.window(MAIN, 60_000);
         await user.reads(main, TITLE);

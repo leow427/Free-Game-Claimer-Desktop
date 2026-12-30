@@ -271,10 +271,12 @@ pub fn show(window: &WebviewWindow) {
     lower(window);
 }
 
-/// A window takes the focus only once it is there and, if it was made without (`builder`), once it is drawn. A desktop may also refuse it.
+/// A window takes the focus only once it is there and, if it was made without (`builder`), once it is drawn, which took a busy computer more than
+/// half a second. A desktop may also refuse it, so not for ever.
 #[cfg(target_os = "linux")]
 fn wait_for_focus(window: &WebviewWindow) {
-    for _ in 0..50 {
+    let since = std::time::Instant::now();
+    while since.elapsed() < std::time::Duration::from_secs(5) {
         if window.is_focused().unwrap_or(true) {
             return;
         }
