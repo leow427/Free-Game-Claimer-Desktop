@@ -122,6 +122,44 @@ export const cases = [
         play: ({ store, app }) => solveFromMenu(store, app, "Winter Signal", 15 * 60_000),
     },
     {
+        name: "a captcha in a scheduled run, solved from the window",
+        isElsewhere,
+        async play({ store, app }) {
+            store.games = [epicGame("Winter Signal", { captchaMs: 24 * HOUR })];
+            const { user } = app;
+            const { run, main } = await open(app, due());
+            await user.click(main, "Needs captcha", RUN_MS);
+            ok(!(await user.windows()).some(({ isOnTop }) => isOnTop), "the store's window came up by itself");
+            await app.show("a captcha that a scheduled run met");
+            await user.click(main, "Try again");
+            const window = await until("the captcha's window in front", async () => (await user.windows()).find(({ isOnTop }) => isOnTop));
+            await user.click(window, "I am human");
+            await user.reads(main, "Check finished: claimed: Winter Signal.", RUN_MS);
+            deepEqual(store.orders, ["winter-signal"]);
+            equal(run.events().filter(({ event }) => event === "checkout_started").length, 1, "it is the page that waited, not another try");
+        },
+    },
+    {
+        name: "a captcha in a scheduled run, solved from the menu during it",
+        isElsewhere,
+        async play({ store, app }) {
+            // It waits from an earlier run, long enough ago for one more quiet try.
+            const waiting = { title: "Hollow Tower", quiet_attempts: 1, last_attempt_at: Date.now() - 25 * HOUR, ends_at: Date.now() + 5 * 24 * HOUR };
+            writeFileSync(join(app.dir, "pending.json"), JSON.stringify({ games: { "p/hollow-tower": waiting }, missed: {} }));
+            store.games = [epicGame("Hollow Tower", { captchaMs: 24 * HOUR })];
+            const { user } = app;
+            const { run, main } = await open(app, due());
+            await user.reads(main, "Needs captcha", RUN_MS);
+            await until("the item to choose", async () => (await user.menu()).some(({ label, isEnabled }) => label === "Claim Hollow Tower" && isEnabled), 10_000, 1000);
+            await user.choose("Claim Hollow Tower");
+            const window = await until("the captcha's window in front", async () => (await user.windows()).find(({ isOnTop }) => isOnTop));
+            await user.click(window, "I am human");
+            await user.reads(main, "Check finished: claimed: Hollow Tower.", RUN_MS);
+            deepEqual(store.orders, ["hollow-tower"]);
+            equal(run.events().filter(({ event }) => event === "checkout_started").length, 1, "it is the page that waited, not another try");
+        },
+    },
+    {
         name: "signed out in a scheduled run",
         isElsewhere,
         async play({ store, app }) {

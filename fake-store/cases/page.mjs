@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { Visitor } from "../browser.mjs";
-import { HOUR, epicGame, rested } from "../made-up.mjs";
+import { HOUR, due, epicGame, rested } from "../made-up.mjs";
 import { ACCOUNT } from "../sign-in.mjs";
 import { until } from "../user.mjs";
 
@@ -103,6 +103,54 @@ export const cases = [
         await visitor.reads("Last check, less than an hour ago: claimed: Amber Tide", RUN_MS);
         await visitor.panel(false);
         deepEqual(store.orders, ["amber-tide"]);
+    }),
+    onPage("a captcha that a scheduled run met", { storage: due() }, async ({ store, user, visitor }) => {
+        store.games = [epicGame("Winter Signal", { captchaMs: 24 * HOUR })];
+        await visitor.signIn();
+        await visitor.page.locator(".health-status").click({ timeout: RUN_MS });
+        equal(await visitor.page.locator(".web-panel.is-open").count(), 0, "the store's window came up by itself");
+        await visitor.picture("a captcha that a scheduled run met");
+        await visitor.button("Try again").click();
+        await visitor.panel();
+        await visitor.clickOn(user, await user.window("Winter Signal"), "I am human");
+        await visitor.reads("Last check, less than an hour ago: claimed: Winter Signal", RUN_MS);
+        await visitor.panel(false);
+        deepEqual(store.orders, ["winter-signal"]);
+    }),
+    onPage("a captcha that a scheduled run met, on a computer that is connected", { storage: due() }, async ({ store, app, visitor }) => {
+        store.games = [epicGame("Winter Signal", { captchaMs: 24 * HOUR })];
+        await visitor.signIn();
+        await visitor.button("Add a computer").click();
+        const link = await visitor.page.locator(".computer-link input").inputValue();
+        const computer = await app.another();
+        const { user } = computer;
+        try {
+            computer.start([], rested());
+            const window = await user.window("Lootnap", 60_000);
+            await user.click(window, "Use a Lootnap server");
+            await user.type(window, "Link from the server's page", link);
+            await user.click(window, "Connect");
+            await user.reads(window, "Your server 127.0.0.1:5800 does the claiming", 60_000);
+            await user.click(window, "Needs captcha", RUN_MS);
+            equal((await user.windows()).length, 1, "the store's window came up by itself");
+            await computer.show("a captcha on a connected computer");
+            await user.click(window, "Try again");
+            const shop = await user.window("Winter Signal", 60_000);
+            // The button is grey until the server's picture is there.
+            await user.click(shop, "Paste", 60_000);
+            await computer.show("the captcha's window on a connected computer");
+            await app.user.click(await app.user.window("Winter Signal"), "I am human");
+            await user.reads(window, "Check finished: claimed: Winter Signal.", RUN_MS);
+            await user.gone("Winter Signal");
+            deepEqual(store.orders, ["winter-signal"]);
+        } catch (error) {
+            // The report on a case that failed has only the other copy's.
+            console.error(await user.describe());
+            throw error;
+        } finally {
+            await computer.stop();
+            await computer.remove();
+        }
     }),
     onPage("a claim from a game's card that comes to nothing", { storage: { ...rested(), "local:epicGames": [listed("Cinder Vale")] } }, async ({ store, app, user, visitor }) => {
         store.games = [epicGame("Cinder Vale", { captchaMs: 24 * HOUR })];
