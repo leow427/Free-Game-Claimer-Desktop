@@ -1,6 +1,7 @@
 // What Lootnap says is so at the moment the user reads it, and what it offers leads somewhere (the audit of Dec 30 2026).
 
 import { deepEqual, ok } from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { Visitor } from "../browser.mjs";
 import { HOUR, due, epicGame, rested } from "../made-up.mjs";
@@ -23,6 +24,16 @@ const withCode = () => ({
 const codesLeft = (app) => (app.stored()["local:pendingRedemptions"] ?? []).map(({ code }) => code);
 
 const menuSays = (user, what, matches, ms = RUN_MS) => until(what, async () => (await user.menu()).find(({ label }) => matches(label)), ms, 1000);
+
+/** The process that serves the page. It has no window in the container, so the test user does not know it. */
+const servingPage = (parent) => Number(readdirSync("/proc").filter((name) => /^\d+$/.test(name)).find((pid) => {
+    try {
+        return readFileSync(`/proc/${pid}/status`, "utf8").includes(`\nPPid:\t${parent}\n`) && readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[1] === "window";
+    } catch {
+        // It has ended meanwhile.
+        return false;
+    }
+}));
 
 /** The page of the server, with somebody in front of it. */
 const onPage = (name, kind, storage, play) => ({
@@ -72,12 +83,12 @@ export const cases = [
     {
         name: "what it says is true: a check that died",
         isElsewhere,
-        async play({ store, app }) {
+        async play({ store, app, server }) {
             store.games = [epicGame("Lantern Keeper", { isDead: true })];
             app.start([], due());
             await app.user.window("Lootnap", 60_000);
             const claim = await until("the check", () => [...app.user.processes].find(({ name }) => name === "claim"), 60_000);
-            await until("the game's page", () => app.stored()["local:lastCheckAt"], 60_000);
+            await until("the game's page", () => server.requests.some(({ path }) => path.endsWith("/p/lantern-keeper")), 60_000);
             process.kill(claim.pid, "SIGKILL");
             await menuSays(app.user, "that the check stopped", (label) => label.includes("unexpectedly"), 30_000);
         },
@@ -141,7 +152,7 @@ export const cases = [
             await app.run({ storage: { "local:primeGamingCheck": true, "local:primeGamingClaimEpic": true } });
             app.start([], rested());
             const main = await app.user.window("Lootnap", 60_000);
-            await app.user.click(main, "Needs you");
+            await app.user.click(main, "Claim unfinished");
             await app.user.click(main, "Open");
             await until("Lootnap's own window for it", async () => (await app.user.windows()).some(({ process }) => process.name === "open"), 60_000);
             deepEqual(app.user.opened, []);
@@ -168,9 +179,10 @@ export const cases = [
         await dismiss();
         await visitor.reads("Nothing needs you");
     }),
-    onPage("the page notices that the server answers no more", {}, rested, async ({ app, visitor }) => {
+    onPage("the page notices that the server answers no more", {}, rested, async ({ run, visitor }) => {
         await visitor.button("Add a computer").waitFor();
-        const { pid } = [...app.user.processes].find(({ name }) => name === "window");
+        const pid = servingPage(run.child.pid);
+        ok(pid, "no process serves the page");
         process.kill(pid, "SIGSTOP");
         try {
             await visitor.reads("No connection to your server", 40_000);

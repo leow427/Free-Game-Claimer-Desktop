@@ -78,7 +78,7 @@ export const cases = [
         await visitor.button("Claim now").click();
         await visitor.reads("Checking the stores…");
         equal(await visitor.page.locator(".web-panel.is-open").count(), 0, "a claim that needs nobody shows its window");
-        await visitor.reads("Last run, less than an hour ago: claimed: Lantern Keeper", RUN_MS);
+        await visitor.reads("Last check, less than an hour ago: claimed: Lantern Keeper", RUN_MS);
         deepEqual(store.orders, ["lantern-keeper"]);
         await visitor.button("Claimed").click();
         await visitor.reads("Lantern Keeper");
@@ -100,7 +100,7 @@ export const cases = [
         await visitor.panel();
         const window = await user.window("Amber Tide");
         await visitor.clickOn(user, window, "I am human");
-        await visitor.reads("Last run, less than an hour ago: claimed: Amber Tide", RUN_MS);
+        await visitor.reads("Last check, less than an hour ago: claimed: Amber Tide", RUN_MS);
         await visitor.panel(false);
         deepEqual(store.orders, ["amber-tide"]);
     }),

@@ -59,7 +59,7 @@ export const cases = [
             // No second run during the first.
             await until("a grey Claim now", async () => (await app.user.menu()).some(({ label, isEnabled }) => label === "Claim now" && !isEnabled), 10_000);
             await app.user.notice("Check finished: claimed: Juniper Road.", RUN_MS);
-            await menuSays(app.user, "Last run, less than an hour ago: claimed: Juniper Road");
+            await menuSays(app.user, "Last check, less than an hour ago: claimed: Juniper Road");
             deepEqual(store.orders, ["juniper-road"]);
             await app.user.choose("Quit");
             equal(await run.ended, 0);

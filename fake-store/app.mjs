@@ -1,7 +1,7 @@
 // A copy of the ordinary app under a name and with a data folder of its own, and its processes.
 
 import { spawn } from "node:child_process";
-import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { startUser } from "./user.mjs";
@@ -97,9 +97,10 @@ export class App {
         return existsSync(this.#file()) ? JSON.parse(readFileSync(this.#file(), "utf8")) : {};
     }
 
-    /** Only while no process of the app runs. */
+    /** Only while no process of the app writes. One that runs reads the file again, and never half of it. */
     store(values) {
-        writeFileSync(this.#file(), JSON.stringify({ ...this.stored(), ...values }));
+        writeFileSync(`${this.#file()}.new`, JSON.stringify({ ...this.stored(), ...values }));
+        renameSync(`${this.#file()}.new`, this.#file());
     }
 
     /** Whose sign-ins it records. At its start the app with its icon forgets those of another (src/sessions.rs). */
