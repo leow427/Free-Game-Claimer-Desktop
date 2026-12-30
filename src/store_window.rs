@@ -256,6 +256,9 @@ pub fn raise(window: &WebviewWindow) {
 }
 
 /// The same, but only to get there: the user may cover it, and a sign-in's popup has to come over it.
+///
+/// A new window is made hidden for this. On Linux one that is visible at once, and that `raise` then hides and shows again while the desktop
+/// still takes it in, now and then never appears.
 pub fn show(window: &WebviewWindow) {
     raise(window);
     lower(window);

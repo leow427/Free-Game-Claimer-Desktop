@@ -289,6 +289,8 @@ pub fn run(context: tauri::Context, open_storage: impl Fn() -> Storage + Send + 
             let mut size = shown.size();
             let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(shown.address()))
                 .title(TITLE)
+                // Until `show`.
+                .visible(false)
                 .inner_size(size.width, size.height)
                 .min_inner_size(360.0, 320.0)
                 // A small or enlarged screen may be lower than that. Windows would then still place it too far down.

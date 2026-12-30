@@ -134,7 +134,8 @@ pub fn run(context: tauri::Context, store: &'static Store, purpose: Purpose, dat
                 label: WINDOW,
                 title: &title(store, showing, https_host(&url)),
                 url,
-                is_visible: true,
+                // Until `show`.
+                is_visible: false,
                 is_dry_run: false,
                 asks_sign_in: ["prime", "fab"].contains(&store.id.as_str()),
                 handle: &handle,

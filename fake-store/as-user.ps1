@@ -17,6 +17,11 @@ icacls . /grant "${env:USERNAME}:(OI)(CI)F" /T /C /Q | Out-Null
 # it (way-in/user-windows.ps1).
 Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" AutoRestartShell 0
 Stop-Process -Name explorer -Force
+# So does Windows Terminal, which would show the command below. While it is in front, Windows takes no key and no mouse from the test
+# user, and Lootnap then holds that nobody is there. The older console has the rights of what runs in it.
+$console = "HKCU:\Console\%%Startup"
+New-Item -Force $console | Out-Null
+foreach ($part in "DelegationConsole", "DelegationTerminal") { Set-ItemProperty $console $part "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}" }
 $words = ($args | ForEach-Object { "`"$_`"" }) -join " "
 Set-Content "$folder\run.cmd" @"
 @cd /d "$PWD"
