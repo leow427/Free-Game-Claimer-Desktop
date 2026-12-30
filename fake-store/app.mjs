@@ -140,8 +140,9 @@ export class App {
     async run({ args = [], storage, when, then } = {}) {
         const run = this.start(["claim", ...args], storage);
         const watch = when && setInterval(() => {
-            const claimed = run.events().filter(({ event, outcome }) => event === "attempt_ended" && outcome === "claimed").length;
-            if (!when({ claimed })) return;
+            const events = run.events();
+            const claimed = events.filter(({ event, outcome }) => event === "attempt_ended" && outcome === "claimed").length;
+            if (!when({ claimed, events })) return;
             clearInterval(watch);
             then();
         }, 50);

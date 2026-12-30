@@ -175,7 +175,9 @@ const openGoogle = "window.open('/id/login/google/forward', 'sandbox', 'width=40
 const googleButton = (asksFirst) => `<button type="button" id="login-with-google"
     onclick="${asksFirst ? `fetch('/id/api/google').then(() => ${openGoogle})` : openGoogle}">Sign in with Google</button>
 <script>window.addEventListener("message", ({ origin, data }) => {
-    if (origin === location.origin && data === "signed-in") location.href = new URLSearchParams(location.search).get("redirectUrl");
+    if (origin !== location.origin) return;
+    if (data === "signed-in") location.href = new URLSearchParams(location.search).get("redirectUrl");
+    if (data === "unknown") document.getElementById("sign-in-problem").textContent = "There is no Epic Games account for that Google account.";
 });</script>`;
 
 const GOOGLE_CALLBACK = "https://www.epicgames.com/id/login/google/callback?code=made-up";
@@ -183,8 +185,8 @@ const GOOGLE_CALLBACK = "https://www.epicgames.com/id/login/google/callback?code
 const googlePage = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sign in - Google Accounts</title></head><body><h1>Choose an account</h1>
 <button type="button" onclick="location.href = '${GOOGLE_CALLBACK}'">Made-up account</button></body></html>`;
 
-const googleCallback = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Epic Games</title></head><body>
-<script>window.opener.postMessage("signed-in", location.origin); window.close();</script></body></html>`;
+const googleCallback = (word) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Epic Games</title></head><body>
+<script>window.opener.postMessage("${word}", location.origin); window.close();</script></body></html>`;
 
 function signInPage(store) {
     const renew = `setTimeout(() => fetch("/id/api/renew", { method: "POST" }).then((answer) => answer.json())
@@ -229,7 +231,7 @@ const list = (elements) => ({ json: { data: { Catalog: { searchStore: { elements
 
 /**
  * `store`: { games, signedIn: a Set of store ids, isRenewable, isKnownToGoogle (it asks
- * nothing), googleAsksMs (the button asks Epic for so long before it opens Google's popup), headerMs (after that the header says who is there), isSessionOld ("Get" leads to the sign-in page, though the header still
+ * nothing), isGoogleStranger (Epic has no account for Google's), googleAsksMs (the button asks Epic for so long before it opens Google's popup), headerMs (after that the header says who is there), isSessionOld ("Get" leads to the sign-in page, though the header still
  * shows an account), library: a Set of slugs, orders and clicks: what happened }. A game, apart from slug, title, id and namespace,
  * may have: price in cents, captchaMs (it goes away by itself then, or once solved), isWindowsOnly, saysThanks, hasNoMapping,
  * hasGate (only a person gets past it), isDead (its page never answers), startsInDays (announced, not free yet), endsInDays, hangingImage and slowness, how many times
@@ -247,9 +249,10 @@ export function epic(store) {
             if (url.pathname === "/id/api/google") return wait(store.googleAsksMs, { json: {} });
             if (url.pathname === "/id/login/google/forward") return { status: 302, headers: { Location: "https://accounts.google.com/" }, html: "" };
             if (url.pathname === "/id/login/google/callback") {
+                if (store.isGoogleStranger) return { html: googleCallback("unknown") };
                 store.signedIn.add("epic");
                 store.isSessionOld = false;
-                return { html: googleCallback };
+                return { html: googleCallback("signed-in") };
             }
             if (url.pathname !== "/id/api/renew") return null;
             if (store.isRenewable) {

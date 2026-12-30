@@ -4,6 +4,7 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { Visitor } from "../browser.mjs";
 import { HOUR, due, epicGame, rested } from "../made-up.mjs";
+import { ACCOUNT } from "../sign-in.mjs";
 import { until } from "../user.mjs";
 
 const RUN_MS = 3 * 60_000;
@@ -148,6 +149,69 @@ export const cases = [
             deepEqual(renewals(events), [{ with_google: true, renewed: true }]);
             equal(summary, "claimed: Lantern Keeper");
             deepEqual(store.orders, ["lantern-keeper"]);
+        },
+    },
+    {
+        name: "signed in is true: a check that died while it signed in to Epic again, and the next one gets in",
+        isSlow: true,
+        async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper")];
+            store.signedIn.delete("epic");
+            Object.assign(store, { isKnownToGoogle: true, googleAsksMs: 60_000 });
+            const isPressed = ({ events }) => events.some(({ event }) => event === "google_pressed");
+            await app.run({ args: ["--scheduled"], storage: endedWithGoogle(), when: isPressed, then: app.kill });
+            deepEqual(store.orders, []);
+            store.googleAsksMs = 0;
+            const { summary, events } = await app.run({ args: ["--scheduled"], storage: due() });
+            deepEqual(renewals(events).at(-1), { with_google: true, renewed: true });
+            equal(summary, "claimed: Lantern Keeper");
+            equal(app.stored()["local:epicLoggedIn"], true);
+            ok((app.stored()["local:epicSignOuts"]?.length ?? 0) <= 1, "one sign-out counted twice");
+        },
+    },
+    {
+        name: "signed in is true: signing in with Google once more, while Epic is slow to say who is there",
+        async play({ store, app }) {
+            store.signedIn.delete("epic");
+            Object.assign(store, { isKnownToGoogle: true, headerMs: 8000 });
+            const since = Date.now();
+            // From before Lootnap wrote down that it was Google.
+            const run = app.start(["signin", "epic"], { "local:epicLoggedIn": true });
+            const window = await app.user.window("Sign in to Epic Games");
+            await app.user.click(window, "Sign in with Google");
+            await app.user.window("Signed in to Epic Games. This window closes by itself.", 60_000);
+            equal(await run.ended, 0);
+            deepEqual([app.stored()["local:epicLoggedIn"], app.stored()["lootnap:epicSignedInWithGoogle"]], [true, true]);
+            ok(app.stored()["lootnap:signInsSeen"]?.epic >= since, "no proof");
+        },
+    },
+    {
+        name: "signed in is true: a slow sign-in to Fab leaves it known that Epic's was through Google",
+        async play({ store, app }) {
+            store.signedIn.delete("fab");
+            store.fabLateMs = 30_000;
+            const run = app.start(["signin", "fab"], { "local:epicLoggedIn": true, "lootnap:epicSignedInWithGoogle": true });
+            equal(await run.ended, 0);
+            deepEqual([app.stored()["local:fabLoggedIn"], app.stored()["lootnap:epicSignedInWithGoogle"]], [true, true]);
+        },
+    },
+    {
+        name: "signed in is true: Epic has no account for Google's, so the password is the way in",
+        isSlow: true,
+        async play({ store, app }) {
+            store.signedIn.delete("epic");
+            Object.assign(store, { isKnownToGoogle: true, isGoogleStranger: true });
+            const run = app.start(["signin", "epic"], { "local:epicLoggedIn": false });
+            const window = await app.user.window("Sign in to Epic Games");
+            await app.user.click(window, "Sign in with Google");
+            await app.user.reads(window, "no Epic Games account for that Google account");
+            // Sooner it could be Google's sign-in, with an Epic that is slow.
+            await wait(42_000);
+            await app.user.type(window, "Email Address", ACCOUNT.email);
+            await app.user.type(window, "Password", ACCOUNT.password);
+            await app.user.click(window, "Continue");
+            equal(await run.ended, 0);
+            deepEqual([app.stored()["local:epicLoggedIn"], app.stored()["lootnap:epicSignedInWithGoogle"]], [true, false]);
         },
     },
     {
