@@ -10,11 +10,11 @@ A finished item is deleted. An answered question is crossed out and keeps its an
 
 | Store | Real claims by Lootnap | Next |
 |---|---|---|
-| Epic | 13: six in runs started by hand, seven in scheduled runs, on macOS, Windows and, in the container, Linux | see how long the sign-in lasts |
+| Epic | 14: six in runs started by hand, eight in scheduled runs, on macOS, Windows and, in the container, Linux | see how long the sign-in lasts |
 | Steam | 3 free add-ons, one each on macOS, Windows and Linux, in runs started by hand | a full game, in a scheduled run |
 | IndieGala | 16 freebies in runs started by hand, eight of them in one run; two spins of the wheel, one of them in a scheduled run | see that the new sign-in lasts; a freebie in a scheduled run |
 | Prime Gaming | 8: one for Amazon Games and six for Epic, in runs started by hand; a code for GOG in a scheduled run, on Windows | Amazon Games or Epic in a scheduled run |
-| GOG | 1: a giveaway in a scheduled run, on macOS | see the game in the GOG library (**owner**) |
+| GOG | 2: giveaways in scheduled runs, on macOS and, in the container, Linux | see the game in the GOG library (**owner**) |
 | Fab | none yet: new with the extension's 4.4.0, off until it is switched on | a first asset, signed in (**owner**) |
 
 **Lootnap is finished when** a stranger can download it, open it without a warning, sign in to their stores and then hear from
