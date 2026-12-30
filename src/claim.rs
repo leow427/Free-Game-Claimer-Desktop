@@ -43,7 +43,7 @@ use tauri::{AppHandle, RunEvent, Url, UriSchemeResponder, WebviewUrl, WebviewWin
 use crate::attempts::{self, Event, Log, now_ms};
 use crate::flow::Pending;
 use crate::schedule::{self, ALARMS_KEY, Alarm};
-use crate::signin;
+use crate::signin::{self, popups::Step};
 use crate::storage::{LAST_RUN_KEY, Storage};
 use crate::store_window::{self, Handle, PageEvent, SCHEME};
 use background::BackgroundState;
@@ -51,7 +51,7 @@ use calls::OpenCall;
 use fab::Fab;
 pub use options::parse_args;
 use options::{ClaimOptions, Trigger};
-use renewal::Renewal;
+use renewal::{End, Renewal};
 use sign_ins::SignIns;
 use summary::{GameResult, Stores};
 pub use tabs::LAST_EPIC_CHECKOUT_KEY;
@@ -104,6 +104,8 @@ enum HostEvent {
     /// The tray wants the stores' webview for something else.
     Stop,
     WindowGone { label: String, has_crashed: bool },
+    /// Of a renewal's popup, by the label of its window.
+    PopupStep(String, Step),
 }
 
 pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log: Log, mut storage: Storage) -> ! {
@@ -166,6 +168,9 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
         .build(context)
         .expect("the app starts");
     let code = app.run_return(move |_, event| match event {
+        RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label.starts_with(store_window::POPUP_PREFIX) => {
+            let _ = window_events.send(HostEvent::PopupStep(label, Step::Gone));
+        }
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } => {
             let _ = window_events.send(HostEvent::WindowGone { label, has_crashed: false });
         }
@@ -244,7 +249,7 @@ struct Host {
     open_messages: HashMap<u64, (u64, String, u64)>,
     fab: Fab,
     renewal: Option<Renewal>,
-    /// Once per run. Also set when there is nothing to renew.
+    /// Once per run. Also set when there is nothing to renew, or it failed too often.
     is_renewal_tried: bool,
     /// When it signed the user in, and Epic's last proof before that.
     renewed: Option<(Instant, Option<u64>)>,
@@ -255,7 +260,7 @@ struct Host {
     /// The list of codes as the background last read it.
     codes_read: Value,
     fired: Vec<Alarm>,
-    /// Epic was recorded as signed out when the run began.
+    /// Epic was signed out when the run began (`renewal::is_signed_out`).
     was_signed_out: bool,
     /// Upstream's time of the last run it counts, as it was before this one.
     last_opened: Value,
@@ -281,7 +286,8 @@ impl Host {
         let last_opened = storage.get(LAST_OPENED_KEY).clone();
         let last_prize = storage.get(WHEEL_PRIZE_KEY).clone();
         let was_signed_in = renewal::was_signed_in(&storage);
-        let was_signed_out = *storage.get(renewal::EPIC_LOGIN_KEY) == false;
+        let was_signed_out = renewal::is_signed_out(&storage);
+        let is_renewal_tried = !renewal::may_renew(&storage);
         let mut host = Host {
             app,
             background,
@@ -309,7 +315,7 @@ impl Host {
             open_messages: HashMap::new(),
             fab: Fab::default(),
             renewal: None,
-            is_renewal_tried: !was_signed_in,
+            is_renewal_tried,
             renewed: None,
             looked_at: None,
             sign_ins: SignIns::default(),
@@ -322,6 +328,9 @@ impl Host {
             failure: None,
             is_stopped: false,
         };
+        if let Err(error) = renewal::have_upstream_check(&mut host.storage, host.trigger) {
+            let _ = writeln!(std::io::stderr(), "lootnap: could not clear {}: {error}", renewal::SIGN_IN_RECHECK_KEY);
+        }
         if was_signed_in {
             host.store(renewal::WAS_SIGNED_IN_KEY, json!(true));
         }
@@ -434,9 +443,10 @@ impl Host {
 
     /// Of a run that only looked: nothing of what the last claim run left is touched.
     fn finish_sign_ins(mut self) -> i32 {
+        // It is no failed one: Epic stays as it was, so the next run looks and renews anew.
+        self.end_renewal(End::CutOff);
         if self.is_stopped {
-            // A renewal that is going on is no failed one: Epic stays as it was, so the next run looks and renews anew. So does it after one
-            // whose cookies may not be written yet.
+            // So does it after one whose cookies may not be written yet.
             if let Some((_, before)) = self.renewed.filter(|_| self.may_lose_cookies())
                 && let Err(error) = sign_ins::keep_time(&mut self.storage, sign_ins::epic(), before.or(Some(0)))
             {
@@ -454,6 +464,8 @@ impl Host {
     }
 
     fn finish(mut self) -> i32 {
+        let is_cut_off = self.failure.is_some() || self.is_stopped || self.renewal.is_some();
+        self.end_renewal(End::CutOff);
         self.close_all_tabs();
         self.forget_unopened();
         if let Some(page) = link::warned_of(&self.storage, self.started_at) {
@@ -465,7 +477,8 @@ impl Host {
         if fab.attempts != *self.storage.get(fab::ATTEMPTS_KEY) {
             self.save_attempts(fab::ATTEMPTS_KEY, fab.attempts);
         }
-        if renewal::is_still_signed_out(self.was_signed_out, self.storage.get(renewal::EPIC_LOGIN_KEY), &self.opened) {
+        let is_certain = is_cut_off || renewal::has_failed(&self.storage);
+        if renewal::is_still_signed_out(self.was_signed_out, self.storage.get(renewal::EPIC_LOGIN_KEY), &self.opened, is_certain) {
             self.store(renewal::EPIC_LOGIN_KEY, json!(false));
             self.store(renewal::SIGN_IN_RECHECK_KEY, Value::Null);
         }
@@ -516,6 +529,7 @@ impl Host {
             HostEvent::Probed(id, raw) => self.note_probe(id, &raw),
             HostEvent::GooglePressed(is_pressed) => self.note_google_pressed(is_pressed),
             HostEvent::Stop => self.is_stopped = true,
+            HostEvent::PopupStep(label, step) => self.note_popup_step(label, step),
             HostEvent::WindowGone { label, has_crashed } => {
                 if label == BACKGROUND_WINDOW {
                     self.failure.get_or_insert("upstream's background page is gone".into());

@@ -84,7 +84,7 @@ Claim now does not wait, but it shows its windows. To see a scheduled run at onc
 
 `attempts.jsonl` in the data directory (`lootnap log` summarises it): when a run starts and ends
 and why, each message a store page sent by action name, refused messages, shown windows, games
-left for you, claim pages that did not load or answer, tries to renew Epic's sign-in and whether they worked, and missed giveaways. Addresses are logged without their query string; nothing
+left for you, claim pages that did not load or answer, tries to renew Epic's sign-in and whether they worked or why not ([the words](renew-epic-sign-in.md#details-that-matter)), and missed giveaways. Addresses are logged without their query string; nothing
 that identifies an account is kept. When Lootnap starts and the file is over 5 MB, it keeps the newest 2.5 MB; `lootnap log` says from
 which day its totals count. Upstream's own activity log is in `storage.json` under
 `local:activityLog`.

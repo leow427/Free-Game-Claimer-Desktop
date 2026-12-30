@@ -182,8 +182,11 @@ mod tests {
             start.clone(),
             manual(true, false, Outcome::Abandoned),
             start,
-            log_line(&Event::RenewalStarted { store: EPIC.into() }, 0),
-            log_line(&Event::RenewalEnded { store: EPIC.into(), renewed: true }, 0),
+            log_line(&Event::RenewalStarted { store: EPIC.into(), with_google: true }, 0),
+            log_line(&Event::RenewalEnded { store: EPIC.into(), renewed: true, reason: None }, 0),
+            // From before these had more to say.
+            r#"{"at":"2026-12-30T10:46:00.000Z","event":"renewal_started","store":"Epic Games"}"#.into(),
+            r#"{"at":"2026-12-30T10:47:00.000Z","event":"renewal_ended","renewed":false,"store":"Epic Games"}"#.into(),
             "not json".into(),
         ]
         .join("\n");

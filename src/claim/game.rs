@@ -6,13 +6,16 @@ use tauri::Url;
 
 use super::fab::FAB;
 use super::link::{self, LINK_DETAIL_KEY};
+use super::renewal::is_sign_in_page;
 use super::{codes, listed};
 use crate::attempts::{self, Event, Mode, Outcome};
 use crate::storage::Storage;
-use crate::upstream::{DRY_RUN_STOP, UPSTREAM, epic_product_key, https_host, scripts_on};
+use crate::upstream::{DRY_RUN_STOP, UPSTREAM, epic_product_key, scripts_on};
 
 const STEAM: &str = "Steam";
 const PRIME: &str = "Prime Gaming";
+/// Upstream's name for Epic in what it says of Prime Gaming's offers (EXTERNAL_PLATFORM_STORE_NAMES).
+const EPIC_AT_AMAZON: &str = "Epic Games Store";
 /// When upstream last tried the games of these stores, by their links.
 pub const OTHER_ATTEMPTS_KEYS: [(&str, &str); 2] = [("IndieGala", "local:indieGalaClaimAttempts"), (PRIME, link::ATTEMPTS_KEY)];
 /// GOG has one giveaway at a time, so this holds one try.
@@ -159,11 +162,9 @@ impl Claim {
     }
 
     /// Whether `url`, which its tab is at now, is Epic's sign-in page, and "Get" led there: Epic no longer takes the session.
-    /// Upstream's `isEpicSignInPage`.
     pub fn has_gone_to_sign_in(&self, url: &Url) -> bool {
-        let is_sign_in = https_host(url) == Some("www.epicgames.com") && (url.path() == "/id/login" || url.path().starts_with("/id/login/"));
         let is_silent = self.report.is_none() && !self.has_game();
-        self.is_epics() && self.started_at.is_some() && is_silent && is_sign_in
+        self.is_epics() && self.started_at.is_some() && is_silent && is_sign_in_page(url)
     }
 
     /// Claimed, now or earlier.
@@ -288,6 +289,11 @@ impl Claim {
         self.captcha_passed |= self.is_confirmed && self.captcha;
     }
 
+    /// The run ended while Epic's sign-in was being renewed for it. The next run tries it again.
+    pub fn cut_off(&mut self) {
+        self.is_told = false;
+    }
+
     /// The process of its page crashed. Gives the log's line.
     pub fn crash(&mut self) -> Event {
         self.has_crashed = true;
@@ -301,6 +307,18 @@ impl Claim {
         let is_new = self.store == PRIME && !self.needs_link && link::is_epics(url);
         self.needs_link |= is_new;
         is_new.then(|| Event::LinkNeeded { store: self.store.clone() })
+    }
+
+    /// A page's `message` as upstream's background is to hear it. Its script tells a missing link by the page that Amazon leads to, but that
+    /// one comes as a popup, which Lootnap refuses: the script then only sees that the claim did not finish.
+    pub fn with_missing_link(&self, mut message: Value) -> Value {
+        let data = &message["data"];
+        if self.needs_link && message["action"] == "reportHealth" && data["platform"] == PRIME && data["problem"] == "unfinished" {
+            for (field, word) in [("problem", "action"), ("detailKey", LINK_DETAIL_KEY), ("note", EPIC_AT_AMAZON)] {
+                message["data"][field] = json!(word);
+            }
+        }
+        message
     }
 
     /// How it ended. `is_signed_out`: what storage says of its store.
@@ -613,6 +631,15 @@ mod tests {
         assert_eq!(left(&claim("https://store.steampowered.com/app/1/A/"), NOT_REACHED), None);
     }
 
+    #[test]
+    fn a_claim_whose_renewal_was_cut_off_is_not_said_to_be_signed_out_and_is_tried_again() {
+        let mut claim = epic();
+        claim.start(false, 0);
+        claim.cut_off();
+        assert_eq!(claim.result(false), NOT_REACHED);
+        assert_eq!(claim.epic_attempts_left(NOT_REACHED, &json!({ "https://store.epicgames.com/p/a": "2026-12-22T00:00:00.000Z" })), Some(json!({})));
+    }
+
     const EPIC_OFFER: &str = "https://luna.amazon.com/claims/a-epic/dp/1?ref=x";
 
     #[test]
@@ -875,6 +902,39 @@ mod tests {
         }
         let source = include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/loginUrls.ts");
         assert!(source.contains(r#"if (host === "www.epicgames.com") return pathname === "/id/login" || pathname.startsWith("/id/login/");"#));
+    }
+
+    #[test]
+    fn a_claim_that_did_not_finish_for_a_missing_link_is_told_in_upstreams_words() {
+        let message = |action: &str, data: Value| json!({ "target": "background", "action": action, "data": data });
+        let unfinished = message("reportHealth", json!({ "platform": PRIME, "problem": "unfinished", "offerUrl": EPIC_OFFER, "note": "Get game had no effect" }));
+        let mut offer = claim(EPIC_OFFER);
+        assert_eq!(offer.with_missing_link(unfinished.clone()), unfinished, "nothing says that the link is missing");
+        offer.meet_popup(&Url::parse("https://www.epicgames.com/id/authorize?state=secret").unwrap());
+        let told = offer.with_missing_link(unfinished.clone());
+        let expected = json!({ "platform": PRIME, "problem": "action", "offerUrl": EPIC_OFFER, "detailKey": "healthPrimeLinkAccount", "note": "Epic Games Store" });
+        assert_eq!(told, message("reportHealth", expected));
+        assert_eq!(offer.follow(&Report::read(&told)), None, "no window comes up");
+        assert!(offer.is_over() && !offer.needs_user);
+        assert_eq!(offer.result(false), NOT_LINKED);
+
+        for other in [
+            message("reportHealth", json!({ "platform": PRIME, "offerUrl": EPIC_OFFER })),
+            message("reportHealth", json!({ "platform": PRIME, "problem": "captcha", "offerUrl": EPIC_OFFER })),
+            message("reportHealth", json!({ "platform": "GOG", "problem": "unfinished" })),
+            message("primeClaimNotTried", json!({ "offerUrl": EPIC_OFFER })),
+            json!({ "target": "background", "action": "closeTab" }),
+        ] {
+            assert_eq!(offer.with_missing_link(other.clone()), other);
+        }
+        let mut epics = epic();
+        epics.meet_popup(&Url::parse("https://www.epicgames.com/id/login/google").unwrap());
+        assert_eq!(epics.with_missing_link(unfinished.clone()), unfinished);
+
+        let script = include_str!("../../upstream/wxt-dev-wxt/entrypoints/primegaming.content.ts");
+        assert!(script.contains(r#"reportHealth(offerUrl, "action", { detailKey: "healthPrimeLinkAccount", note: platform ? EXTERNAL_PLATFORM_STORE_NAMES[platform]"#));
+        let names = include_str!("../../upstream/wxt-dev-wxt/entrypoints/utils/primeGamingGiveaway.ts");
+        assert!(names.contains(r#"  Epic: "Epic Games Store","#));
     }
 
     /// Amazon's page has nothing on it that the user could pass: its popup is refused, and the menu leads to the link.

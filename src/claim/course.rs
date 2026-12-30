@@ -5,6 +5,7 @@ use std::io;
 
 use serde_json::{Value, json};
 
+use super::renewal::{self, EPIC_LOGIN_KEY};
 use crate::attempts::parse_utc;
 use crate::storage::{BADGE_KEY, Storage};
 
@@ -62,6 +63,9 @@ pub fn tidy(storage: &mut Storage) -> io::Result<()> {
     let badge = storage.get(RUN_KEY)["badge"].clone();
     storage.update(BADGE_KEY, |storage| if *storage.get(BADGE_KEY) == RUNNING_BADGE { badge } else { storage.get(BADGE_KEY).clone() })?;
     storage.set(PROGRESS_KEY, Value::Null)?;
+    if renewal::is_signed_out(storage) {
+        storage.swap(EPIC_LOGIN_KEY, &Value::Null, json!(false))?;
+    }
     storage.set(RUN_KEY, json!({ "cutOffAt": at })).map(drop)
 }
 
@@ -107,6 +111,20 @@ mod tests {
         storage.set(BADGE_KEY, json!("")).unwrap();
         tidy(&mut storage).unwrap();
         assert_eq!(*storage.get(BADGE_KEY), "", "the window was opened during it");
+    }
+
+    #[test]
+    fn a_run_that_was_killed_while_a_page_was_to_find_out_leaves_epic_signed_out() {
+        let left = |failed: Value| {
+            let mut storage = storage(&[(EPIC_LOGIN_KEY, json!(false)), ("lootnap:epicRenewalsFailed", failed)]);
+            begin(&mut storage, NOW);
+            // Upstream's, right before it opens the page.
+            storage.set(EPIC_LOGIN_KEY, Value::Null).unwrap();
+            tidy(&mut storage).unwrap();
+            storage.get(EPIC_LOGIN_KEY).clone()
+        };
+        assert_eq!(left(json!(1)), false, "or the user is told once more");
+        assert_eq!(left(Value::Null), Value::Null, "nothing says that it is signed out");
     }
 
     #[test]

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tauri::Url;
 
 use super::options::Trigger;
-use super::{Host, LAST_OPENED_KEY, fab, recheck};
+use super::{Host, LAST_OPENED_KEY, fab, recheck, renewal};
 use crate::attempts::{self, Event, PageState, now_ms};
 use crate::pages::{self, Entry};
 use crate::schedule;
@@ -95,6 +95,11 @@ fn needs_look(is_on: bool, recorded: &Value, seen: Option<u64>, is_proven: bool,
     is_on && may_be_signed_in && !is_proven && is_old(seen, limit, now)
 }
 
+/// Whether Epic gets a look for another try to renew its sign-in, which a run that knows it as signed out would not take.
+fn needs_retry(store: &Store, is_on: bool, recorded: &Value, is_proven: bool) -> bool {
+    store.platform == attempts::EPIC && is_on && *recorded != true && !is_proven
+}
+
 /// What is recorded after a look, and the store's time in `SEEN_KEY`. `answer`: None if there was none, which proves nothing.
 fn after_look(recorded: &Value, seen: Option<u64>, answer: Option<bool>, now: u64) -> (Value, Option<u64>) {
     match answer {
@@ -102,7 +107,7 @@ fn after_look(recorded: &Value, seen: Option<u64>, answer: Option<bool>, now: u6
         // Asked only since its switch went on. The extension takes that for no sign-out either.
         Some(false) if recorded.is_null() && seen.is_none() => (Value::Null, None),
         Some(false) => (json!(false), None),
-        None if !is_old(seen, BELIEVED_MS, now) => (recorded.clone(), seen),
+        None if *recorded == false || !is_old(seen, BELIEVED_MS, now) => (recorded.clone(), seen),
         // The next run is to look again, which it does only where there is a time.
         None => (Value::Null, seen.or(Some(0))),
     }
@@ -120,9 +125,24 @@ pub fn keep_time(storage: &mut Storage, store: &Store, at: Option<u64>) -> io::R
     Ok(())
 }
 
+/// What a look goes by. Upstream forgets "signed out" for a page that is to find out, which may not have opened or said a word.
+/// `was_signed_out`: Epic was so when the run began.
+fn known(recorded: &Value, store: &Store, was_signed_out: bool) -> Value {
+    let is_forgotten = was_signed_out && store.platform == attempts::EPIC && recorded.is_null();
+    if is_forgotten { json!(false) } else { recorded.clone() }
+}
+
+/// Whether the run has found out that the user is signed out. `before`: as `known` has it.
+fn is_news(before: &Value, recorded: &Value) -> bool {
+    *recorded == false && *before != false
+}
+
 /// The store has just said whether the user is signed in.
 pub fn note(storage: &mut Storage, store: &Store, is_signed_in: bool, now: u64) -> io::Result<()> {
     keep_time(storage, store, is_signed_in.then_some(now))?;
+    if is_signed_in && store.platform == attempts::EPIC {
+        renewal::forget_failures(storage)?;
+    }
     recheck::note_asked(storage, store)
 }
 
@@ -412,7 +432,10 @@ impl Host {
             let is_on = store.is_switched_on(&self.storage);
             let is_named = self.stores_to_ask.contains(&store.id) && *recorded != false;
             let is_wanted = is_on && !is_proven && (is_named || recheck::is_wanted(&self.storage, store));
-            is_wanted || limit.is_some_and(|limit| needs_look(is_on, recorded, seen_at(&self.storage, store), is_proven, limit, now))
+            // Not in a run that asks no store.
+            let may_try = limit.is_some() && !self.is_renewal_tried && renewal::is_tried_again(&self.storage, self.trigger);
+            let is_retry = may_try && needs_retry(store, is_on, recorded, is_proven);
+            is_wanted || is_retry || limit.is_some_and(|limit| needs_look(is_on, recorded, seen_at(&self.storage, store), is_proven, limit, now))
         };
         let mut due: Vec<&Store> = UPSTREAM.stores.iter().filter(is_due).collect();
         // Last: upstream asks these again for a while when they do not answer, which would open a page beside the next store's.
@@ -560,12 +583,15 @@ impl Host {
     fn record_look(&mut self, store: &'static Store, answer: Option<bool>) {
         self.looked_at = Some(Instant::now());
         let key = login_key(store);
-        let before = self.storage.get(&key).clone();
+        let stored = self.storage.get(&key).clone();
+        let before = known(&stored, store, self.was_signed_out);
         let (recorded, seen) = after_look(&before, seen_at(&self.storage, store), answer, now_ms());
-        if recorded == false {
+        if is_news(&before, &recorded) {
             self.sign_ins.signed_out.push(&store.platform);
         }
-        let stored = if recorded == before { Ok(Value::Null) } else { self.store_for_page(&key, recorded) };
+        // Without an answer what upstream forgot is put back at the run's end (`is_still_signed_out`).
+        let is_same = recorded == stored || answer.is_none() && recorded == before;
+        let stored = if is_same { Ok(Value::Null) } else { self.store_for_page(&key, recorded) };
         let kept = |storage: &mut Storage| {
             keep_time(storage, store, seen)?;
             if answer.is_none() {
@@ -644,6 +670,39 @@ mod tests {
         let (recorded, seen) = after_look(&json!(true), None, None, NOW);
         assert_eq!(recorded, Value::Null);
         assert!(needs_look(true, &recorded, seen, false, LOOK_AFTER_MS, NOW));
+    }
+
+    #[test]
+    fn signed_out_stays_known_and_is_told_once() {
+        assert_eq!(after_look(&json!(false), None, None, NOW), (json!(false), None), "no answer proves nothing");
+        let (epic, gog) = (store("epic"), store("gog"));
+        assert_eq!(known(&Value::Null, epic, true), false, "upstream has forgotten it for a page that said nothing");
+        assert_eq!(known(&json!(true), epic, true), true, "a page said so");
+        assert_eq!((known(&Value::Null, epic, false), known(&Value::Null, gog, true)), (Value::Null, Value::Null));
+        assert_eq!(after_look(&known(&Value::Null, epic, true), None, Some(false), NOW), (json!(false), None));
+        assert!(is_news(&json!(true), &json!(false)) && is_news(&Value::Null, &json!(false)));
+        assert!(!is_news(&json!(false), &json!(false)), "the user knows");
+        assert!(!is_news(&json!(false), &json!(true)) && !is_news(&json!(true), &Value::Null));
+    }
+
+    #[test]
+    fn only_epic_is_looked_at_while_it_is_recorded_as_signed_out() {
+        let (epic, no) = (store("epic"), json!(false));
+        assert!(needs_retry(epic, true, &no, false) && needs_retry(epic, true, &Value::Null, false), "or upstream has forgotten it");
+        assert!(!needs_retry(epic, false, &no, false), "switched off");
+        assert!(!needs_retry(epic, true, &no, true), "this run heard from it");
+        assert!(!needs_retry(epic, true, &json!(true), false) && !needs_retry(store("gog"), true, &no, false));
+    }
+
+    #[test]
+    fn a_proof_that_epic_knows_the_user_takes_the_failures_back() {
+        let left = |id: &str, is_signed_in: bool| {
+            let mut storage = storage(&[(renewal::FAILED_KEY, json!(4))]);
+            note(&mut storage, store(id), is_signed_in, NOW).unwrap();
+            storage.get(renewal::FAILED_KEY).clone()
+        };
+        assert_eq!(left("epic", true), Value::Null);
+        assert_eq!((left("epic", false), left("gog", true)), (json!(4), json!(4)));
     }
 
     #[test]

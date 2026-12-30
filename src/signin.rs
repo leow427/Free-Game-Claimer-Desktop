@@ -7,7 +7,7 @@
 //! `lootnap redeem` is that window on the page that redeems a code of the user's list, by upstream's script, until the code has left the
 //! list (src/claim/codes.rs).
 
-mod popups;
+pub mod popups;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ use tauri::webview::NewWindowResponse;
 use tauri::{Manager, RunEvent, Url, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Outcome, Tracker, now_ms};
-use crate::claim::renewal::{WITH_GOOGLE_KEY, is_google_sign_in};
+use crate::claim::renewal::{self, WITH_GOOGLE_KEY};
 use crate::claim::codes::{self, CODES_KEY, REDEEMED_KEY, Redeemable};
 use crate::claim::{LAST_EPIC_CHECKOUT_KEY, fab, link, recheck, sign_ins};
 use crate::flow::Pending;
@@ -144,13 +144,14 @@ pub fn run(context: tauri::Context, store: &'static Store, purpose: Purpose, dat
             // "Sign in with Google" and the like open a popup.
             let (opener, count) = (app.handle().clone(), AtomicU32::new(0));
             let on_popup = move |url, features| {
+                let is_google = renewal::sign_in_service(&url).map(|service| service == renewal::GOOGLE);
                 let _ = popups.send(SigninEvent::Popup(url));
                 let label = format!("{}{}", store_window::POPUP_PREFIX, count.fetch_add(1, Ordering::Relaxed));
                 let (steps, name) = (popups.clone(), label.clone());
                 let on_page = move |url| drop(steps.send(SigninEvent::PopupStep(name.clone(), Step::At(url))));
                 let response = store_window::open_popup(&opener, WINDOW, &label, features, true, on_page);
                 if let NewWindowResponse::Create { .. } = response {
-                    let _ = popups.send(SigninEvent::PopupStep(label, Step::Opened));
+                    let _ = popups.send(SigninEvent::PopupStep(label, Step::Opened { is_google }));
                 }
                 response
             };
@@ -160,7 +161,7 @@ pub fn run(context: tauri::Context, store: &'static Store, purpose: Purpose, dat
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
             let app = app.handle().clone();
             std::thread::spawn(move || {
-                let mut signin = Signin { store, is_sign_in, was_signed_in, was_signed_out, is_google_popup: false, is_with_google: false, closed: None, showing, site, link_page, code, is_signed_out_here: false, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None, redeemed_since: None, confirmed: None, popups: Popups::default() };
+                let mut signin = Signin { store, is_sign_in, was_signed_in, was_signed_out, asked_at: None, closed: None, showing, site, link_page, code, is_signed_out_here: false, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None, redeemed_since: None, confirmed: None, popups: Popups::default() };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
                 app.exit(i32::from(done.is_err()));
             });
@@ -333,16 +334,23 @@ fn has_epics_sign_in(store: &Store) -> bool {
     [attempts::EPIC, fab::FAB].contains(&store.platform.as_str())
 }
 
-/// Whether a sign-in to Epic went through Google, or None if there was none: Epic may have known the user all along. `after`: how long
-/// the window was open by then.
-// shortcut: a password filled in faster than that counts as none, ask the page whether it was used if that ever matters.
-fn is_through_google(is_with_google: bool, is_about_sign_in: bool, after: Duration) -> Option<bool> {
-    (is_with_google || is_about_sign_in && after > LEADS_ON_WITHIN).then_some(is_with_google)
+/// From when on the user may have been signing in: since the window opened, if they came for that. Else as after changing the account, since
+/// Epic asked who they are. None: only looked around.
+fn signing_in_since(is_about_sign_in: bool, opened_at: Instant, asked_at: Option<Instant>) -> Option<Instant> {
+    if is_about_sign_in { Some(opened_at) } else { asked_at }
 }
 
-/// Whether Google let the user in: its popup then closes itself. One that stays empty is left open or closed by the user.
-fn has_google_let_in(is_google_popup: bool, closed: &Event) -> bool {
-    is_google_popup && matches!(closed, Event::PopupClosed { by: "page", .. })
+/// Since when Epic's sign-in page has been in a window whose store has said that the user is signed out. `before`: what it was. Not from the
+/// store's word on: Epic may still know the user who only then chooses "Sign in", and the note on Google must not go for that.
+fn asked_at(before: Option<Instant>, is_signed_out_here: bool, page: &Url, now: Instant) -> Option<Instant> {
+    before.or((is_signed_out_here && renewal::is_sign_in_page(page)).then_some(now))
+}
+
+/// Whether a sign-in to Epic went through Google, or None if there was none: Epic may have known the user all along. `is_with_google`: what
+/// its popups said (`Popups`). `after`: how long the user had been at it by then.
+// shortcut: a password filled in faster than that counts as none, ask the page whether it was used if that ever matters.
+fn is_through_google(is_with_google: Option<bool>, is_about_sign_in: bool, after: Duration) -> Option<bool> {
+    is_with_google.or((is_about_sign_in && after > LEADS_ON_WITHIN).then_some(false))
 }
 
 /// Whether the user came to sign in, or did so in a window opened to look around.
@@ -391,9 +399,8 @@ struct Signin {
     /// The store was recorded as signed in, or as signed out, when the window opened.
     was_signed_in: bool,
     was_signed_out: bool,
-    /// The popup opened last is that of Epic's Google button.
-    is_google_popup: bool,
-    is_with_google: bool,
+    /// See the function.
+    asked_at: Option<Instant>,
     closed: Option<Closed>,
     /// The offer whose claim here shows that the Epic account is linked.
     link_page: Option<Url>,
@@ -462,6 +469,7 @@ impl Signin {
                     };
                     self.note_site(&exchange.url);
                     self.note_link(&exchange.url);
+                    self.asked_at = asked_at(self.asked_at, self.is_signed_out_here, &exchange.url, Instant::now());
                     if let Some(reply) = exchange.reply {
                         acks = reply.entries.iter().map(|entry| (entry.page.clone(), entry.id)).collect();
                         answers = reply.entries.iter().map(|entry| self.answer(&exchange.url, entry)).collect();
@@ -473,12 +481,10 @@ impl Signin {
                 Ok(SigninEvent::Probed(raw)) => self.observe(&raw),
                 // Only the origin: a sign-in address carries tokens.
                 Ok(SigninEvent::Popup(url)) => {
-                    self.is_google_popup = is_google_sign_in(&url);
                     self.log.record(&Event::Popup { origin: url.origin().ascii_serialization() });
                 }
                 Ok(SigninEvent::PopupStep(label, step)) => {
                     if let Some(event) = self.popups.note(label, step, self.closed.is_some()) {
-                        self.is_with_google = has_google_let_in(self.is_google_popup, &event);
                         self.log.record(&event);
                     }
                 }
@@ -515,8 +521,9 @@ impl Signin {
             Some((login_key.as_str(), true))
         } else if has_epics_sign_in(self.store) && *recorded == true {
             let is_about_sign_in = is_about_sign_in(self.is_sign_in, self.was_signed_out, self.store, &self.storage);
-            let after = self.signed_in_since.map_or(Duration::ZERO, |since| since.duration_since(opened_at));
-            is_through_google(self.is_with_google, is_about_sign_in, after).map(|is_google| (WITH_GOOGLE_KEY, is_google))
+            let from = signing_in_since(is_about_sign_in, opened_at, self.asked_at);
+            let after = self.signed_in_since.zip(from).map_or(Duration::ZERO, |(since, from)| since.duration_since(from));
+            is_through_google(self.popups.is_with_google, from.is_some(), after).map(|is_google| (WITH_GOOGLE_KEY, is_google))
         } else {
             None
         };
@@ -524,6 +531,12 @@ impl Signin {
             && let Err(error) = self.storage.set(key, json!(value))
         {
             eprintln!("lootnap: could not save {key}: {error}");
+        }
+        // Also in Fab's window, whose word is not Epic's own.
+        if kept.is_some_and(|(key, _)| key == WITH_GOOGLE_KEY)
+            && let Err(error) = renewal::forget_failures(&mut self.storage)
+        {
+            eprintln!("lootnap: could not clear {}: {error}", renewal::FAILED_KEY);
         }
         // Whoever has just signed in at Fab most likely is at Epic too.
         for store in [is_unanswered.then_some(self.store), is_epic_open.then(sign_ins::epic)].into_iter().flatten() {
@@ -611,6 +624,10 @@ impl Signin {
 
     fn note_sign_in(&mut self, recorded: &Value) {
         let before = self.signed_in_since;
+        // Signed out once more: how the user signed in before says nothing of the next time.
+        if *recorded == false && before.is_some() {
+            (self.asked_at, self.popups.is_with_google) = (None, None);
+        }
         self.signed_in_since = signed_in_since(before, recorded, Instant::now());
         if self.is_sign_in && self.signed_in_since.is_some() != before.is_some() {
             self.show(if self.signed_in_since.is_some() { Showing::SignedIn } else { Showing::SignIn });
@@ -798,20 +815,30 @@ mod tests {
     #[test]
     fn google_is_the_way_back_only_for_who_took_it() {
         let (soon, later) = (Duration::from_secs(9), Duration::from_secs(40));
-        assert_eq!(is_through_google(true, true, soon), Some(true), "Google asks nothing of a user it knows");
-        assert_eq!(is_through_google(true, false, later), Some(true));
-        assert_eq!(is_through_google(false, true, later), Some(false), "a password or the like");
-        assert_eq!(is_through_google(false, true, soon), None, "Epic still knew the user, so the way in is the one from before");
-        assert_eq!(is_through_google(false, false, later), None, "only looked around");
+        assert_eq!(is_through_google(Some(true), true, soon), Some(true), "Google asks nothing of a user it knows");
+        assert_eq!(is_through_google(Some(true), false, later), Some(true));
+        assert_eq!(is_through_google(None, true, later), Some(false), "a password or the like");
+        assert_eq!(is_through_google(None, true, soon), None, "Epic still knew the user, so the way in is the one from before");
+        assert_eq!(is_through_google(None, false, later), None, "only looked around");
+        assert_eq!(is_through_google(Some(false), true, soon), Some(false), "another service let the user in");
     }
 
     #[test]
-    fn a_google_popup_counts_once_it_has_closed_itself() {
-        let closed = |by| Event::PopupClosed { site: None, by };
-        assert!(has_google_let_in(true, &closed("page")));
-        assert!(!has_google_let_in(true, &closed("user")), "it stayed empty, or the user changed their mind");
-        assert!(!has_google_let_in(true, &closed("window")), "left open, and the user signed in without it");
-        assert!(!has_google_let_in(false, &closed("page")), "another service's");
+    fn changing_the_account_is_a_new_sign_in() {
+        let opened = Instant::now();
+        let at = |seconds| opened + Duration::from_secs(seconds);
+        let page = |address: &str| Url::parse(address).unwrap();
+        let (epics, form) = (page("https://store.epicgames.com/en-US/"), page("https://www.epicgames.com/id/login?redirectUrl=x"));
+        assert_eq!(asked_at(None, false, &form, at(1)), None, "Epic leads on: nobody has said \"signed out\"");
+        assert_eq!(asked_at(None, true, &epics, at(60)), None, "signed out, and still looking around");
+        let asked = asked_at(None, true, &form, at(90));
+        assert_eq!((asked, asked_at(asked, true, &form, at(95)), asked_at(asked, false, &epics, at(130))), (Some(at(90)), Some(at(90)), Some(at(90))));
+
+        let way = |asked, signed_in| signing_in_since(false, opened, asked).and_then(|from| is_through_google(None, true, at(signed_in) - from));
+        assert_eq!(way(asked, 130), Some(false), "with a password");
+        assert_eq!(way(asked, 95), None, "Epic still knew the user");
+        assert_eq!(way(None, 130), None, "only looked around");
+        assert_eq!(signing_in_since(true, opened, asked), Some(opened), "they came to sign in");
     }
 
     #[test]

@@ -80,6 +80,7 @@ pub struct View {
 
 impl View {
     /// What stands beside the icon. Empty: nothing.
+    #[cfg_attr(all(target_os = "windows", not(test)), expect(dead_code, reason = "Windows has no place for a text beside an icon"))]
     pub fn mark(&self) -> &str {
         if self.needs_user { "!" } else { &self.badge }
     }

@@ -284,6 +284,10 @@ none → resting (24 h, or 3 h for Epic near the end) → due
 
 ruled out | available → running (60 s) → reloading → over. No hazard proven; [the design](renew-epic-sign-in.md) names most moves.
 
+Since Dec 30 2026 it also has a state that lasts from run to run, `lootnap:epicRenewalsFailed`: none → failed 1 to 3 times (each run that claims
+tries again, and claims the game that waits) → 4 (left alone) → none, once Epic knows the user. A run that ends in the middle of it counts for nothing. Until then such
+an end could record "signed out".
+
 #### F14
 **The Epic account's link at Amazon.** Implicit: `needs_link`, then `lootnap:epicLinkPage` (`src/claim/link.rs:12-46`).
 
@@ -291,6 +295,8 @@ not known to be missing → asked for ⇄ dormant → being linked → linked
 
 - **F14.1** *Fixed.* The key holds one offer. When that offer ends, or "Claim now" has emptied the list, the request goes away
   although the account is still not linked, and later comes back as news (`src/claim/link.rs:36-42`).
+- **F14.2** *Fixed.* Upstream's script does not see the popup that Lootnap refuses, so the window said "Claim unfinished" and offered to report
+  it. Its report now goes on in upstream's own words for a missing link (`Claim::with_missing_link`), and "Open" leads to the link.
 
 ### When things run
 
@@ -445,7 +451,8 @@ opening → asks to sign in → signed in (closes after 5 s) · looking around �
 
 #### F29
 **A sign-in popup.** Implicit: a window's label, its title and the page's `window.closed`. empty → loaded → finished → gone. No
-hazard proven. Its end is in the log, with the last site and who closed it (`src/signin/popups.rs`).
+hazard proven. Its end is in the log, with the last site and who closed it (`src/signin/popups.rs`), since Dec 30 2026 also for a renewal's.
+What it says of the way in goes by its label, since two can be open at once.
 
 #### F30
 **The "signed in" record of each store.** Half-explicit: upstream's `LoginState` is true, false or null
@@ -905,6 +912,8 @@ or a store window. Each write is safe by itself (`src/storage.rs:103-124`); a re
 | `lootnap:upstreamVersion` | run | a new user | F16 |
 | `lootnap:sessionsOf` | tray | the sign-ins may be another program's | F30 |
 | `lootnap:epicWasSignedIn` | run | nothing to renew | F13 |
+| `lootnap:epicSignedInWithGoogle` | sign-in window | Google is not known to be the way in | F13 |
+| `lootnap:epicRenewalsFailed` | run, sign-in window and tray (which only clear it) | none failed since Epic last knew the user | F13 |
 | `lootnap:epicLinkPage` | run, sign-in window | no link needed, or not known | F14 |
 | `lootnap:lastEpicCheckout` | run | no game is held | F11 |
 | `lootnap:format` | everyone who saves | an older file, accepted | F34 |

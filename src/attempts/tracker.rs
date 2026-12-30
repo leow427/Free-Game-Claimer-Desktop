@@ -378,6 +378,29 @@ mod tests {
         assert!(parse_probe("null").is_none());
     }
 
+    /// What the probe says of a page's path, in a made-up page without anything in it.
+    fn probed_path(address: &str) -> String {
+        let page = format!(
+            "globalThis.location = new URL({address:?}); globalThis.document = {{ title: '', querySelector: () => null, querySelectorAll: () => [] }};"
+        );
+        let script = format!("{page}\nconst read = (\n{}\n);\nprocess.stdout.write(JSON.stringify(read));", super::super::PROBE);
+        let node = std::process::Command::new("node").args(["-e", &script]).output().expect("the bundle needs Node too");
+        let said = String::from_utf8_lossy(&node.stdout);
+        parse_probe(&said).unwrap_or_else(|| panic!("{said}{}", String::from_utf8_lossy(&node.stderr))).page.path
+    }
+
+    #[test]
+    fn epics_sign_in_page_goes_by_its_name_and_nothing_after_it() {
+        for address in ["/id/login", "/id/login?redirectUrl=x", "/id/login/", "/id/login/epic?state=x", "/id/login/google/some-name"] {
+            assert_eq!(probed_path(&format!("https://www.epicgames.com{address}")), "/id/login", "{address}");
+        }
+        for other in ["https://www.epicgames.com/id/loginx", "https://www.epicgames.com/id/register", "https://store.epicgames.com/id/login", "https://store.epicgames.com/u/some-name"] {
+            assert_eq!(probed_path(other), "(other)", "{other}");
+        }
+        assert_eq!(probed_path("https://store.epicgames.com/en-US/p/some-game"), "/en-US/p/some-game");
+        assert_eq!(crate::upstream::epic_product_key("https://www.epicgames.com/id/login"), None, "no game's page");
+    }
+
     #[test]
     fn only_what_the_probe_can_send_is_taken() {
         let parse = |field: &str, value: Value| {

@@ -1,18 +1,20 @@
 //! Epic's sign-in page, opened once a run in a hidden window to sign the user in by itself (docs/renew-epic-sign-in.md).
 
+use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::Url;
 
 use super::game::Claim;
 use super::page::Page;
 use super::store_pages::PageMessage;
+use super::options::Trigger;
 use super::tabs::{Reload, Tab};
 use super::{CALL_TIMEOUT, Host, HostEvent, sign_ins};
 use crate::attempts::{self, Event, PageState, Tracker, now_ms};
 use crate::pages::{self, Entry};
-use crate::signin;
+use crate::signin::{self, popups::{Popups, Step}};
 use crate::storage::Storage;
 use crate::store_window;
 use crate::upstream::{epic_product_key, https_host};
@@ -24,6 +26,13 @@ pub const SIGN_IN_RECHECK_KEY: &str = "local:epicSignInRecheckAt";
 pub const WAS_SIGNED_IN_KEY: &str = "lootnap:epicWasSignedIn";
 /// Whether the user last signed in to Epic with Google. Epic ends such a sign-in after 8 hours and has no "Remember me" for it.
 pub const WITH_GOOGLE_KEY: &str = "lootnap:epicSignedInWithGoogle";
+/// How many renewals through Google have failed since Epic last knew the user. No value: none.
+pub const FAILED_KEY: &str = "lootnap:epicRenewalsFailed";
+/// After a failure so many runs try again: the network may have been gone, or Google in trouble. Then only the user can help.
+const MAX_RETRIES: u64 = 3;
+const EPIC_STORE: &str = "https://store.epicgames.com";
+/// As `sign_in_service` names it.
+pub const GOOGLE: &str = "google";
 /// Epic's sign-in page signs the user in within seconds when it does so by itself. Google gets as long again.
 const RENEWAL_TIMEOUT: Duration = Duration::from_secs(60);
 const PROBE_INTERVAL: Duration = Duration::from_secs(1);
@@ -43,8 +52,15 @@ pub struct Renewal {
     pub window: u64,
     since: Instant,
     probed_at: Option<Instant>,
+    /// Google is the known way in.
+    is_with_google: bool,
     /// From when on the Google button is to be pressed. None for a user who signs in another way, and once it is pressed.
     google_at: Option<Instant>,
+    is_google_pressed: bool,
+    pub popups: Popups,
+    has_had_popup: bool,
+    /// Its page showed a security check or a captcha when it was last read.
+    is_check_shown: bool,
     /// Logs what the page shows, the only sign of why a renewal failed.
     tracker: Tracker,
     /// The claim tab's "signed out", kept back until this has failed. None: a look at the sign-in found it out.
@@ -53,14 +69,42 @@ pub struct Renewal {
     seen: Option<u64>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum End {
+    Renewed,
+    TimedOut,
+    /// Its window or its claim tab went away, or it did not open.
+    WindowGone,
+    /// The run ends, so nobody knows whether it would have worked.
+    CutOff,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum GooglePopup {
+    None,
+    Open,
+    Closed,
+}
+
+impl Renewal {
+    fn why_not(&self, end: End) -> &'static str {
+        let popup = match (self.has_had_popup, self.popups.is_any_open()) {
+            (false, _) => GooglePopup::None,
+            (true, true) => GooglePopup::Open,
+            (true, false) => GooglePopup::Closed,
+        };
+        why_not(end, self.is_check_shown, self.is_with_google, self.is_google_pressed, popup)
+    }
+}
+
 impl Host {
     pub fn start_renewal(&mut self, kept: Option<PageMessage>) {
         self.is_renewal_tried = true;
-        self.log.record(&Event::RenewalStarted { store: attempts::EPIC.into() });
         let store = sign_ins::epic();
         let seen = sign_ins::seen_at(&self.storage, store);
         let url = signin::sign_in_url(store, &self.storage);
         let is_with_google = *self.storage.get(WITH_GOOGLE_KEY) == true;
+        self.log.record(&Event::RenewalStarted { store: attempts::EPIC.into(), with_google: is_with_google });
         match self.open_window(url.as_str(), "Lootnap", false, &store.registrations(), None, is_with_google) {
             Ok(window) => {
                 self.tabs.get_mut(&window).expect("the tab is open").is_renewal = true;
@@ -76,28 +120,80 @@ impl Host {
                 }
                 let since = Instant::now();
                 let google_at = is_with_google.then(|| since + GOOGLE_AFTER);
-                self.renewal = Some(Renewal { window, since, probed_at: None, google_at, tracker: Tracker::default(), kept, seen });
+                self.renewal = Some(Renewal {
+                    window,
+                    since,
+                    probed_at: None,
+                    is_with_google,
+                    google_at,
+                    is_google_pressed: false,
+                    popups: Popups::default(),
+                    has_had_popup: false,
+                    is_check_shown: false,
+                    tracker: Tracker::default(),
+                    kept,
+                    seen,
+                });
             }
             Err(_) => {
-                self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: false });
+                let reason = Some(why_not(End::WindowGone, false, is_with_google, false, GooglePopup::None));
+                self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: false, reason });
+                self.count_failure(End::WindowGone, is_with_google);
                 self.note_not_signed_in(kept);
             }
         }
     }
 
-    pub fn end_renewal(&mut self, renewed: bool) {
+    /// Epic's page in the renewal's window shows the user as signed in.
+    pub fn note_renewed(&mut self) {
+        if let Err(error) = self.store_for_page(EPIC_LOGIN_KEY, json!(true)) {
+            let _ = writeln!(io::stderr(), "lootnap: could not save {EPIC_LOGIN_KEY}: {error}");
+        }
+        self.end_renewal(End::Renewed);
+    }
+
+    pub fn end_renewal(&mut self, end: End) {
         // Taken before the window closes, which `close_tab` would take for a failure.
-        let Some(Renewal { window, kept, seen, .. }) = self.renewal.take() else {
+        let Some(mut renewal) = self.renewal.take() else {
             return;
         };
+        let renewed = end == End::Renewed;
+        let reason = (!renewed).then(|| renewal.why_not(end));
+        renewal.popups.rest().iter().for_each(|event| self.log.record(event));
+        self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed, reason });
+        self.count_failure(end, renewal.is_with_google);
+        let Renewal { window, kept, seen, .. } = renewal;
+        if end == End::CutOff {
+            // Epic stays recorded as it was, and the run closes the windows.
+            if let Some(claim) = kept.and_then(|kept| self.tabs.get_mut(&kept.tab)).and_then(|tab| tab.claim.as_mut()) {
+                claim.cut_off();
+            }
+            return;
+        }
         self.renewed = renewed.then(|| (Instant::now(), seen));
-        self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed });
         store_window::close_popups(&self.app);
         self.close_tab(window);
         match kept {
             _ if !renewed => self.note_not_signed_in(kept),
             Some(kept) => self.reload_claim(kept.tab),
             None => {}
+        }
+    }
+
+    fn count_failure(&mut self, end: End, is_with_google: bool) {
+        if let Err(error) = count_failure(&mut self.storage, end, is_with_google) {
+            let _ = writeln!(io::stderr(), "lootnap: could not save {FAILED_KEY}: {error}");
+        }
+    }
+
+    /// Of the popup to Google. One that asks to be closed is, as in a sign-in window.
+    pub fn note_popup_step(&mut self, label: String, step: Step) {
+        let Some(renewal) = &mut self.renewal else {
+            return;
+        };
+        renewal.has_had_popup = true;
+        if let Some(event) = renewal.popups.note(label, step, false) {
+            self.log.record(&event);
         }
     }
 
@@ -149,6 +245,7 @@ impl Host {
         };
         renewal.probed_at = Some(Instant::now());
         let window = renewal.window;
+        store_window::close_finished_popups(&self.app);
         self.probe(window);
     }
 
@@ -171,8 +268,14 @@ impl Host {
         let Some(renewal) = self.renewal.as_mut().filter(|renewal| renewal.window == id) else {
             return;
         };
+        let has_signed_in = shows_signed_in(&probe.page);
+        renewal.is_check_shown = probe.page.security_check || probe.page.captcha;
         let is_due = is_google_due(renewal.google_at, &probe.page, Instant::now());
         renewal.tracker.observe(probe.page, now_ms()).iter().for_each(|event| self.log.record(event));
+        // Upstream's script there gives up after 5 s, and Epic's header may take longer.
+        if has_signed_in {
+            return self.note_renewed();
+        }
         if let Some(tab) = self.tabs.get(&renewal.window).filter(|_| is_due) {
             // Before the answer, so that the next look at the page does not press it again.
             renewal.google_at = None;
@@ -187,6 +290,7 @@ impl Host {
         if let Some(renewal) = &mut self.renewal {
             if is_pressed {
                 renewal.since = Instant::now();
+                renewal.is_google_pressed = true;
                 self.log.record(&Event::GooglePressed { store: attempts::EPIC.into() });
             } else {
                 // The page is not there yet.
@@ -197,7 +301,7 @@ impl Host {
 
     pub fn expire_renewal(&mut self) {
         if self.renewal.as_ref().is_some_and(|renewal| renewal.since.elapsed() >= RENEWAL_TIMEOUT) {
-            self.end_renewal(false);
+            self.end_renewal(End::TimedOut);
         }
         let is_late = |tab: &Tab| tab.reload.as_ref().is_some_and(|reload| reload.since.elapsed() >= CALL_TIMEOUT);
         let late: Vec<u64> = self.tabs.iter().filter(|(_, tab)| is_late(tab)).map(|(id, _)| *id).collect();
@@ -210,9 +314,88 @@ fn is_google_due(google_at: Option<Instant>, page: &PageState, now: Instant) -> 
     google_at.is_some_and(|at| now >= at) && !page.security_check && !page.captcha
 }
 
+/// Upstream's `isEpicSignInPage`.
+pub fn is_sign_in_page(url: &Url) -> bool {
+    https_host(url) == Some("www.epicgames.com") && (url.path() == "/id/login" || url.path().starts_with("/id/login/"))
+}
+
+/// The service a popup of Epic's sign-in page leads to. None: it is no such popup.
+pub fn sign_in_service(popup: &Url) -> Option<&str> {
+    let (service, _) = popup.path().strip_prefix("/id/login/")?.split_once('/')?;
+    (https_host(popup) == Some("www.epicgames.com") && !service.is_empty()).then_some(service)
+}
+
 /// Whether a popup is the one of Epic's Google button.
 pub fn is_google_sign_in(popup: &Url) -> bool {
-    https_host(popup) == Some("www.epicgames.com") && popup.path().starts_with("/id/login/google/")
+    sign_in_service(popup) == Some(GOOGLE)
+}
+
+/// Whether the renewal has worked, by what its page shows. "Signed out" says nothing: the page may still move on.
+fn shows_signed_in(page: &PageState) -> bool {
+    page.origin == EPIC_STORE && page.signed_in == Some(true)
+}
+
+/// The log's word for why a renewal did not work. A check explains more than what was or was not pressed under it.
+fn why_not(end: End, is_check_shown: bool, is_with_google: bool, is_pressed: bool, popup: GooglePopup) -> &'static str {
+    match (end, popup) {
+        (End::CutOff, _) => "cut_off",
+        (End::WindowGone, _) => "window_gone",
+        _ if is_check_shown => "check_shown",
+        _ if !is_with_google => "not_with_google",
+        (_, GooglePopup::Open) => "popup_left_open",
+        (_, GooglePopup::Closed) => "popup_closed",
+        _ if is_pressed => "no_popup",
+        _ => "no_button",
+    }
+}
+
+fn failures(storage: &Storage) -> u64 {
+    storage.get(FAILED_KEY).as_u64().unwrap_or(0)
+}
+
+/// Only where Google is the known way in, which asks nothing of the user: any other needs them.
+fn count_failure(storage: &mut Storage, end: End, is_with_google: bool) -> io::Result<()> {
+    if is_with_google && matches!(end, End::TimedOut | End::WindowGone) {
+        storage.update(FAILED_KEY, |storage| json!(failures(storage) + 1))?;
+    }
+    Ok(())
+}
+
+/// The user is signed in again.
+pub fn forget_failures(storage: &mut Storage) -> io::Result<()> {
+    storage.set(FAILED_KEY, Value::Null)?;
+    Ok(())
+}
+
+/// Whether a run may renew the sign-in: there was one, and it has not failed too often.
+pub fn may_renew(storage: &Storage) -> bool {
+    was_signed_in(storage) && failures(storage) <= MAX_RETRIES
+}
+
+/// Whether a run looks at Epic although that is recorded as signed out: a renewal through Google failed, and may work by now.
+pub fn is_tried_again(storage: &Storage, trigger: Trigger) -> bool {
+    let is_claiming = matches!(trigger, Trigger::Scheduled | Trigger::ClaimNow);
+    is_claiming && (1..=MAX_RETRIES).contains(&failures(storage))
+}
+
+/// Before upstream's background starts. A run that tries again does so in the page of the first game that waits, so that the game is claimed
+/// in it: upstream opens that page itself, but only when its last such check is 12 hours old. With no game waiting the look does it.
+pub fn have_upstream_check(storage: &mut Storage, trigger: Trigger) -> io::Result<()> {
+    if may_renew(storage) && is_tried_again(storage, trigger) {
+        storage.set(SIGN_IN_RECHECK_KEY, Value::Null)?;
+    }
+    Ok(())
+}
+
+/// Whether Epic is signed out while no page is about to find out. A run that was killed may have left it as "not known" (`is_still_signed_out`).
+pub fn is_signed_out(storage: &Storage) -> bool {
+    let recorded = storage.get(EPIC_LOGIN_KEY);
+    *recorded == false || recorded.is_null() && has_failed(storage)
+}
+
+/// A renewal has failed since Epic last knew the user. So only Epic's own word ends "signed out".
+pub fn has_failed(storage: &Storage) -> bool {
+    failures(storage) > 0
 }
 
 /// Whether Epic is or ever was signed in, so that there is something to renew.
@@ -227,9 +410,10 @@ pub fn was_signed_in(storage: &Storage) -> bool {
 }
 
 /// Whether Epic is to be recorded as signed out again after a run. Upstream forgets that right before it asks for the tab that
-/// is to find out, which Lootnap may not have opened. `opened`: the pages it did.
-pub fn is_still_signed_out(was_signed_out: bool, recorded: &Value, opened: &[Url]) -> bool {
-    was_signed_out && recorded.is_null() && !opened.iter().any(|url| epic_product_key(url.as_str()).is_some())
+/// is to find out, which Lootnap may not have opened. `opened`: the pages it did. `is_certain`: a silent page changes nothing, since the run
+/// was cut off or a renewal has failed before.
+pub fn is_still_signed_out(was_signed_out: bool, recorded: &Value, opened: &[Url], is_certain: bool) -> bool {
+    was_signed_out && recorded.is_null() && (is_certain || !opened.iter().any(|url| epic_product_key(url.as_str()).is_some()))
 }
 
 /// What a page in the renewal's window may say: whether Epic shows the user as signed in.
@@ -276,6 +460,111 @@ mod tests {
         }
     }
 
+    fn empty() -> Storage {
+        let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+        storage.keep_nothing();
+        storage
+    }
+
+    #[test]
+    fn a_renewal_through_google_is_tried_again_three_times() {
+        let mut storage = empty();
+        storage.set(WITH_GOOGLE_KEY, json!(true)).unwrap();
+        storage.set(EPIC_LOGIN_KEY, json!(false)).unwrap();
+        assert!(may_renew(&storage) && !is_tried_again(&storage, Trigger::Scheduled), "signed out before Lootnap counted, or by the user");
+        for count in 1..=4 {
+            count_failure(&mut storage, if count == 2 { End::WindowGone } else { End::TimedOut }, true).unwrap();
+            assert_eq!(storage.get(FAILED_KEY), count);
+            for trigger in [Trigger::Scheduled, Trigger::ClaimNow] {
+                assert_eq!(is_tried_again(&storage, trigger), count <= 3, "{count}");
+            }
+            assert!(!is_tried_again(&storage, Trigger::SignIns) && !is_tried_again(&storage, Trigger::DryRun));
+            assert_eq!(may_renew(&storage), count <= 3, "{count}");
+        }
+        forget_failures(&mut storage).unwrap();
+        assert!(may_renew(&storage) && storage.get(FAILED_KEY).is_null());
+    }
+
+    #[test]
+    fn another_try_is_made_in_the_page_of_a_game_that_waits() {
+        let is_check_due = |failed: u64, trigger: Trigger, was_signed_in: bool| {
+            let mut storage = empty();
+            storage.set(WITH_GOOGLE_KEY, json!(was_signed_in)).unwrap();
+            storage.set(EPIC_LOGIN_KEY, json!(false)).unwrap();
+            storage.set(FAILED_KEY, if failed == 0 { Value::Null } else { json!(failed) }).unwrap();
+            storage.set(SIGN_IN_RECHECK_KEY, json!("2026-12-30T12:00:00.000Z")).unwrap();
+            have_upstream_check(&mut storage, trigger).unwrap();
+            storage.get(SIGN_IN_RECHECK_KEY).is_null()
+        };
+        for failed in 1..=3 {
+            assert!(is_check_due(failed, Trigger::Scheduled, true) && is_check_due(failed, Trigger::ClaimNow, true), "{failed}");
+        }
+        assert!(!is_check_due(0, Trigger::Scheduled, true), "no renewal has failed");
+        assert!(!is_check_due(4, Trigger::Scheduled, true), "too often: upstream's own check every 12 hours is left");
+        assert!(!is_check_due(1, Trigger::SignIns, true) && !is_check_due(1, Trigger::DryRun, true), "it claims nothing");
+        assert!(!is_check_due(1, Trigger::Scheduled, false), "there is nothing to renew");
+    }
+
+    #[test]
+    fn a_failed_renewal_keeps_epic_signed_out_also_after_a_run_that_was_killed() {
+        let signed_out = |recorded: Value, failed: Value| {
+            let mut storage = empty();
+            storage.set(EPIC_LOGIN_KEY, recorded).unwrap();
+            storage.set(FAILED_KEY, failed).unwrap();
+            is_signed_out(&storage)
+        };
+        assert!(signed_out(json!(false), Value::Null) && signed_out(json!(false), json!(1)));
+        assert!(signed_out(Value::Null, json!(1)), "killed while a page was to find out");
+        assert!(!signed_out(Value::Null, Value::Null) && !signed_out(json!(true), json!(1)));
+    }
+
+    #[test]
+    fn only_a_failure_of_googles_way_counts() {
+        let mut storage = empty();
+        count_failure(&mut storage, End::TimedOut, false).unwrap();
+        count_failure(&mut storage, End::CutOff, true).unwrap();
+        count_failure(&mut storage, End::Renewed, true).unwrap();
+        assert_eq!(storage.get(FAILED_KEY), &Value::Null);
+        count_failure(&mut storage, End::TimedOut, true).unwrap();
+        assert_eq!(storage.get(FAILED_KEY), 1);
+    }
+
+    #[test]
+    fn the_log_says_why_a_renewal_failed() {
+        use GooglePopup::{Closed, None, Open};
+        // The end, a check, Google is the way in, pressed, its popup.
+        for (end, is_check, is_google, is_pressed, popup, why) in [
+            (End::TimedOut, false, false, false, None, "not_with_google"),
+            (End::TimedOut, true, false, false, None, "check_shown"),
+            (End::TimedOut, false, true, false, None, "no_button"),
+            (End::TimedOut, true, true, false, None, "check_shown"),
+            (End::TimedOut, false, true, true, None, "no_popup"),
+            (End::TimedOut, false, true, true, Open, "popup_left_open"),
+            (End::TimedOut, false, true, false, Open, "popup_left_open"),
+            (End::TimedOut, false, true, true, Closed, "popup_closed"),
+            (End::TimedOut, true, true, true, Closed, "check_shown"),
+            (End::WindowGone, true, true, true, Open, "window_gone"),
+            (End::WindowGone, false, false, false, None, "window_gone"),
+            (End::CutOff, true, true, true, Open, "cut_off"),
+            (End::CutOff, false, false, false, None, "cut_off"),
+        ] {
+            assert_eq!(why_not(end, is_check, is_google, is_pressed, popup), why, "{end:?} {is_check} {is_google} {is_pressed} {popup:?}");
+        }
+    }
+
+    #[test]
+    fn the_renewal_has_worked_once_epics_store_shows_the_user_as_signed_in() {
+        let shows = |origin: &str, signed_in: Option<bool>| {
+            let page = json!({ "origin": origin, "path": "(other)", "signed_in": signed_in, "security_check": false, "captcha": false, "owned": 0 });
+            shows_signed_in(&serde_json::from_value(page).unwrap())
+        };
+        assert!(shows("https://store.epicgames.com", Some(true)));
+        assert!(!shows("https://store.epicgames.com", Some(false)) && !shows("https://store.epicgames.com", None));
+        for other in ["https://www.epicgames.com", "http://store.epicgames.com", "https://store.epicgames.com.example", "null"] {
+            assert!(!shows(other, Some(true)), "{other}");
+        }
+    }
+
     #[test]
     fn google_is_asked_once_epic_had_its_time_and_never_past_a_check() {
         let page = |security_check: bool, captcha: bool| PageState {
@@ -312,6 +601,11 @@ mod tests {
         ] {
             assert!(!is_google(other), "{other}");
         }
+        let service = |address: &str| sign_in_service(&Url::parse(address).unwrap()).map(String::from);
+        assert_eq!(service("https://www.epicgames.com/id/login/steam/forward?x=y").as_deref(), Some("steam"));
+        for other in ["https://www.epicgames.com/id/login", "https://www.epicgames.com/id/login//x", "https://www.epicgames.com/help/google/x", "https://store.epicgames.com/id/login/google/x"] {
+            assert_eq!(service(other), None, "{other}");
+        }
     }
 
     #[test]
@@ -332,9 +626,11 @@ mod tests {
     #[test]
     fn a_tab_lootnap_did_not_open_leaves_epic_signed_out() {
         let opened = |addresses: &[&str]| -> Vec<Url> { addresses.iter().map(|address| address.parse().unwrap()).collect() };
-        assert!(is_still_signed_out(true, &Value::Null, &opened(&["https://www.gog.com/"])), "nobody asked Epic");
-        assert!(!is_still_signed_out(true, &Value::Null, &opened(&["https://store.epicgames.com/p/a"])), "its page may say so later");
-        assert!(!is_still_signed_out(true, &json!(true), &[]), "signed in meanwhile");
-        assert!(!is_still_signed_out(false, &Value::Null, &[]), "not known before either");
+        assert!(is_still_signed_out(true, &Value::Null, &opened(&["https://www.gog.com/"]), false), "nobody asked Epic");
+        assert!(!is_still_signed_out(true, &Value::Null, &opened(&["https://store.epicgames.com/p/a"]), false), "its page may say so later");
+        assert!(is_still_signed_out(true, &Value::Null, &opened(&["https://store.epicgames.com/p/a"]), true), "cut off before it could");
+        assert!(!is_still_signed_out(false, &Value::Null, &opened(&["https://store.epicgames.com/p/a"]), true));
+        assert!(!is_still_signed_out(true, &json!(true), &[], true), "signed in meanwhile");
+        assert!(!is_still_signed_out(false, &Value::Null, &[], false), "not known before either");
     }
 }

@@ -1,5 +1,5 @@
 //! What the log says of a sign-in's popup once it is gone, that of "Sign in with Google" for one: the site it was on last
-//! and who closed it.
+//! and who closed it. And whether it was Google's that let the user in.
 
 use std::collections::HashMap;
 
@@ -20,7 +20,8 @@ const SIGN_IN_SERVICES: [&str; 6] = [
 ];
 
 pub enum Step {
-    Opened,
+    /// `is_google`: for one of Epic's sign-in page (`renewal::sign_in_service`), whether it leads to Google. None for any other.
+    Opened { is_google: Option<bool> },
     /// A page is in it.
     At(Url),
     /// The user clicked its close button.
@@ -31,6 +32,7 @@ pub enum Step {
 #[derive(Default)]
 struct Popup {
     site: Option<String>,
+    is_google: Option<bool>,
     is_closed_by_user: bool,
 }
 
@@ -45,28 +47,44 @@ impl Popup {
     }
 }
 
-/// By the label of its window.
 #[derive(Default)]
-pub struct Popups(HashMap<String, Popup>);
+pub struct Popups {
+    /// By the label of its window. Several may be open at once.
+    open: HashMap<String, Popup>,
+    /// Whether the last sign-in service that let the user in was Google: its popup then closes itself. One that stays empty is left open or
+    /// closed by the user.
+    pub is_with_google: Option<bool>,
+}
 
 impl Popups {
     /// Gives the log's line once the popup is gone. `is_over`: the window that opened it is closing.
     pub fn note(&mut self, label: String, step: Step, is_over: bool) -> Option<Event> {
         if let Step::Gone = step {
-            return self.0.remove(&label).map(|popup| popup.closed(is_over));
+            let popup = self.open.remove(&label)?;
+            let is_google = popup.is_google;
+            let event = popup.closed(is_over);
+            if matches!(event, Event::PopupClosed { by: "page", .. }) {
+                self.is_with_google = is_google.or(self.is_with_google);
+            }
+            return Some(event);
         }
-        let popup = self.0.entry(label).or_default();
+        let popup = self.open.entry(label).or_default();
         match step {
             Step::At(url) => popup.site = name(&url).or(popup.site.take()),
             Step::CloseAsked => popup.is_closed_by_user = true,
-            Step::Opened | Step::Gone => {}
+            Step::Opened { is_google } => popup.is_google = is_google,
+            Step::Gone => {}
         }
         None
     }
 
+    pub fn is_any_open(&self) -> bool {
+        !self.open.is_empty()
+    }
+
     /// The lines of those still open when the window that opened them ends.
     pub fn rest(&mut self) -> Vec<Event> {
-        self.0.drain().map(|(_, popup)| popup.closed(true)).collect()
+        self.open.drain().map(|(_, popup)| popup.closed(true)).collect()
     }
 }
 
@@ -97,7 +115,7 @@ mod tests {
     /// The line for a popup that went through `steps`.
     fn line(steps: impl IntoIterator<Item = Step>, is_over: bool) -> Option<Event> {
         let mut popups = Popups::default();
-        for step in [Step::Opened].into_iter().chain(steps) {
+        for step in [Step::Opened { is_google: None }].into_iter().chain(steps) {
             assert_eq!(popups.note("popup-0".into(), step, false), None, "it is still open");
         }
         popups.note("popup-0".into(), Step::Gone, is_over)
@@ -122,11 +140,44 @@ mod tests {
     #[test]
     fn popups_still_open_at_the_end_get_their_line_too() {
         let mut popups = Popups::default();
-        popups.note("popup-0".into(), Step::Opened, false);
-        popups.note("popup-1".into(), Step::Opened, false);
+        popups.note("popup-0".into(), Step::Opened { is_google: None }, false);
+        popups.note("popup-1".into(), Step::Opened { is_google: None }, false);
         popups.note("popup-1".into(), at(GOOGLE), false);
         assert_eq!(popups.note("popup-0".into(), Step::Gone, false), closed(None, "page"));
         assert_eq!(popups.rest(), Vec::from_iter(closed(Some("accounts.google.com"), "window")));
         assert_eq!(popups.rest(), [], "each once");
+    }
+
+    /// Whether Google counts as the way in, after popups of these kinds were opened together and the steps then came, each to one of them.
+    fn way_in(kinds: &[Option<bool>], steps: impl IntoIterator<Item = (usize, Step)>, is_over: bool) -> Option<bool> {
+        let mut popups = Popups::default();
+        for (n, is_google) in kinds.iter().enumerate() {
+            popups.note(format!("popup-{n}"), Step::Opened { is_google: *is_google }, false);
+        }
+        for (n, step) in steps {
+            popups.note(format!("popup-{n}"), step, is_over);
+        }
+        popups.is_with_google
+    }
+
+    #[test]
+    fn a_google_popup_counts_once_it_has_closed_itself() {
+        const YES: Option<bool> = Some(true);
+        assert_eq!(way_in(&[YES], [], false), None, "still open");
+        assert_eq!(way_in(&[YES], [(0, Step::Gone)], false), Some(true));
+        assert_eq!(way_in(&[YES], [(0, Step::CloseAsked), (0, Step::Gone)], false), None, "it stayed empty, or the user changed their mind");
+        assert_eq!(way_in(&[YES], [(0, Step::Gone)], true), None, "left open, and the user signed in without it");
+        assert_eq!(way_in(&[Some(false)], [(0, Step::Gone)], false), Some(false), "another service's");
+    }
+
+    #[test]
+    fn only_a_popup_that_signs_in_says_how() {
+        const YES: Option<bool> = Some(true);
+        assert_eq!(way_in(&[None], [(0, Step::Gone)], false), None, "it had nothing to do with it");
+        assert_eq!(way_in(&[YES, None], [(0, Step::Gone), (1, Step::Gone)], false), Some(true), "nor does it take Google's word back");
+        assert_eq!(way_in(&[YES, Some(false)], [(0, Step::Gone)], false), Some(true), "whichever was opened last");
+        assert_eq!(way_in(&[YES, None], [(1, Step::Gone)], false), None, "Google's is still open");
+        assert_eq!(way_in(&[YES, Some(false)], [(0, Step::Gone), (1, Step::CloseAsked), (1, Step::Gone)], false), Some(true));
+        assert_eq!(way_in(&[YES, Some(false)], [(0, Step::Gone), (1, Step::Gone)], false), Some(false), "the last to let the user in");
     }
 }

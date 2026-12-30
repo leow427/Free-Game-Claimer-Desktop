@@ -73,7 +73,7 @@ While a claim run goes on, a store that is due stays "Checking…", since its tu
 1. **Proof** is each "signed in" or "signed out" that upstream's background or a store's page writes, in a run or in a sign-in window,
    also when it changes nothing. `lootnap:signInsSeen` has the time of the last "signed in" of each store. "Signed out" takes it out.
 2. **When:** once upstream is done and before the run's summary. Not in a run for one game, nor in one that failed.
-3. **Which stores:** switched on, not recorded as signed out, not heard from in this run, and the last proof is missing or 30 minutes
+3. **Which stores:** switched on, not recorded as signed out (but for Epic, see 6), not heard from in this run, and the last proof is missing or 30 minutes
    old. A run that only asks has them named by the tray. A store that nobody ever signed in to is left alone, unless it was just switched on.
 4. **How:** the store's front page opens in a hidden window, one after the other and never beside another store's page. Upstream's script
    there says whether the user is signed in. At Epic, Lootnap also reads the header itself each second, since that script gives up after
@@ -93,9 +93,10 @@ While a claim run goes on, a store that is due stays "Checking…", since its tu
    whether it has Prime too. "Signed out" from luna.amazon.com proves nothing where Amazon sends the user to a site of their own country that
    Lootnap may not ask, which is upstream's rule. Upstream takes an answer without any offer for the account as a failure, so that is no answer.
 6. **Signed out at Epic:** Lootnap first tries to renew the sign-in ([renew-epic-sign-in.md](renew-epic-sign-in.md)), once per run.
-   Only if that fails is it recorded.
+   Only if that fails is it recorded. One that failed through Google is tried again by the next three runs that claim, although Epic is
+   recorded as signed out: in the page of a game that waits, which is then claimed, and else by a look. The user hears of the sign-out once.
 7. **No answer** proves nothing: a page that does not load, crashes or is closed. What is recorded stays for 24 hours after the last
-   proof. Then it is "not known", and the next run looks again. For that, a store without a time gets the time 0.
+   proof. Then it is "not known", and the next run looks again. For that, a store without a time gets the time 0. "Signed out" stays.
 8. **Steam's rest:** when Steam has refused upstream's request (`local:steamRefusedAt`), upstream leaves it alone for 23 hours, since asking
    on may prolong a block. No look opens Steam's page then either. That counts as no answer, without a line in the log.
 9. **The log** gets `sign_in_checked` with the store and `signed_in`: true, false, or null for no answer. At Epic it is what the page
@@ -105,7 +106,7 @@ While a claim run goes on, a store that is due stays "Checking…", since its tu
     the sign-in had become "not known" in between, Lootnap tells it "signed in" as the old value, if the store still has a time in
     `lootnap:signInsSeen`. Upstream's own change from "signed out" to "not known" leaves none, so nothing counts twice.
 
-The run's summary names a store that a look found signed out: "nothing to claim; sign in to Epic Games". While games are only listed, no
+The run's summary names a store that a look found signed out and that was not known to be: "nothing to claim; sign in to Epic Games". While games are only listed, no
 store needs a sign-in, so there it is not said, as before.
 
 ## Where no run looks

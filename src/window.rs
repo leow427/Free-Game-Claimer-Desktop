@@ -96,7 +96,7 @@ const DONATE_URL: &str = "https://github.com/sponsors/leow427";
 
 type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
 
-#[expect(clippy::large_enum_variant, reason = "a few a minute, and none is kept")]
+#[allow(clippy::large_enum_variant, reason = "a few a minute, and none is kept")]
 pub enum WindowEvent {
     Call(Value, Reply),
     /// A page wants the script with what it starts with.
@@ -650,8 +650,12 @@ impl MainWindow {
                     self.told = Default::default();
                     self.next_check.clear();
                     self.unreadable.clear();
+                    let changes = self.read_changes();
+                    // Before the values, and also if nothing changed: the page would show an old "Signed in" until the end of this round.
+                    self.find_checking();
                     self.tell_checking();
-                    let finished = self.show_all();
+                    self.show_all();
+                    let finished = finished_run(&changes);
                     self.show_state();
                     let said: Vec<String> = finished.into_iter().chain(self.unsaid.take()).collect();
                     if !said.is_empty() {
@@ -720,14 +724,19 @@ impl MainWindow {
     }
 
     fn show_checking(&mut self) {
+        if self.may_tell() && self.find_checking() {
+            self.tell_checking();
+        }
+    }
+
+    /// Whether that is news.
+    fn find_checking(&mut self) -> bool {
         let now = now_ms();
         let checking = recheck::checking(&self.storage, &self.state.asking, self.visits, now);
         let unconfirmed = recheck::without_answer(&self.storage, self.visits, now);
-        if self.may_tell() && (checking != self.checking || unconfirmed != self.unconfirmed) {
-            self.checking = checking;
-            self.unconfirmed = unconfirmed;
-            self.tell_checking();
-        }
+        let is_news = checking != self.checking || unconfirmed != self.unconfirmed;
+        (self.checking, self.unconfirmed) = (checking, unconfirmed);
+        is_news
     }
 
     fn tell_checking(&mut self) {
@@ -848,18 +857,16 @@ impl MainWindow {
         }
     }
 
-    /// Loaded again, the page has the values it first started with. Gives how a run ended that did so before the page loaded.
-    fn show_all(&mut self) -> Option<String> {
-        let changes = self.read_changes();
+    /// Loaded again, the page has the values it first started with.
+    fn show_all(&mut self) {
         let mut values: Map<String, Value> = self.known_keys.iter().map(|key| (key.clone(), Value::Null)).collect();
         values.extend(page_values(&self.storage));
         self.known_keys.extend(values.keys().cloned());
         self.tell_page(&values);
-        finished_run(&changes)
     }
 
     fn show_changes(&mut self) {
-        // Those from before the page could take them wait in `storage` for `show_all`.
+        // Those from before the page could take them wait in `storage` until it has loaded.
         if self.may_tell() {
             let changes = self.read_changes();
             if let Some(text) = finished_run(&changes) {
@@ -1462,6 +1469,55 @@ mod tests {
         // Answered after all that came before it.
         asked(events, json!({ "op": "mayNotify" })).unwrap();
         hears.try_iter().filter(|(told, _)| told == name).map(|(_, args)| args).collect()
+    }
+
+    /// Has a page start, load, and be told all that it is told then. What it shows of Epic at each step, as page/window-login-status.tsx does.
+    fn labels_of_an_opening(events: &Sender<WindowEvent>) -> Vec<&'static str> {
+        let (reply, script) = mpsc::channel();
+        events.send(WindowEvent::Start(Box::new(move |script| reply.send(script).unwrap()))).unwrap();
+        let script = script.recv().unwrap();
+        let start = |name: &str| -> Value {
+            let line = script.lines().find_map(|line| line.strip_prefix(&format!("var __lootnap{name} = "))).unwrap();
+            serde_json::from_str(line.trim_end_matches(';')).unwrap()
+        };
+        let mut values = start("Storage").as_object().unwrap().clone();
+        let label = |values: &Map<String, Value>| {
+            if values[CHECKING_KEY].as_array().unwrap().contains(&json!("Epic Games")) {
+                "Checking…"
+            } else if values[UNCONFIRMED_KEY].get("Epic Games").is_some() {
+                "No answer lately"
+            } else if values["local:epicLoggedIn"] == true {
+                "Signed in"
+            } else {
+                "Signed out"
+            }
+        };
+        let mut labels = vec![label(&values)];
+        let hears = visited(events, start("Page").as_str().unwrap());
+        for told in heard(events, &hears, "storageChanged") {
+            values.extend(told[0].as_object().unwrap().clone());
+            labels.push(label(&values));
+        }
+        labels
+    }
+
+    #[test]
+    fn a_page_that_opens_never_shows_an_old_signed_in() {
+        let last_said_an_hour_ago = || {
+            let mut storage = storage();
+            storage.set("local:epicLoggedIn", json!(true)).unwrap();
+            storage.set("lootnap:signInsSeen", json!({ "epic": now_ms() - 61 * 60_000 })).unwrap();
+            served(storage)
+        };
+        let is_right = |labels: &[&str]| labels.len() > 2 && labels.iter().all(|label| *label == "No answer lately");
+        let first = labels_of_an_opening(&last_said_an_hour_ago());
+
+        let events = last_said_an_hour_ago();
+        // Its answer was new when it opened, and it has only connected anew.
+        let open = visited(&events, "open since the morning");
+        heard(&events, &open, "storageChanged");
+        let second = labels_of_an_opening(&events);
+        assert!(is_right(&first) && is_right(&second), "the first page: {first:?}, one beside another: {second:?}");
     }
 
     #[test]

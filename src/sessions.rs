@@ -6,6 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::claim::renewal::forget_failures;
 use crate::claim::sign_ins::SEEN_KEY;
 use crate::storage::{Storage, set_aside};
 use crate::upstream::UPSTREAM;
@@ -53,6 +54,8 @@ fn forget_sign_ins_of_another(storage: &mut Storage, name: &str) -> io::Result<(
         }
     }
     storage.set(SEEN_KEY, Value::Null)?;
+    // The note that Google is the way in stays: without it nothing would renew the first program's sign-in when that is back.
+    forget_failures(storage)?;
     // Last, so that an interrupted start does it again.
     storage.set(SESSIONS_OF_KEY, name.into())?;
     Ok(())
@@ -61,6 +64,7 @@ fn forget_sign_ins_of_another(storage: &mut Storage, name: &str) -> io::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::claim::renewal::FAILED_KEY;
     use serde_json::json;
 
     /// Every store signed in but Steam, which is signed out.
@@ -72,6 +76,7 @@ mod tests {
         }
         storage.set("local:active", json!(true)).unwrap();
         storage.set(SEEN_KEY, json!({ "epic": 1 })).unwrap();
+        storage.set(FAILED_KEY, json!(2)).unwrap();
         storage.set(SESSIONS_OF_KEY, name).unwrap();
         storage
     }
@@ -84,6 +89,7 @@ mod tests {
         }
         assert_eq!(storage.get("local:active"), true);
         assert_eq!(storage.get(SEEN_KEY), &Value::Null, "or a run would look, and say \"signed out\"");
+        assert_eq!(storage.get(FAILED_KEY), &Value::Null, "or a run would look at Epic again and again");
         assert_eq!(storage.get(SESSIONS_OF_KEY), "io.example.app");
     }
 
