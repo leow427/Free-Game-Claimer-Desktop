@@ -116,7 +116,10 @@ Google asks for more. Did you sign in before 0.4.0? Do it once more, so that it 
 it still says Signed in, too. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is
 a way to get one.
 
-**If a store signs you out,** the next check notices, also when nothing is free there. Lootnap then tells you and shows Sign in next to that store.
+**If a store signs you out,** Lootnap notices. It asks every store you use whether you're still signed in when you open its window, and each time it claims by
+itself, which is every 6 hours unless you change that. Come back to a window you left open, and it asks each store again whose last answer is over an hour
+old. While a store is asked, its line says Checking…, not an old Signed in, and No answer lately if the store doesn't answer. If you're signed out, Lootnap
+tells you and shows Sign in next to that store.
 
 **The menu** also has Claim now, the result of the last run, Claim automatically, which you can turn off for a while, and Open
 store, which lets you look around in a store with Lootnap's sign-in. If you quit while Lootnap claims, it finishes that run first.
