@@ -31,7 +31,7 @@ pub mod summary;
 mod tabs;
 
 use std::cmp::Reverse;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -244,6 +244,8 @@ struct Host {
     open_calls: HashMap<u64, OpenCall>,
     /// The hosts asked for the background, and whether they ever answered.
     asked_hosts: HashMap<String, bool>,
+    /// The stores whose games a page of theirs told in this run.
+    listed_by_page: HashSet<&'static str>,
     /// Upstream asked a store for its games. None until the looks begin, which ask some too.
     has_asked: Option<bool>,
     /// Messages handed to the background: the tab and entry each answer goes to.
@@ -312,6 +314,7 @@ impl Host {
             started_at: now_ms(),
             open_calls: HashMap::new(),
             asked_hosts: HashMap::new(),
+            listed_by_page: HashSet::new(),
             has_asked: None,
             open_messages: HashMap::new(),
             fab: Fab::default(),
@@ -497,11 +500,11 @@ impl Host {
         // It is the page's own text and may be a code, so the log only says that there was one.
         let logged = summary::with_prize(&self.results, prize.as_ref().map(|_| "a prize"));
         let results = summary::with_prize(&self.results, prize.as_deref());
-        let unreached = summary::unreached(&self.asked_hosts, &self.storage);
+        let (unreached, unchecked) = summary::unanswered(&self.asked_hosts, &self.listed_by_page, &self.storage);
         let stores = Stores {
             unclaimed: listed::unclaimed(&self.storage, now_ms()),
             // It asked no other store.
-            unchecked: if self.is_for_one_game { Vec::new() } else { summary::unchecked(&self.storage, &unreached) },
+            unchecked: if self.is_for_one_game { Vec::new() } else { unchecked },
             unreached,
             signed_out: crate::tray::signed_out(&self.storage),
             found_signed_out: std::mem::take(&mut self.sign_ins.signed_out),

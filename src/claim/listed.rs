@@ -4,6 +4,7 @@ use serde_json::Value;
 use tauri::Url;
 
 use crate::attempts;
+use crate::pages::Entry;
 use crate::storage::Storage;
 use crate::upstream::{UPSTREAM, epic_product_key};
 
@@ -16,6 +17,17 @@ const LISTS: [(&str, &str); 6] = [
     ("indiegala", "local:indieGalaGames"),
     ("prime", "local:primeGamingGames"),
 ];
+
+/// The store whose free games its page tells in this entry: with upstream's message for them, or by writing the list itself, as GOG's does also
+/// when there is no giveaway.
+pub fn listed_in(entry: &Entry) -> Option<&'static str> {
+    let is_listed = |id: &str, platform: &str| match entry.kind.as_str() {
+        "message" => entry.message["action"] == "claimFreeGames" && entry.message["data"]["freeGames"][0]["platform"] == platform,
+        "storageSet" => LISTS.contains(&(id, entry.key.as_str())),
+        _ => false,
+    };
+    UPSTREAM.stores.iter().find(|store| is_listed(&store.id, &store.platform)).map(|store| store.platform.as_str())
+}
 
 fn games(storage: &Storage) -> impl Iterator<Item = &Value> {
     LISTS.iter().filter_map(|(_, list)| storage.get(list).as_array()).flatten()
@@ -134,6 +146,19 @@ mod tests {
         assert_eq!(title("https://luna.amazon.com/claims/d/dp/1").as_deref(), Some("D"));
         assert_eq!(title(home), None);
         assert_eq!(title("https://store.steampowered.com/app/1"), None);
+    }
+
+    #[test]
+    fn a_page_tells_a_stores_games_by_message_or_as_a_list() {
+        let entry = |kind: &str, key: &str, message: Value| -> Entry {
+            serde_json::from_value(json!({ "page": "p", "id": 1, "url": "https://a.example/", "kind": kind, "key": key, "message": message })).unwrap()
+        };
+        let told = |action: &str| json!({ "action": action, "data": { "freeGames": [{ "platform": "IndieGala" }] } });
+        assert_eq!(listed_in(&entry("message", "", told("claimFreeGames"))), Some("IndieGala"));
+        assert_eq!(listed_in(&entry("message", "", told("closeTab"))), None);
+        assert_eq!(listed_in(&entry("storageSet", "local:gogGames", Value::Null)), Some("GOG"));
+        assert_eq!(listed_in(&entry("storageGet", "local:gogGames", Value::Null)), None);
+        assert_eq!(listed_in(&entry("storageSet", "local:gogLoggedIn", Value::Null)), None, "who is signed in says nothing of the games");
     }
 
     #[test]

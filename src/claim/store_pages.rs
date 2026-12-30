@@ -202,9 +202,11 @@ impl Host {
                 None => self.refuse(id, &entry, "entry from a look's page that is not its sign-in state"),
             };
         }
+        let listed = listed::listed_in(&entry);
         match entry.kind.as_str() {
             "message" => match pages::check_message(&host, &entry.message) {
                 Ok(message) => {
+                    self.listed_by_page.extend(listed);
                     // Upstream takes a checkout's messages only from the page itself.
                     let frame = if https_host(page) == Some(&host) { 0 } else { 1 };
                     let sender = json!({ "url": entry.url, "tab": tab.describe(id), "frameId": frame });
@@ -222,6 +224,7 @@ impl Host {
             }
             "storageSet" if pages::may_write(&host, &entry.key, &entry.value) => {
                 let stored = self.store_for_page(&entry.key, entry.value.clone());
+                self.listed_by_page.extend(listed);
                 self.answer_entry(id, match stored {
                     Ok(value) => answer(value),
                     Err(error) => json!({ "page": entry.page, "id": entry.id, "error": error }),
