@@ -143,6 +143,19 @@ const loginStatus = {
     },
 };
 
+// "What's new" after an update is Lootnap's. In the background too, which stores that a new user has seen it.
+const whatsNew = {
+    name: "lootnap-whats-new",
+    setup(build) {
+        const standIn = path.join(root, "page", "whats-new.ts");
+        build.onResolve({ filter: /[\\/]whatsNew(\.ts)?$/ }, ({ importer }) => (importer === standIn ? undefined : { path: standIn }));
+        build.onEnd(({ metafile }) => {
+            const isIn = Object.keys(metafile.inputs).some((file) => path.resolve(file) === standIn);
+            if (!isIn) throw new Error("upstream no longer has whatsNew.ts, so nobody would hear what is new in Lootnap");
+        });
+    },
+};
+
 // Upstream's settings get one more group, the last: Lootnap's own, for a server.
 const serverSettings = {
     name: "lootnap-server-settings",
@@ -392,13 +405,14 @@ async function writeUpstreamValues(frameInputs) {
 
 await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
-await bundle("background.ts", "background.js", BACKGROUND_STAND_INS);
+const background = options(BACKGROUND_STAND_INS);
+await bundle("background.ts", "background.js", BACKGROUND_STAND_INS, "production", { plugins: [...background.plugins, whatsNew] });
 await bundle("content.ts", "content.js", CONTENT_STAND_INS);
 await bundle("content.ts", "content-capture.js", CONTENT_STAND_INS, "capture");
 const frame = await bundle("frame.ts", "frame.js", CONTENT_STAND_INS);
 const popup = options(WINDOW_STAND_INS);
 const windowOptions = {
-    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, loginStatus, serverSettings, serverTime, retryAnytime, problemReport],
+    plugins: [...popup.plugins, windowHeader, noAsking, startAtLogin, loginStatus, serverSettings, serverTime, retryAnytime, whatsNew, problemReport],
     alias: { ...popup.alias, "react-dom/client": "preact/compat/client" },
     jsx: "automatic",
     jsxImportSource: "preact",

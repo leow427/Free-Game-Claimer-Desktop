@@ -66,8 +66,9 @@ Both are set up since Dec 23 2026, and still have the app's name from then: nobo
 
 ## Making a release
 
-1. By a pull request: raise `version` in `Cargo.toml` and write `docs/release-notes/<version>.md`, which people read on the
-   release's page.
+1. By a pull request: raise `version` in `Cargo.toml`, write `docs/release-notes/<version>.md`, which people read on the
+   release's page, and put its number and a few lines for the window's "What's new" card in `page/whats-new.ts`. The tests fail
+   while that has another version's.
 2. On the newest `main`, have GitHub build the installers for Windows and Linux, and wait for the run:
 
    ```bash

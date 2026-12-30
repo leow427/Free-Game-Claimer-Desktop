@@ -107,7 +107,7 @@ and clippy. Then, by hand:
    attempt and opens or closes a tab, how long it waits for a captcha, or when it tries a game again.
 2. Bring everything new into Lootnap, with this update: every feature and every change of the interface
    ([the main rule](../AGENTS.md#the-main-rule-lootnap-follows-the-extension)). Go through these:
-   - the "What's new" card (`utils/whatsNew.ts`), new texts in `_locales/en/messages.json`, new settings and new stores;
+   - the "What's new" card (`utils/whatsNew.ts`), whose lines follow Lootnap's own (`page/whats-new.ts`), new texts in `_locales/en/messages.json`, new settings and new stores;
    - what `scripts/bundle.mjs` and `page/window*` replace or hide in the popup: does it still have a reason?
    - what the popup now shows, warns of or keeps quiet about in another way: the icon's menu, the notifications (`src/tray/`, `src/flow.rs`)
      and the container's page (`page/web-menu.tsx`) say the same things and have to follow by hand;

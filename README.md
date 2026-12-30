@@ -13,7 +13,7 @@ extension and no open browser, so it's also for people who use Safari. It can al
 ## Install
 
 Get the file for your computer from the [newest release](https://github.com/leow427/Lootnap/releases/latest).
-It's free, and Lootnap updates itself from then on.
+It's free, and Lootnap updates itself from then on. Its window then tells you what's new.
 
 **Do you have version 0.1.1 or older?** The app had another name then. You don't have to do anything: it becomes
 Lootnap with its next update and keeps your settings and sign-ins. macOS then asks once more about notifications. On Ubuntu the
