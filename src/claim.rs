@@ -593,10 +593,10 @@ impl Host {
     /// A page that waits for the user is hidden in a scheduled run, but the main window has a warning of it already, and the menu may have the
     /// game. They know from this that it is there, and a click there brings it to the front.
     fn show_waiting(&mut self) {
-        let waits = |tab: &Tab| tab.claim.as_ref().is_some_and(|claim| claim.needs_user);
+        let waiting = self.tabs.iter().filter_map(|(id, tab)| Some((*id, tab.is_raised, tab.claim.as_ref().filter(|claim| claim.needs_user)?)));
         // The one in front, or else the one that came first.
-        let waiting = self.tabs.iter().filter(|(_, tab)| waits(tab)).max_by_key(|(id, tab)| (tab.is_raised, Reverse(**id)));
-        let (id, game) = waiting.map(|(id, tab)| (*id, tab.claim.as_ref().and_then(|claim| claim.key.clone()).unwrap_or_default())).unzip();
+        let waiting = waiting.max_by_key(|(id, is_raised, _)| (*is_raised, Reverse(*id)));
+        let (id, game) = waiting.map(|(id, _, claim)| (id, claim.key.as_ref().unwrap_or(&claim.store).clone())).unzip();
         let is_asked = course::is_show_asked(&self.storage);
         if let Some(id) = id.filter(|_| is_asked) {
             self.raise_tab(id);

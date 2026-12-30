@@ -38,7 +38,7 @@ pub fn is_claiming(storage: &Storage) -> bool {
     storage.get(RUN_KEY)["isClaiming"] == true
 }
 
-/// The game whose page the run has open for the user to go on in, as `Pending` names it. Empty for a page that is none of those games'.
+/// The game whose page the run has open for the user to go on in, as `Pending` names it. One that never is in there goes by its store.
 pub fn waiting_game(storage: &Storage) -> Option<&str> {
     storage.get(RUN_KEY)["waits"].as_str()
 }

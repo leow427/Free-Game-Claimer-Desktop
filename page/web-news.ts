@@ -73,4 +73,6 @@ export function shownWindow({ windows, isOpening, hidden, isWatching }: News): {
 }
 
 export const hide = (window: StoreWindow | undefined): void => tell({ hidden: window?.id ?? "", isWatching: false });
+/** Only one that needs the user, if they have put it away. */
+export const showStore = (): void => tell({ hidden: null });
 export const show = (): void => tell({ hidden: null, isWatching: !news.windows.some(needsUser) });

@@ -25,6 +25,7 @@ use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalRect, Phy
 
 use crate::attempts::{self, now_ms};
 use crate::claim::codes::{self, Redeemable};
+use crate::claim::fab::FAB;
 use crate::claim::{course, link};
 use crate::claim::recheck::{self, Asking, CHECKING_KEY, UNCONFIRMED_KEY, Visits};
 use crate::claim::sign_ins;
@@ -1027,11 +1028,12 @@ impl MainWindow {
         self.storage.update(key, change).map(|_| Value::Null).map_err(|error| error.to_string())
     }
 
-    /// "Try again" in a warning, which may be there because of the very run that is going on (scripts/bundle.mjs, `retryAnytime`).
+    /// "Try again" in Epic's warning, which may be there because of the very run that is going on (scripts/bundle.mjs, `retryAnytime`). Gives true
+    /// if a page that waits comes to the front: the user may have put its window away (`showStore` in page/web.ts and page/computer.ts).
     fn retry_epic(&mut self) -> Result<Value, String> {
         // Not by storage alone, where a run that was killed may have left it.
-        if self.state.is_claiming && course::ask_to_show(&mut self.storage, |_| true).map_err(|error| error.to_string())? {
-            return Ok(Value::Null);
+        if self.state.is_claiming && course::ask_to_show(&mut self.storage, |game| game != FAB).map_err(|error| error.to_string())? {
+            return Ok(json!(true));
         }
         // It starts one, or says what that has to wait for.
         tell_tray("retry-epic")
@@ -1561,8 +1563,12 @@ mod tests {
         assert_eq!(asked(&events, try_again.clone()), Ok(Value::Null));
         assert!(!is_asked(), "that run was killed, so the tray starts another");
         events.send(WindowEvent::Tray(State { is_busy: true, is_claiming: true, ..State::default() })).unwrap();
-        assert_eq!(asked(&events, try_again), Ok(Value::Null), "not refused as busy");
+        assert_eq!(asked(&events, try_again.clone()), Ok(json!(true)), "not refused as busy");
         assert!(is_asked());
+        let mut fabs = Storage::open(directory.join("storage.json")).unwrap();
+        fabs.set(RUN_KEY, json!({ "startedAt": 1, "waits": FAB })).unwrap();
+        assert_eq!(asked(&events, try_again), Ok(Value::Null), "Epic's is another");
+        assert!(!course::is_show_asked(&Storage::open(directory.join("storage.json")).unwrap()));
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

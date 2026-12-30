@@ -127,6 +127,11 @@ impl ServerPage {
                     "disconnect" => tell_tray("disconnect"),
                     // The tray then has this window show the other page (`run`).
                     "wideLayout" => super::set_wide(call["on"] == true, &data_dir).and_then(|()| tell_tray("connected")),
+                    // It is behind this window, if it is there already.
+                    "showStore" => {
+                        app.get_webview_window(STORE).iter().for_each(store_window::show);
+                        Ok(Value::Null)
+                    }
                     "desktop" => {
                         let windows: Vec<StoreWindow> = serde_json::from_value(call["windows"].clone()).map_err(|error| error.to_string())?;
                         let client = server.clone().map(Client::new).ok_or("no server")?;

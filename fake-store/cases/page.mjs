@@ -112,6 +112,12 @@ export const cases = [
         await visitor.picture("a captcha that a scheduled run met");
         await visitor.button("Try again").click();
         await visitor.panel();
+        // Put away, and asked for again in the same place.
+        await visitor.button("Hide").click();
+        await visitor.panel(false);
+        await visitor.page.locator(".health-status").click();
+        await visitor.button("Try again").click();
+        await visitor.panel();
         await visitor.clickOn(user, await user.window("Winter Signal"), "I am human");
         await visitor.reads("Last check, less than an hour ago: claimed: Winter Signal", RUN_MS);
         await visitor.panel(false);
@@ -139,6 +145,11 @@ export const cases = [
             // The button is grey until the server's picture is there.
             await user.click(shop, "Paste", 60_000);
             await computer.show("the captcha's window on a connected computer");
+            await user.leave(shop);
+            await user.gone("Winter Signal");
+            await user.click(window, "Needs captcha");
+            await user.click(window, "Try again");
+            await user.window("Winter Signal");
             await app.user.click(await app.user.window("Winter Signal"), "I am human");
             await user.reads(window, "Check finished: claimed: Winter Signal.", RUN_MS);
             await user.gone("Winter Signal");
