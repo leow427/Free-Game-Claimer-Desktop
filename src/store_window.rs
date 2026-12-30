@@ -242,12 +242,13 @@ fn is_empty(popup: &WebviewWindow) -> bool {
 /// In front of every app and kept there: Lootnap has no Dock icon to find a covered window by, and macOS may refuse to
 /// make an app active that the user did not just click.
 pub fn raise(window: &WebviewWindow) {
-    let _ = window.unminimize();
     // GNOME wants a token for it, which a click in the icon's menu comes without, but puts a window in front that is shown anew.
+    // Before `unminimize`, which only asks the desktop: GTK shows a window again as it was hidden, and until then that is minimized.
     #[cfg(target_os = "linux")]
     if !window.is_focused().unwrap_or(false) {
         let _ = window.hide();
     }
+    let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_visible_on_all_workspaces(true);
     let _ = window.set_always_on_top(true);

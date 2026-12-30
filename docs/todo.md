@@ -266,3 +266,6 @@ Solved, but each cost time and could again.
   every page on the same server could have opened the container's desktop.
 - An nginx `location` with an `error_page` of its own takes over none of the server's. The container's page answered 401 in place of leading to
   the login, because it had one for "Lootnap is starting".
+- On Linux a window that is hidden right after `unminimize` comes back minimized: that call only asks the desktop, and GTK remembers how the window was
+  when it was hidden. `raise` in `src/store_window.rs` therefore hides first. It was the other way round up to 0.4.2, so a window that the user had put
+  away often stayed away (7 of 9 tries in the container's test, Dec 30 2026). A Mac and Windows hide nothing there.
