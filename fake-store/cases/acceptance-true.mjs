@@ -168,7 +168,7 @@ export const cases = [
             await app.run({ storage: { "local:primeGamingCheck": true, "local:primeGamingClaimEpic": true } });
             app.start([], rested());
             const main = await app.user.window("Lootnap", 60_000);
-            await app.user.click(main, "Claim unfinished");
+            await app.user.click(main, "Needs you");
             await app.user.click(main, "Open");
             await until("Lootnap's own window for it", async () => (await app.user.windows()).some(({ process }) => process.name === "open"), 60_000);
             deepEqual(app.user.opened, []);

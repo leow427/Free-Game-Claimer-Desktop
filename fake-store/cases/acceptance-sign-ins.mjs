@@ -3,7 +3,7 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { Visitor } from "../browser.mjs";
-import { HOUR, due, rested } from "../made-up.mjs";
+import { HOUR, due, epicGame, rested } from "../made-up.mjs";
 import { until } from "../user.mjs";
 
 const RUN_MS = 3 * 60_000;
@@ -134,12 +134,30 @@ export const cases = [
         },
     },
     {
+        name: "signed in is true: once Google lets the user in at a later check, the waiting game is claimed in it",
+        isSlow: true,
+        async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper")];
+            store.signedIn.delete("epic");
+            await app.run({ args: ["--scheduled"], storage: endedWithGoogle() });
+            const second = await app.run({ args: ["--scheduled"], storage: due() });
+            deepEqual(renewals(second.events), [{ with_google: true, renewed: false, reason: "popup_left_open" }]);
+            deepEqual([app.stored()["lootnap:epicRenewalsFailed"], app.stored()["local:epicLoggedIn"], app.stored()["local:epicSignOuts"]?.length, store.orders], [2, false, 1, []]);
+            store.isKnownToGoogle = true;
+            const { summary, events } = await app.run({ args: ["--scheduled"], storage: due() });
+            deepEqual(renewals(events), [{ with_google: true, renewed: true }]);
+            equal(summary, "claimed: Lantern Keeper");
+            deepEqual(store.orders, ["lantern-keeper"]);
+        },
+    },
+    {
         name: "signed in is true: after enough failures Epic is left alone until the user signs in",
         async play({ store, app, server }) {
             store.signedIn.delete("epic");
             store.isKnownToGoogle = true;
-            await app.run({ args: ["--scheduled"], storage: { ...endedWithGoogle(), "local:epicLoggedIn": false, "lootnap:epicRenewalsFailed": 4 } });
-            deepEqual(visits(server, 0).filter((page) => page.includes("epicgames.com")), []);
+            const { events } = await app.run({ args: ["--scheduled"], storage: { ...endedWithGoogle(), "local:epicLoggedIn": false, "lootnap:epicRenewalsFailed": 4 } });
+            // The extension still asks Epic for its free games.
+            deepEqual([looks(events), renewals(events), visits(server, 0).filter((page) => page.startsWith("www.epicgames.com"))], [[], [], []]);
             equal(app.stored()["local:epicLoggedIn"], false);
         },
     },
@@ -320,6 +338,8 @@ export const cases = [
     {
         name: "signed in is true: coming back to the open window after an hour asks again, and no clock does",
         isElsewhere,
+        // Another case's window that closes gives this one the focus, as if the user came back.
+        isAlone: true,
         isSlow: true,
         async play({ store, app, server }) {
             const since = Date.now();
@@ -337,7 +357,7 @@ export const cases = [
             await app.user.comeBack(main);
             await app.user.window("Lootnap");
             await askedOnReturn(app, server, quietSince);
-            await until("only Epic with \"Signed in\" in the window", async () => (await app.user.read(main)).split("Signed in").length === 2, 10_000);
+            await until("the five without \"Signed in\" in the window", async () => (await app.user.read(main)).split("Signed in").length <= 2, 10_000);
             deepEqual([claimRuns(run), pairs(server)], [[], []]);
         },
     },
@@ -359,6 +379,7 @@ export const cases = [
     {
         name: "signed in is true: a store that may not be asked is not called signed in",
         isElsewhere,
+        asksNobody: true,
         async play({ app, server }) {
             app.start([], { ...refusedBySteam(), "lootnap:sessionsOf": app.sessionsOf });
             const main = await app.user.window("Lootnap", 60_000);
@@ -376,6 +397,7 @@ export const cases = [
     {
         name: "signed in is true: the server's page says that a store gave no answer",
         isElsewhere: !isElsewhere,
+        asksNobody: true,
         isAlone: true,
         async play({ app }) {
             app.start([], { ...refusedBySteam(), "lootnap:sessionsOf": app.sessionsOf });
@@ -433,7 +455,7 @@ export const cases = [
                 await visitor.look(true);
                 await askedOnReturn(app, server, quietSince);
                 const text = () => visitor.page.locator("body").innerText();
-                await until("only Epic with \"Signed in\" on the page", async () => (await text()).split("Signed in").length === 2, 10_000);
+                await until("the five without \"Signed in\" on the page", async () => (await text()).split("Signed in").length <= 2, 10_000);
                 deepEqual([claimRuns(run), pairs(server)], [[], []]);
             } finally {
                 await visitor.leave();

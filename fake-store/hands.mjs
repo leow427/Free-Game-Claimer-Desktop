@@ -39,7 +39,8 @@ export function page([hand, ...args]) {
             if (found) return true;
             // A page cannot reach into the captcha's frame, not even the test user's hands: the fake one clicks for them.
             const captchas = label === "I am human" ? all('iframe[src*="hcaptcha.com"]') : [];
-            const captcha = captchas.find((frame) => frame.getBoundingClientRect().width > 0 && isInReach(frame));
+            // One that is still loading would not hear it.
+            const captcha = captchas.find((frame) => frame.getBoundingClientRect().width > 0 && !("loading" in frame.dataset) && isInReach(frame));
             captcha?.contentWindow.postMessage("click", "*");
             return Boolean(captcha);
         },
