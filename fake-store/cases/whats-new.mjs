@@ -30,7 +30,7 @@ const afterUpdate = (name, seen, check) => ({
         await user.gone(MAIN);
         await user.choose("Open Lootnap");
         const again = await user.window(MAIN);
-        await user.reads(again, "Lantern Keeper");
+        await user.reads(again, "1 game claimed");
         ok(!(await user.read(again)).includes(TITLE), "it came back");
     },
 });
