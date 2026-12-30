@@ -96,7 +96,7 @@ const redeemPage = (isSignedIn) => page("Redeem a code", `<main id="app"><form d
 <script>(${redeemScript})(${JSON.stringify({ isSignedIn })})</script>`);
 
 /** `store`: { giveaway: null or { title, slug }, offers: Prime Gaming's, whose codes for GOG are redeemed here, signedIn, library, orders,
- * isRedeemDead: the page for codes never answers }. */
+ * isRedeemDead: the page for codes never answers, isBusy: the front page fails until somebody opens the site }. */
 export function gog(store) {
     const isSignedIn = () => store.signedIn.has("gog");
     const add = ({ slug }) => {
@@ -128,9 +128,11 @@ export function gog(store) {
         async "www.gog.com"({ method, url }) {
             const { giveaway } = store;
             switch (url.pathname) {
-                case "/": return redirect(`${HOST}/en/`);
+                case "/":
+                    store.isBusy = false;
+                    return redirect(`${HOST}/en/`);
                 case "/en":
-                case "/en/": return { html: home(store) };
+                case "/en/": return store.isBusy ? { status: 503, html: "" } : { html: home(store) };
                 case "/on_login_success": return redirect("/en");
                 case "/en/redeem": return store.isRedeemDead ? new Promise(() => {}) : { html: redeemPage(isSignedIn()) };
                 case "/userData.json": return { json: isSignedIn() ? { isLoggedIn: true, username: ACCOUNT.name } : { isLoggedIn: false } };

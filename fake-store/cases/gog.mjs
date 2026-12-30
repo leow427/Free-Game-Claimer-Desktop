@@ -46,6 +46,23 @@ export const cases = [
             deepEqual(store.orders, []);
         },
     },
+    // As on Dec 30 2026 at the real one: upstream asks for the list, gets a 503 and then reads it in a page of GOG's.
+    {
+        name: "GOG answers only in its own page, and has a game",
+        async play({ store, app }) {
+            [store.giveaway, store.isBusy] = [giveaway("Velvet Comet"), true];
+            equal((await app.run({ storage: GOG_ON })).summary, "claimed: Velvet Comet");
+            equal(app.stored()["local:gogHealth"].lastError.detail, "GOG's homepage answered 503");
+        },
+    },
+    {
+        name: "GOG answers only in its own page, and has no game",
+        async play({ store, app }) {
+            store.isBusy = true;
+            equal((await app.run({ storage: GOG_ON })).summary, "nothing to claim");
+            equal(app.stored()["local:gogHealth"].lastError.detail, "GOG's homepage answered 503");
+        },
+    },
     {
         name: "sign in to GOG, then claim",
         async play({ store, app }) {
