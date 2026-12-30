@@ -223,6 +223,16 @@ pub fn reported_sign_in(store: &Store, host: &str, entry: &Entry) -> Option<bool
     entry.value.as_bool().filter(|_| is_report)
 }
 
+/// After a scheduled run that asked no store, or not all: has those asked that it would have looked at.
+pub fn want_unasked(storage: &mut Storage, now: u64) -> io::Result<()> {
+    let is_unasked = |store: &&Store| {
+        let is_on = store.is_switched_on(storage) && !is_left_alone(store, storage, now);
+        needs_look(is_on, storage.get(&login_key(store)), seen_at(storage, store), false, LOOK_AFTER_MS, now)
+    };
+    let unasked: Vec<&Store> = UPSTREAM.stores.iter().filter(is_unasked).collect();
+    unasked.into_iter().try_for_each(|store| recheck::want(storage, store, now))
+}
+
 /// Runs page/epic-owned.ts in a look at a game's page.
 fn owned_script() -> Value {
     json!({ "id": "epicOwned", "matches": ["https://store.epicgames.com/*"], "allFrames": false })
@@ -683,6 +693,22 @@ mod tests {
         assert!(is_news(&json!(true), &json!(false)) && is_news(&Value::Null, &json!(false)));
         assert!(!is_news(&json!(false), &json!(false)), "the user knows");
         assert!(!is_news(&json!(false), &json!(true)) && !is_news(&json!(true), &Value::Null));
+    }
+
+    #[test]
+    fn a_scheduled_run_that_failed_has_the_stores_asked_that_it_would_have() {
+        let mut storage = storage(&[
+            ("local:gogCheck", json!(true)), ("local:indieGalaCheck", json!(true)), ("local:primeGamingCheck", json!(false)),
+            ("local:epicLoggedIn", json!(true)), ("local:steamLoggedIn", json!(false)), ("local:gogLoggedIn", json!(true)), ("local:primeGamingLoggedIn", json!(true)),
+            (SEEN_KEY, json!({ "epic": NOW - LOOK_AFTER_MS, "gog": NOW - LOOK_AFTER_MS + 1, "prime": 5 })),
+        ]);
+        let wanted = |storage: &Storage| UPSTREAM.stores.iter().filter(|store| recheck::is_wanted(storage, store)).map(|store| store.id.as_str()).collect::<Vec<_>>();
+        want_unasked(&mut storage, NOW).unwrap();
+        assert_eq!(wanted(&storage), ["epic"], "not Steam (signed out), GOG (just said so), IndieGala (never signed in) or Prime Gaming (off)");
+        storage.set("local:steamLoggedIn", json!(true)).unwrap();
+        storage.set(STEAM_REFUSED_KEY, json!(attempts::format_utc(NOW))).unwrap();
+        want_unasked(&mut storage, NOW).unwrap();
+        assert_eq!(wanted(&storage), ["epic"], "Steam is left alone for a day");
     }
 
     #[test]

@@ -26,7 +26,7 @@ pub const SIGN_IN_RECHECK_KEY: &str = "local:epicSignInRecheckAt";
 pub const WAS_SIGNED_IN_KEY: &str = "lootnap:epicWasSignedIn";
 /// Whether the user last signed in to Epic with Google. Epic ends such a sign-in after 8 hours and has no "Remember me" for it.
 pub const WITH_GOOGLE_KEY: &str = "lootnap:epicSignedInWithGoogle";
-/// How many renewals through Google have failed since Epic last knew the user. No value: none.
+/// How many renewals were begun since Epic last knew the user, and did not bring that back (`tries_after`). No value: none.
 pub const FAILED_KEY: &str = "lootnap:epicRenewalsFailed";
 /// After a failure so many runs try again: the network may have been gone, or Google in trouble. Then only the user can help.
 const MAX_RETRIES: u64 = 3;
@@ -50,6 +50,8 @@ const PRESS_GOOGLE: &str = r#"(() => {
 /// The page is open in `window`.
 pub struct Renewal {
     pub window: u64,
+    /// What `FAILED_KEY` was before it.
+    tries_before: u64,
     since: Instant,
     probed_at: Option<Instant>,
     /// Google is the known way in.
@@ -105,6 +107,8 @@ impl Host {
         let url = signin::sign_in_url(store, &self.storage);
         let is_with_google = *self.storage.get(WITH_GOOGLE_KEY) == true;
         self.log.record(&Event::RenewalStarted { store: attempts::EPIC.into(), with_google: is_with_google });
+        let tries_before = failures(&self.storage);
+        self.keep_tries(tries_at_start(tries_before));
         match self.open_window(url.as_str(), "Lootnap", false, &store.registrations(), None, is_with_google) {
             Ok(window) => {
                 self.tabs.get_mut(&window).expect("the tab is open").is_renewal = true;
@@ -122,6 +126,7 @@ impl Host {
                 let google_at = is_with_google.then(|| since + GOOGLE_AFTER);
                 self.renewal = Some(Renewal {
                     window,
+                    tries_before,
                     since,
                     probed_at: None,
                     is_with_google,
@@ -138,7 +143,7 @@ impl Host {
             Err(_) => {
                 let reason = Some(why_not(End::WindowGone, false, is_with_google, false, GooglePopup::None));
                 self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: false, reason });
-                self.count_failure(End::WindowGone, is_with_google);
+                self.keep_tries(tries_after(tries_before, End::WindowGone, is_with_google));
                 self.note_not_signed_in(kept);
             }
         }
@@ -161,7 +166,7 @@ impl Host {
         let reason = (!renewed).then(|| renewal.why_not(end));
         renewal.popups.rest().iter().for_each(|event| self.log.record(event));
         self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed, reason });
-        self.count_failure(end, renewal.is_with_google);
+        self.keep_tries(tries_after(renewal.tries_before, end, renewal.is_with_google));
         let Renewal { window, kept, seen, .. } = renewal;
         if end == End::CutOff {
             // Epic stays recorded as it was, and the run closes the windows.
@@ -180,8 +185,8 @@ impl Host {
         }
     }
 
-    fn count_failure(&mut self, end: End, is_with_google: bool) {
-        if let Err(error) = count_failure(&mut self.storage, end, is_with_google) {
+    fn keep_tries(&mut self, tries: u64) {
+        if let Err(error) = keep_tries(&mut self.storage, tries) {
             let _ = writeln!(io::stderr(), "lootnap: could not save {FAILED_KEY}: {error}");
         }
     }
@@ -331,7 +336,7 @@ pub fn is_google_sign_in(popup: &Url) -> bool {
 }
 
 /// Whether the renewal has worked, by what its page shows. "Signed out" says nothing: the page may still move on.
-fn shows_signed_in(page: &PageState) -> bool {
+pub fn shows_signed_in(page: &PageState) -> bool {
     page.origin == EPIC_STORE && page.signed_in == Some(true)
 }
 
@@ -353,11 +358,23 @@ fn failures(storage: &Storage) -> u64 {
     storage.get(FAILED_KEY).as_u64().unwrap_or(0)
 }
 
-/// Only where Google is the known way in, which asks nothing of the user: any other needs them.
-fn count_failure(storage: &mut Storage, end: End, is_with_google: bool) -> io::Result<()> {
-    if is_with_google && matches!(end, End::TimedOut | End::WindowGone) {
-        storage.update(FAILED_KEY, |storage| json!(failures(storage) + 1))?;
+/// The count while one goes on. A process that is killed in it leaves this, so the next run that claims tries again.
+fn tries_at_start(before: u64) -> u64 {
+    before + 1
+}
+
+/// The count once it has ended. One that was cut off, by a click of the user's maybe, uses none up, but the next run that claims tries again. Only Google's way fails for now: it asks nothing of the user, while any other needs them.
+fn tries_after(before: u64, end: End, is_with_google: bool) -> u64 {
+    match end {
+        End::Renewed => 0,
+        End::CutOff => before.max(1),
+        End::TimedOut | End::WindowGone if is_with_google => before + 1,
+        End::TimedOut | End::WindowGone => 0,
     }
+}
+
+fn keep_tries(storage: &mut Storage, tries: u64) -> io::Result<()> {
+    storage.set(FAILED_KEY, if tries == 0 { Value::Null } else { json!(tries) })?;
     Ok(())
 }
 
@@ -372,7 +389,7 @@ pub fn may_renew(storage: &Storage) -> bool {
     was_signed_in(storage) && failures(storage) <= MAX_RETRIES
 }
 
-/// Whether a run looks at Epic although that is recorded as signed out: a renewal through Google failed, and may work by now.
+/// Whether a run looks at Epic although that is recorded as signed out: a renewal through Google failed, and may work by now, or one was cut off.
 pub fn is_tried_again(storage: &Storage, trigger: Trigger) -> bool {
     let is_claiming = matches!(trigger, Trigger::Scheduled | Trigger::ClaimNow);
     is_claiming && (1..=MAX_RETRIES).contains(&failures(storage))
@@ -393,7 +410,7 @@ pub fn is_signed_out(storage: &Storage) -> bool {
     *recorded == false || recorded.is_null() && has_failed(storage)
 }
 
-/// A renewal has failed since Epic last knew the user. So only Epic's own word ends "signed out".
+/// A renewal has failed or was cut off since Epic last knew the user. So only Epic's own word ends "signed out".
 pub fn has_failed(storage: &Storage) -> bool {
     failures(storage) > 0
 }
@@ -473,7 +490,9 @@ mod tests {
         storage.set(EPIC_LOGIN_KEY, json!(false)).unwrap();
         assert!(may_renew(&storage) && !is_tried_again(&storage, Trigger::Scheduled), "signed out before Lootnap counted, or by the user");
         for count in 1..=4 {
-            count_failure(&mut storage, if count == 2 { End::WindowGone } else { End::TimedOut }, true).unwrap();
+            let end = if count == 2 { End::WindowGone } else { End::TimedOut };
+            let tries = tries_after(failures(&storage), end, true);
+            keep_tries(&mut storage, tries).unwrap();
             assert_eq!(storage.get(FAILED_KEY), count);
             for trigger in [Trigger::Scheduled, Trigger::ClaimNow] {
                 assert_eq!(is_tried_again(&storage, trigger), count <= 3, "{count}");
@@ -519,14 +538,35 @@ mod tests {
     }
 
     #[test]
+    fn a_renewal_that_did_not_get_to_its_end_is_tried_again() {
+        for is_with_google in [true, false] {
+            let mut storage = empty();
+            storage.set(EPIC_LOGIN_KEY, json!(false)).unwrap();
+            storage.set(WAS_SIGNED_IN_KEY, json!(true)).unwrap();
+            // As it begins. Then the process is killed.
+            keep_tries(&mut storage, tries_at_start(0)).unwrap();
+            assert!(is_tried_again(&storage, Trigger::Scheduled) && may_renew(&storage), "killed");
+            keep_tries(&mut storage, tries_after(0, End::CutOff, is_with_google)).unwrap();
+            assert!(is_tried_again(&storage, Trigger::Scheduled), "stopped");
+        }
+        let killed = (0..4).fold(0, |tries, _| tries_at_start(tries));
+        assert_eq!(killed, MAX_RETRIES + 1, "one that crashes Lootnap each time ends too");
+        let clicked_away = (0..9).fold(0, |tries, _| tries_after(tries, End::CutOff, true));
+        assert_eq!(clicked_away, 1, "but not for clicks of the user's that ended it");
+        assert_eq!(tries_after(2, End::CutOff, true), 2);
+    }
+
+    #[test]
     fn only_a_failure_of_googles_way_counts() {
+        assert_eq!(tries_after(0, End::TimedOut, false), 0);
+        assert_eq!(tries_after(1, End::TimedOut, false), 0, "it was cut off before, and has now had its try");
+        assert_eq!(tries_after(2, End::Renewed, true), 0);
+        assert_eq!((tries_after(0, End::TimedOut, true), tries_after(2, End::WindowGone, true)), (1, 3));
         let mut storage = empty();
-        count_failure(&mut storage, End::TimedOut, false).unwrap();
-        count_failure(&mut storage, End::CutOff, true).unwrap();
-        count_failure(&mut storage, End::Renewed, true).unwrap();
+        keep_tries(&mut storage, 2).unwrap();
+        assert_eq!(storage.get(FAILED_KEY), 2);
+        keep_tries(&mut storage, 0).unwrap();
         assert_eq!(storage.get(FAILED_KEY), &Value::Null);
-        count_failure(&mut storage, End::TimedOut, true).unwrap();
-        assert_eq!(storage.get(FAILED_KEY), 1);
     }
 
     #[test]

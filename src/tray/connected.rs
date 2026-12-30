@@ -17,6 +17,8 @@ use crate::window::Word;
 
 /// Questions without an answer, one every half a minute (INTERVAL in src/server/watch.rs), until the menu says that the server is away.
 const MISSES_SHOWN: u32 = 3;
+/// So old, the last answer says nothing of now: this computer slept.
+const STALE_MS: u64 = 2 * 60_000;
 /// Until the user gets a notification: 12 hours of them.
 const MISSES_TOLD: u32 = 12 * 60 * 2;
 /// Between two times that a count of them is stored: a computer that is on for some hours a day has to get there too.
@@ -65,6 +67,11 @@ impl Memory {
         self.misses = self.misses.saturating_add(1);
     }
 
+    /// A time ahead of now means that the clock was set back.
+    fn is_stale(&self, now: u64) -> bool {
+        self.heard_at.is_some_and(|at| now.saturating_sub(at) > STALE_MS)
+    }
+
     fn is_lost(&self) -> bool {
         self.misses >= MISSES_SHOWN
     }
@@ -110,6 +117,8 @@ pub struct Connected {
     status: Option<Status>,
     /// Why it did not answer the last time.
     trouble: Option<Trouble>,
+    /// See `Memory::is_stale`, at the last look.
+    was_stale: bool,
 }
 
 impl Connected {
@@ -118,7 +127,7 @@ impl Connected {
             Connection::To(server) => Some(Watch::start(server.clone())),
             Connection::Damaged => None,
         };
-        Connected { connection, watch, status: None, trouble: None }
+        Connected { connection, watch, status: None, trouble: None, was_stale: false }
     }
 
     fn view(&self, memory: &Memory, start_at_login: Option<bool>, is_muted: bool, now: u64) -> View {
@@ -142,14 +151,14 @@ impl Connected {
                 let first = [format!("No connection to {name}"), trouble.to_string()];
                 View { status: first.into_iter().chain(heard).chain([nothing_claimed.into()]).collect(), needs_user: true, ..own }
             }
-            (.., Some(Status { menu, .. })) => View {
+            (.., Some(Status { menu, .. })) if !memory.is_stale(now) => View {
                 status: [format!("Connected to {name}")].into_iter().chain(menu.status.iter().map(|line| with_servers_clock(line))).collect(),
                 start_at_login,
                 is_muted,
                 server: own.server,
                 ..menu.clone()
             },
-            (.., None) => View { status: vec![format!("Connecting to {name}…")], ..own },
+            _ => View { status: vec![format!("Connecting to {name}…")], ..own },
         };
         if is_muted {
             view.status.push("Notifications are off, so Lootnap can't tell you when it needs you".into());
@@ -182,6 +191,11 @@ impl Tray {
                 }
             };
         }
+        let is_stale = self.settings.server.is_stale(now);
+        if is_stale && !connected.was_stale {
+            connected.watch.iter().for_each(Watch::ask_again);
+        }
+        connected.was_stale = is_stale;
         let view = connected.view(&self.settings.server, self.start_at_login, self.are_notices_denied, now);
         let lost = self.settings.server.notice(connected.trouble.as_ref());
         for notice in notices {
@@ -413,7 +427,7 @@ mod tests {
 
     fn connected(status: Option<Status>, trouble: Option<Trouble>) -> Connected {
         let server = serde_json::from_value(json!({ "host": "nas", "port": 5800, "key": "" })).unwrap();
-        Connected { connection: Connection::To(server), watch: None, status, trouble }
+        Connected { connection: Connection::To(server), watch: None, status, trouble, was_stale: false }
     }
 
     #[test]
@@ -426,7 +440,7 @@ mod tests {
         assert_eq!(view(connected(None, None), &Memory::default()).status, ["Connecting to nas:5800…"]);
 
         let away = || Some(Trouble::Away("x".into()));
-        let once = view(connected(Some(status(&[])), away()), &Memory { misses: 1, ..lost.clone() });
+        let once = view(connected(Some(status(&[])), away()), &Memory { misses: 1, heard_at: Some(NOW - 60_000), ..Memory::default() });
         assert_eq!(once.status, ["Connected to nas:5800", "Last run"], "one lost answer is nothing");
         let gone = view(connected(Some(status(&[])), away()), &lost);
         let expected = ["No connection to nas:5800", "The server does not answer (x)", "Last heard from it 2 hours ago", "This computer claims nothing meanwhile"];
@@ -436,8 +450,24 @@ mod tests {
         let offline = view(connected(None, Some(Trouble::Offline)), &lost);
         assert!(!offline.needs_user && offline.status == ["This computer is offline"]);
         assert!(view(connected(None, Some(Trouble::Removed)), &Memory::default()).needs_user);
-        let damaged = Connected { connection: Connection::Damaged, watch: None, status: None, trouble: None };
+        let damaged = Connected { connection: Connection::Damaged, watch: None, status: None, trouble: None, was_stale: false };
         assert!(damaged.view(&Memory::default(), None, true, NOW).status.len() == 3);
+    }
+
+    #[test]
+    fn after_a_sleep_the_menu_does_not_say_what_the_server_said_before_it() {
+        let shown = |heard_at: u64, misses: u32, trouble: Option<Trouble>| {
+            let memory = Memory { heard_at: Some(heard_at), misses, ..Memory::default() };
+            connected(Some(status(&[])), trouble).view(&memory, Some(true), false, NOW).status
+        };
+        let away = || Some(Trouble::Away("x".into()));
+        let hours = 8 * 60 * 60_000;
+        assert_eq!(shown(NOW - hours, 0, None), ["Connecting to nas:5800…"]);
+        assert_eq!(shown(NOW - hours, 1, away()), ["Connecting to nas:5800…"], "the network is not back yet");
+        assert_eq!(shown(NOW - hours, MISSES_SHOWN, away())[0], "No connection to nas:5800");
+        for heard_at in [NOW - STALE_MS, NOW + hours] {
+            assert_eq!(shown(heard_at, 0, None), ["Connected to nas:5800", "Last run"], "{heard_at}");
+        }
     }
 
     #[test]

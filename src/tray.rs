@@ -552,6 +552,16 @@ impl Tray {
             if asks_the_stores(&child.asked.args) {
                 self.last_look = Some(child.started);
             }
+            if is_check_done(&child.asked.args, code) {
+                let asked = Storage::open(self.data_dir.join("storage.json")).and_then(|mut storage| {
+                    let now = now_ms();
+                    let is_coming = schedule::alarms(storage.get(ALARMS_KEY)).iter().any(|alarm| alarm.is_due(now));
+                    if has_asked_nobody(code, is_coming) { sign_ins::want_unasked(&mut storage, now) } else { Ok(()) }
+                });
+                if let Err(error) = asked {
+                    eprintln!("lootnap: could not have the stores asked after a run that failed: {error}");
+                }
+            }
             if child.asked.what == UPDATING {
                 self.settings.looked_for_update = Some(update::counts_from(code, now_ms()));
                 self.save_settings();
@@ -1122,6 +1132,12 @@ fn is_check(args: &[String], is_looking: bool) -> bool {
     is_whole && is_looking
 }
 
+/// Whether the stores are to be asked by a run of their own after a scheduled one that ended with that exit code. `is_coming`: the same check is due
+/// already, so it starts again within minutes (`schedule::is_run_due`).
+fn has_asked_nobody(code: Option<i32>, is_coming: bool) -> bool {
+    (code == Some(1) || has_died(code)) && !is_coming
+}
+
 /// Also the first look-up of the games.
 fn is_claim_run(what: &str) -> bool {
     ![SIGN_IN, STORE, UPDATING, ELSEWHERE, SIGN_INS].contains(&what)
@@ -1351,6 +1367,14 @@ mod tests {
         }
         assert!(!is_done(&["claim", "--scheduled"], Some(EXIT_BUSY)), "it never had the webview");
         assert!(!is_done(&["update"], Some(0)));
+    }
+
+    #[test]
+    fn after_a_scheduled_run_that_failed_the_stores_are_asked_by_themselves() {
+        assert!(has_asked_nobody(Some(1), false), "its next try is an hour away or more");
+        assert!(has_asked_nobody(None, false) && has_asked_nobody(Some(101), false), "it died, and only the start of Lootnap brings a check");
+        assert!(!has_asked_nobody(None, true), "the check comes again within 15 minutes");
+        assert!(!has_asked_nobody(Some(0), false));
     }
 
     #[test]

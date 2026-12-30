@@ -285,8 +285,8 @@ none → resting (24 h, or 3 h for Epic near the end) → due
 ruled out | available → running (60 s) → reloading → over. No hazard proven; [the design](renew-epic-sign-in.md) names most moves.
 
 Since Dec 30 2026 it also has a state that lasts from run to run, `lootnap:epicRenewalsFailed`: none → failed 1 to 3 times (each run that claims
-tries again, and claims the game that waits) → 4 (left alone) → none, once Epic knows the user. A run that ends in the middle of it counts for nothing. Until then such
-an end could record "signed out".
+tries again, and claims the game that waits) → 4 (left alone) → none, once Epic knows the user. The count goes up as a renewal starts, so that a
+killed process leaves it. A run that ends in the middle of one uses no try up, but the next run tries again.
 
 #### F14
 **The Epic account's link at Amazon.** Implicit: `needs_link`, then `lootnap:epicLinkPage` (`src/claim/link.rs:12-46`).

@@ -27,11 +27,14 @@ A run of its own does it, `lootnap claim --sign-ins`, which the tray starts:
 | The window, or a page of the server's, is opened | Those whose last "signed in" is 2 minutes old or more, once |
 | The user comes back to one that is open | Those whose last "signed in" is over an hour old at that moment |
 | A store was just switched on, or its sign-in window closed without a word | That store, at once, if it is not known to be signed in |
+| A scheduled run failed, or died with no check to come soon | Those it would have looked at, once |
 | Never otherwise | An open window asks nobody by itself, however long it is open |
 
 - **The owner's decisions of Dec 30 2026.** While nobody looks, the stores are asked each time Lootnap claims by itself, on the schedule the user has
   set: every 6 hours unless they chose otherwise. That run looks at every store without a proof of the last 30 minutes. With an hour chosen, a run starts
   every hour only for upstream to say "not yet", and that one asks no store. With Claim automatically off nobody asks. And there is no timer.
+- **A scheduled run that fails** tries again an hour later at the soonest, so the tray has the stores asked at once (`sign_ins::want_unasked`). One that is killed or
+  crashes comes again within 15 minutes and looks then, unless checks come only at Lootnap's start. A look that fails asks for no other.
 - **What is due stays due until it was tried once:** offline, while another run goes on, or after a click that ended the run. A try without an answer is not repeated.
   Coming back again asks again, but not within 2 minutes of the last try.
 - The run asks only the stores the tray names (`lootnap claim --sign-ins epic gog`). A proof from upstream or a store's page counts.
@@ -48,7 +51,7 @@ A run of its own does it, `lootnap claim --sign-ins`, which the tray starts:
 - Lootnap's own window has the focus again, on every system, or is shown from the menu. On macOS also when its page can be seen again after it was covered,
   minimized or on another desktop.
 - A page of the server's, in a browser or in a connected computer's window, says so itself when it can be seen again or its window has the
-  focus. Without a network right after a sleep, it says so once it is connected.
+  focus. A connected computer also passes on the system's focus, as for Lootnap's own window. Without a network right after a sleep, it says so once it is connected.
 - The computer wakes with the window or page in front all along: no system calls that focus or visible, so both compare the clocks for it.
 - A page that only connects anew, after a lost connection or an update of the server's process, is neither.
 - The window of a store on a connected computer is no opening either. The server asks the stores, never the connected computer.

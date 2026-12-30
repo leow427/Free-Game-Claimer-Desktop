@@ -25,7 +25,7 @@ sign-in started it (6).
    sign-in window and passes the kept message on, as it would have at once before. Upstream records "signed out" and forgets
    the attempt. Its answer closes the claim tab: the page would have asked for that next, but is gone. Upstream then stops, and
    the tray asks the user to sign in.
-   A run that ends meanwhile, or is stopped, has not failed to renew it: nothing is counted or recorded as signed out, and the next run
+   A run that ends meanwhile, or is stopped, has not failed to renew it: no failure is counted, and the next run
    tries the renewal, and the game, again.
 5. Not at all before a claim run has once started with Epic signed in (`lootnap:epicWasSignedIn`) or claimed a game there, and before
    `lootnap:signInsSeen` has an entry for Epic: a new user who starts a claim before signing in would wait a minute for nothing.
@@ -35,14 +35,19 @@ sign-in started it (6).
    in. Not renewed, it is recorded as signed out.
 7. Once per run. A second `epicClaimSignedOut`, also after a renewal that seemed to work, is passed on at once.
 
-**One failure is not the end** (Dec 30 2026). The network may have been gone in that minute. `lootnap:epicRenewalsFailed` counts the renewals that
-failed although Google is the known way in. While it is 1 to 3, each run that claims tries again, although Epic is recorded as signed out. If a game
+**One failure is not the end** (Dec 30 2026). The network may have been gone in that minute. `lootnap:epicRenewalsFailed` counts the renewals
+through Google that did not bring Epic back. While it is 1 to 3, each run that claims tries again, although Epic is recorded as signed out. If a game
 waits, upstream opens its page: it does so by itself every 12 hours, and Lootnap clears its time of the last such check
 (`local:epicSignInRecheckAt`) as the run begins. That page leads to the renewal as in 1, and the game is claimed in the same run. If none waits,
 Lootnap looks at Epic once upstream is done, as in 6. It is one try per run either way. After the fourth failure Lootnap leaves Epic alone until the user signs in. Any
 proof that Epic knows the user takes the count back, and so does a sign-in in a window of theirs. The user is asked once, after the first failure,
 and the sign-out counts once. Runs that only ask the stores do not try again, nor does an hourly one that comes too early for upstream.
 Upstream forgets "signed out" right before it opens that page. If the page says nothing, or the run is cut off or killed, it is put back.
+
+The count goes up as a renewal starts, and back when it works. So a process that is killed in it leaves its try counted, and the next run that claims
+tries again; one that crashes Lootnap each time ends after four. A renewal that the host itself ends, after a click of the user's or as the run fails, uses no
+try up, but leaves the count at 1 at least, or Epic would stay "signed out" with nobody trying. That goes for other ways in than Google too: they
+get that one try, and a real failure sets their count to 0.
 
 Without Google as the way in nothing is tried again: scheduled runs open no Epic page while the store is recorded as signed out, but for upstream's
 own check with a claim tab, every 12 hours at most.
@@ -83,11 +88,14 @@ Epic ends such a sign-in after 8 hours, and its page has no "Remember me" for it
 sign-in in the same webview lasts for years, though, and the Google button then leads through without a question.
 
 - **Who:** the sign-in window notes in `lootnap:epicSignedInWithGoogle` when Epic's popup to Google closed itself and the user was signed
-  in. Another service's popup that closed itself takes the note back. So does signing in without any, unless Epic led on within 20 s: then it still
-  knew the user. Popups that are not of Epic's sign-in page (`/id/login/<service>/…`) say nothing. For anybody else the
-  button is never pressed: Google may know them under another Epic account.
-- **Changing the account** in a window that was opened to look around counts as well: the page has said "signed out", and then Epic's sign-in page
-  was there for over 20 s before the user was signed in.
+  in. Another service's popup that closed itself takes the note back. Popups that are not of Epic's sign-in page (`/id/login/<service>/…`) say
+  nothing. For anybody else the button is never pressed: Google may know them under another Epic account.
+- **How long the user was at Epic's sign-in page** says the rest (`src/signin/way_in.rs`, since Dec 30 2026 for Fab's window too). Over 20 s there without a popup: they signed in
+  another way, and the note goes. Less: Epic still knew them, and the note stays. The time adds up, but not while the page shows a check or a captcha or a
+  popup is open, nor while the window is at Fab or a slow store page. It starts anew when a popup has closed itself: over 40 s after Google's, Epic did not
+  take that account, and the user went on without it. At the first real sign-in it was 14 s. A wrong "yes" costs four silent tries, a wrong "no" ends the renewal
+  for good, so whatever is in doubt changes nothing.
+- **Changing the account** in a window that was opened to look around counts as well: that time counts once the page has said "signed out".
 - **When:** 10 s after the page opened, since a sign-in that Epic remembers leads on by itself within 9 s. Once per run, and only
   while the page shows neither a security check nor a captcha.
 - **How:** `PRESS_GOOGLE` clicks `#login-with-google`, on `https://www.epicgames.com/id/login` only. The popup it opens is the one a
