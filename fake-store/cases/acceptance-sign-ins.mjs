@@ -111,7 +111,7 @@ export const cases = [
         isElsewhere,
         async play({ store, app }) {
             store.signedIn.delete("epic");
-            app.start([], { ...due(), "local:epicLoggedIn": true });
+            app.start([], { ...due(), "local:epicLoggedIn": true, "lootnap:sessionsOf": app.sessionsOf });
             const main = await app.user.window("Lootnap", 60_000);
             // The app starts the check that is due by itself.
             await until("Epic Games signed out in the menu", async () => (await app.user.menu()).some(({ label }) => label.includes("Signed out, choose Sign in: Epic Games")), RUN_MS, 1000);

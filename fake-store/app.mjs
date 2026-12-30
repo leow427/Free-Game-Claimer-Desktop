@@ -16,6 +16,7 @@ const PREFIX = "lootnap-fake-store-";
 const OTHER_DISPLAY = ":9";
 const { version: upstreamVersion } = JSON.parse(
     readFileSync(join(import.meta.dirname, "..", "upstream", "wxt-dev-wxt", "package.json"), "utf8"));
+const { identifier } = JSON.parse(readFileSync(join(import.meta.dirname, "..", "tauri.conf.json"), "utf8"));
 
 const apps = new Set();
 
@@ -100,6 +101,11 @@ export class App {
     /** Only while no process of the app runs. */
     store(values) {
         writeFileSync(this.#file(), JSON.stringify({ ...this.stored(), ...values }));
+    }
+
+    /** Whose sign-ins it records. At its start the app with its icon forgets those of another (src/sessions.rs). */
+    get sessionsOf() {
+        return process.platform === "darwin" ? this.name : identifier;
     }
 
     environment() {
