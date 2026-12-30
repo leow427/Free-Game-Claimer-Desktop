@@ -9,7 +9,8 @@ const RELEASE = "0.4.3";
 const NEWS = [
     'A captcha during a check? Press "Try again" in its warning, and you can solve it right away.',
     '"Could not check GOG" only shows when GOG really didn\'t answer.',
-    "On Linux, Lootnap's windows come up every time, also after you minimized them.",
+    "Epic wants a code when you use Google? Lootnap now tells you, and no longer sets off one after the other.",
+    "On Linux, Lootnap's windows come up in front of the others, also after you minimized them.",
 ];
 
 // The page's first values, from Rust.
