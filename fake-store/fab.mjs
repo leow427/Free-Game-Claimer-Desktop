@@ -41,7 +41,8 @@ function details(asset) {
 
 /** `store`: { fabAssets, signedIn: a Set of store ids, hasFabTerms: the account has accepted Fab's licence agreement, library, orders,
  * clicks }. An asset, apart from slug, title, uid and id, may have: isFree (Fab adds it without a checkout), price in cents (what
- * the checkout asks for it), captchaMs and saysThanks as in epic.mjs. `fabAdded`: the slugs Fab added without one. */
+ * the checkout asks for it), captchaMs and saysThanks as in epic.mjs. `fabAdded`: the slugs Fab added without one.
+ * `isFabRenewedByItsPage`: loading Fab's own page signs the user in again. */
 export function fab(store) {
     const byUid = (uid) => store.fabAssets.find((asset) => asset.uid === uid);
     // Epic's checkout knows an asset by either of its ids.
@@ -56,6 +57,7 @@ export function fab(store) {
                 if (store.signedIn.has("epic")) store.signedIn.add("fab");
                 return redirect(FREE_PAGE);
             }
+            if (pathname === FREE_PAGE && store.isFabRenewedByItsPage) store.signedIn.add("fab");
             if (pathname === FREE_PAGE) return { html: page("Limited-Time Free", "<h1>Limited-Time Free</h1>") };
             if (pathname === "/payment/web/purchase") {
                 const asset = ofOffer(url.searchParams.get("offers"));

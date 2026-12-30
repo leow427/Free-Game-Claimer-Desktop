@@ -36,6 +36,8 @@ export const cases = [
             equal(app.stored()["local:epicLoggedIn"], false);
             deepEqual(looks(events), [["Epic Games", false]]);
             equal(events.find(({ event }) => event === "renewal_ended")?.renewed, false);
+            // The extension's own count, which leads to its hint that Epic keeps signing the user out.
+            equal(app.stored()["local:epicSignOuts"]?.length, 1);
             ok(!events.some(({ event }) => event === "window_shown"), "a window came up");
         },
     },
@@ -58,6 +60,16 @@ export const cases = [
             await app.run({ args: ["--scheduled"], storage: { ...due(), ...allSignedIn() } });
             deepEqual(recorded(app), { epic: false, steam: false, gog: false, indiegala: false, prime: false, fab: false });
             deepEqual(pairs(server), []);
+        },
+    },
+    {
+        name: "signed in is true: Fab's own page brings its sign-in back",
+        async play({ store, app }) {
+            store.signedIn.delete("fab");
+            store.isFabRenewedByItsPage = true;
+            const { events } = await app.run({ args: ["--scheduled"], storage: { ...due(), "local:epicLoggedIn": true, "local:fabCheck": true, "local:fabLoggedIn": true } });
+            equal(app.stored()["local:fabLoggedIn"], true);
+            deepEqual(looks(events).filter(([store]) => store === "Fab"), [["Fab", true]]);
         },
     },
     {
