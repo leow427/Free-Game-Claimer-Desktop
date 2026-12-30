@@ -2,7 +2,8 @@
 
 Lootnap claims free games for you from Epic Games, Steam, GOG, IndieGala and Prime Gaming, and free assets from Fab. It sits
 in the menu bar of your Mac, or beside the clock on Windows and Linux, and works in the background. It needs no browser
-extension and no open browser, so it's also for people who use Safari.
+extension and no open browser, so it's also for people who use Safari. It can also run on
+[a server at home](#on-a-server-at-home-with-docker), which you then see and control from your computer.
 
 <img src="docs/images/free-games.png" width="300" alt="Lootnap's window with this week's free games">
 
@@ -21,8 +22,9 @@ list of apps shows the old name until you install the new `.deb` yourself.
 **Mac** (macOS 14 or newer, Apple silicon or Intel): open the `.dmg` and drag Lootnap into your Applications folder.
 
 The versions for **Windows and Linux are early test versions**. So far Lootnap has claimed a free add-on on Steam on each of them. On
-Windows it has also claimed a game on Epic and a Prime Gaming game for GOG, both by itself. Everything else hasn't been tested there
-with a real claim. If you try one, [let me know how it went](https://github.com/leow427/Lootnap/issues)!
+Windows it has also claimed a game on Epic and a Prime Gaming game for GOG, both by itself, and in Docker, which is Linux too, it has done
+the same. Everything else hasn't been tested there with a real claim. If you try one,
+[let me know how it went](https://github.com/leow427/Lootnap/issues)!
 
 **Windows 11:** open the file that ends in `-setup.exe`. Windows will say "Windows protected your PC", because Lootnap has no
 certificate yet. Choose **More info**, then **Run anyway**. Your browser may ask if you want to keep the file too. If there is no
@@ -77,15 +79,17 @@ up before Dec 30 2026, do it once now: that one doesn't update itself yet.
 
 Lootnap on your Mac or PC can show your server and control it. It then **claims nothing itself**, not even while the server is off.
 
+Both need Lootnap 0.4.0 or newer. If you set up the server before Dec 30 2026, build it anew first, as above.
+
 1. On the server's page, choose Settings and **Add a computer**, and copy the link. It works once and for ten minutes.
 2. In Lootnap on your computer, choose Settings and **Use a Lootnap server**, and paste it.
 
 Lootnap looks as before, but its window and the gift box's menu now show and control your server. **Wide layout** at the end of Settings shows
-it as a browser does. If the server doesn't answer, the menu says so, and
-after half a day you get a notification. Away from home it works as far as the server's address does, with Tailscale for example. To
-go back, choose **Disconnect** at the end of Settings, or in the menu while the server doesn't answer. Is a computer lost
-or sold? Choose Remove next to it on the server's page. **This is new** and has only
-been used with one Mac and one server so far. The server needs an image from Dec 30 2026 or later.
+it as a browser does. If the server doesn't answer, the menu says so, and after half a day you get a notification. Away from home it works as
+far as the server's address does, with Tailscale for example.
+
+To go back, choose **Disconnect** beside your server at the end of Settings, or in the menu while the server doesn't answer. Is a computer lost
+or sold? Choose Remove next to it on the server's page. **This is new** and has only been used with one Mac and one server so far.
 
 ## Use
 
@@ -108,8 +112,8 @@ Your computer has to be awake and you have to be logged in to it. A check missed
 
 **Sign in with your email and password,** at Steam with your account name. "Sign in with Google" opens as well; if it doesn't let you in, use your
 password. Epic forgets a sign-in with Google after 8 hours. Since 0.4.0 Lootnap then signs in through Google again by itself, and tells you if Epic or
-Google asks for more. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is a way to
-get one.
+Google asks for more. Did you sign in before 0.4.0? Do it once more, so that it can. Apple, Facebook, console accounts and passkeys are not
+tested. No password yet? "Forgot password" on the store's page is a way to get one.
 
 **The menu** also has Claim now, the result of the last run, Claim automatically, which you can turn off for a while, and Open
 store, which lets you look around in a store with Lootnap's sign-in. If you quit while Lootnap claims, it finishes that run first.

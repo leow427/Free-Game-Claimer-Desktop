@@ -101,8 +101,6 @@ Claim now and scheduled runs include it from then on.
   Then Windows, and a tailnet's address.
 - [ ] **Publish the container's image** (**owner** decides), built anew every week for the browser engine's fixes. Until then the compose
   file builds it on the user's server. Lootnap itself is updated without it.
-- [ ] **See a container update itself from a real release** ([container.md](container.md#7-lootnap-updates-itself)): the first after 0.3.0. The owner's own
-  has to be built anew once before that (**owner** decides when).
 - [ ] **Epic's "Verify you are human" on Linux** (**owner**, by hand): its sign-in page showed it once in Lootnap's window and the form the other time. If
   it cannot be passed there, Epic does not work on Linux.
 - [ ] **A sign-in window behind the main window on Linux desktops other than GNOME.** Openbox leaves it there, seen in the fake store's
