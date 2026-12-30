@@ -32,9 +32,10 @@ it only when a captcha or a store needs them; and when updates reach them. What 
   ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
   once. Questions 1 and 2 below are what is not known yet.
-- [ ] **See a sign-in with Google renewed at the real Epic** ([what it does](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)). The owner signed
-  in with Google on the server on Dec 30 2026 at 11:43 UTC, in a version that has it; the first run or look more than 8 hours later should log `google_pressed` and
-  `renewal_ended` with `renewed: true`. [The try before that](plan.md#a-sign-in-with-google-ends-after-8-hours-dec-29-2026) could not work. Open is whether Epic's store shows its security check again, which a hidden window cannot pass.
+- [ ] **See a sign-in with Google renewed at the real Epic** ([what it does](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)). It needs an account of
+  which Epic wants no code. The owner's gets one by text each time, so [the try of Dec 30 2026](plan.md#a-sign-in-with-google-ends-after-8-hours-dec-29-2026) failed.
+- [ ] **See Epic's page for a code in the log** ([why](renew-epic-sign-in.md#epic-wants-a-code-dec-30-2026)). Its path and field are known from other projects
+  only. The next time somebody signs in to Epic with a code, there should be a `page` line with `/id/login/mfa`.
 - [ ] **See whether the front pages of Steam and GOG renew a sign-in by themselves** ([signed-in.md](signed-in.md)). That a look finds an ended sign-in was seen at
   the real Epic on Dec 30 2026 at 10:46 UTC, on the owner's server: `signed_in`: false after 8 s.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.

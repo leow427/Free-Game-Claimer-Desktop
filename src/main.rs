@@ -293,10 +293,12 @@ mod tests {
         let lock = try_lock(&data_dir, "webview.lock").unwrap();
         assert!(is_held(&data_dir, "webview.lock"));
         drop(lock);
-        // A program that another test starts at this moment has a copy of the file until it runs.
-        wait_for_lock(&data_dir, "webview.lock");
-        assert!(!is_held(&data_dir, "webview.lock"));
-        assert!(try_lock(&data_dir, "webview.lock").is_some(), "a look does not keep it");
+        // Not at once: a program that another test starts at this moment has a copy of the file until it runs.
+        let is_freed = (0..100).any(|_| {
+            std::thread::sleep(LOCK_TICK);
+            !is_held(&data_dir, "webview.lock") && try_lock(&data_dir, "webview.lock").is_some()
+        });
+        assert!(is_freed, "a look does not keep it");
         fs::remove_dir_all(data_dir).unwrap();
     }
 

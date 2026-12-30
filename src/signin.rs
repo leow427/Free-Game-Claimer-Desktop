@@ -59,6 +59,8 @@ pub enum Purpose {
 #[derive(Clone, Copy)]
 enum Showing {
     SignIn,
+    /// To Epic, which wants a code of whoever comes with Google.
+    SignInWithoutGoogle,
     SignedIn,
     Store,
     /// The offer to link the Epic account at.
@@ -123,7 +125,7 @@ pub fn run(context: tauri::Context, store: &'static Store, purpose: Purpose, dat
                 .map(|script| script.registration())
                 .collect();
             let showing = match &link_page {
-                _ if is_sign_in => Showing::SignIn,
+                _ if is_sign_in => sign_in_to(store, &storage),
                 Some(_) => Showing::Link,
                 None if warned_page.is_some() => Showing::Unlinked,
                 None if code.is_some() => Showing::Code,
@@ -220,6 +222,9 @@ fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
             "fab" => "Sign in to Fab with your Epic Games account, and tick \"Remember me\"".into(),
             _ => format!("Sign in to {name} with Google, or with your email and password and \"Remember me\" ticked"),
         },
+        Showing::SignInWithoutGoogle => {
+            format!("Sign in to {name} with your email and password, and tick \"Remember me\": with Google, Epic may want a code each time")
+        }
         Showing::SignedIn => return format!("Signed in to {name}. This window closes by itself."),
         Showing::Store => format!("{name} (Lootnap)"),
         Showing::Link => "Click \"Get game\", then agree on Epic's page to link your Epic account".into(),
@@ -229,6 +234,10 @@ fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
         Showing::Redeemed => return "Your code is redeemed. This window closes by itself.".into(),
     };
     site.map_or(what.clone(), |site| format!("{site} - {what}"))
+}
+
+fn sign_in_to(store: &Store, storage: &Storage) -> Showing {
+    if store.platform == attempts::EPIC && renewal::wants_code(storage) { Showing::SignInWithoutGoogle } else { Showing::SignIn }
 }
 
 /// Since when the store has said that the user is signed in, now that its page `recorded` whether they are.
@@ -526,19 +535,20 @@ impl Signin {
         let is_unanswered = self.was_signed_in && recorded.is_null();
         let is_epic_open = self.store.platform == fab::FAB && *recorded == true && *self.storage.get(&sign_ins::login_key(sign_ins::epic())) != true;
         let kept = if was_right(self.store, self.was_signed_in, recorded) {
-            Some((login_key.as_str(), true))
+            Some((login_key.as_str(), json!(true)))
         } else if has_epics_sign_in(self.store) && *recorded == true {
-            self.way_in.is_through_google(self.popups.is_with_google).map(|is_google| (WITH_GOOGLE_KEY, is_google))
+            self.way_in.way(self.popups.is_with_google).map(|way| (WITH_GOOGLE_KEY, way.stored()))
         } else {
             None
         };
+        let is_way_known = kept.as_ref().is_some_and(|(key, _)| *key == WITH_GOOGLE_KEY);
         if let Some((key, value)) = kept
-            && let Err(error) = self.storage.set(key, json!(value))
+            && let Err(error) = self.storage.set(key, value)
         {
             eprintln!("lootnap: could not save {key}: {error}");
         }
         // Also in Fab's window, whose word is not Epic's own.
-        if kept.is_some_and(|(key, _)| key == WITH_GOOGLE_KEY)
+        if is_way_known
             && let Err(error) = renewal::forget_failures(&mut self.storage)
         {
             eprintln!("lootnap: could not clear {}: {error}", renewal::FAILED_KEY);
@@ -635,7 +645,7 @@ impl Signin {
         }
         self.signed_in_since = signed_in_since(before, recorded, Instant::now());
         if self.is_sign_in && self.signed_in_since.is_some() != before.is_some() {
-            self.show(if self.signed_in_since.is_some() { Showing::SignedIn } else { Showing::SignIn });
+            self.show(if self.signed_in_since.is_some() { Showing::SignedIn } else { sign_in_to(self.store, &self.storage) });
         }
     }
 
@@ -887,6 +897,22 @@ mod tests {
         assert_eq!(of("epic", Showing::Store), "Epic Games (Lootnap)");
         assert!(of("prime", Showing::Link).starts_with("Click \"Get game\""));
         assert_eq!(of("prime", Showing::Linked), "Your Epic account is linked. You can close this window.");
+    }
+
+    #[test]
+    fn a_title_leaves_google_out_once_epic_wants_a_code_with_it() {
+        let titled = |id: &str, known: Value| {
+            let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+            storage.keep_nothing();
+            storage.set(WITH_GOOGLE_KEY, known).unwrap();
+            title(store(id), sign_in_to(store(id), &storage), None)
+        };
+        let without = "Sign in to Epic Games with your email and password, and tick \"Remember me\": with Google, Epic may want a code each time";
+        assert_eq!(titled("epic", json!("code")), without);
+        for known in [json!(true), json!(false), Value::Null] {
+            assert_eq!(titled("epic", known.clone()), title(store("epic"), Showing::SignIn, None), "{known}");
+        }
+        assert_eq!(titled("fab", json!("code")), title(store("fab"), Showing::SignIn, None));
     }
 
     #[test]

@@ -11,10 +11,11 @@ function script({ path, next }) {
     const send = async (isSolved) => {
         const { email, password } = Object.fromEntries(new FormData(form));
         const answer = await fetch(path, { method: "POST", body: JSON.stringify({ email, password, isSolved }) });
-        const { problem } = await answer.json();
+        const { problem, leadsTo } = await answer.json();
         document.getElementById("sign-in-problem").textContent = problem === "wrong" ? "Sorry, your email or password is wrong." : "";
         captcha.style = problem === "captcha" ? "width:400px;height:300px;border:0" : "width:0;height:0;border:0";
-        if (!problem) location.href = new URLSearchParams(location.search).get("redirectUrl") ?? next;
+        if (leadsTo) location.href = leadsTo + location.search;
+        else if (!problem) location.href = new URLSearchParams(location.search).get("redirectUrl") ?? next;
     };
     form.addEventListener("submit", (event) => { event.preventDefault(); send(false); });
     // A click before this would send the form the browser's own way.

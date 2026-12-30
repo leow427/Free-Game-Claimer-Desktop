@@ -383,7 +383,7 @@ mod tests {
         assert_eq!(heard(600 * minute, "Lootnap", "Claimed: A.", &idle), 1, "that stays true");
 
         let mut told = Told::default();
-        let sign_in = flow::signed_out_notice(&["Epic Games"], &mut told, true).unwrap();
+        let sign_in = flow::signed_out_notice(&["Epic Games"], false, &mut told, true).unwrap();
         assert_eq!(heard(600 * minute, &sign_in.title, &sign_in.body, &menu(false, &[])), 1, "still so");
         assert_eq!(heard(600 * minute, &sign_in.title, &sign_in.body, &idle), 0, "signed in since");
         assert_eq!(heard(600 * minute, &sign_in.title, &sign_in.body, &View::default()), 1, "the server has not looked yet");

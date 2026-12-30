@@ -167,6 +167,29 @@ export function checkout(game) {
         `<template id="priced">${game.price ? paid(game) : app}</template>${inline(checkoutScript, game.id)}</body>`);
 }
 
+/** Where Epic asks for the code it has sent. Path and field are what other projects know of the real page, which was not seen. */
+const CODE_PATH = "/id/login/mfa";
+
+const codePage = `<!DOCTYPE html><html lang="en-US"><head><meta charset="utf-8"><title>Two-factor sign in | Epic Games</title></head><body>
+<h1>Enter the code we sent you</h1><form id="code"><label>Security code<input name="code-input-0" type="text"></label><button type="submit">Continue</button></form>
+<script>document.getElementById("code").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const answer = await fetch("/id/api/code", { method: "POST", body: event.target.elements["code-input-0"].value });
+    if ((await answer.json()).isRight) location.href = new URLSearchParams(location.search).get("redirectUrl");
+});</script></body></html>`;
+
+function sendCode(store) {
+    store.codesSent = (store.codesSent ?? 0) + 1;
+}
+
+function signInWithPassword(store, body) {
+    const answer = signIn(store, "epic", body);
+    if (!store.wantsCode || answer.json.problem) return answer;
+    store.signedIn.delete("epic");
+    sendCode(store);
+    return { json: { problem: null, leadsTo: CODE_PATH } };
+}
+
 /**
  * "Sign in with Google": a popup that goes to Google and comes back to Epic, which tells the page that opened it and closes. The
  * button's id and its address are the real page's, as of Dec 29 2026. Whether that asks its server before it opens the popup is not known.
@@ -177,6 +200,7 @@ const googleButton = (asksFirst) => `<button type="button" id="login-with-google
 <script>window.addEventListener("message", ({ origin, data }) => {
     if (origin !== location.origin) return;
     if (data === "signed-in") location.href = new URLSearchParams(location.search).get("redirectUrl");
+    if (data === "code") location.href = "${CODE_PATH}" + location.search;
     if (data === "unknown") document.getElementById("sign-in-problem").textContent = "There is no Epic Games account for that Google account.";
 });</script>`;
 
@@ -231,7 +255,8 @@ const list = (elements) => ({ json: { data: { Catalog: { searchStore: { elements
 
 /**
  * `store`: { games, signedIn: a Set of store ids, isRenewable, isKnownToGoogle (it asks
- * nothing), isGoogleStranger (Epic has no account for Google's), googleAsksMs (the button asks Epic for so long before it opens Google's popup), headerMs (after that the header says who is there), isSessionOld ("Get" leads to the sign-in page, though the header still
+ * nothing), isGoogleStranger (Epic has no account for Google's), wantsCode (after the right password or Google, Epic sends a code, counted in
+ * codesSent, and signs the user in only once one was typed on a page of its own), googleAsksMs (the button asks Epic for so long before it opens Google's popup), headerMs (after that the header says who is there), isSessionOld ("Get" leads to the sign-in page, though the header still
  * shows an account), library: a Set of slugs, orders and clicks: what happened }. A game, apart from slug, title, id and namespace,
  * may have: price in cents, captchaMs (it goes away by itself then, or once solved), isWindowsOnly, saysThanks, hasNoMapping,
  * hasGate (only a person gets past it), isDead (its page never answers), startsInDays (announced, not free yet), endsInDays, hangingImage and slowness, how many times
@@ -245,11 +270,20 @@ export function epic(store) {
         "cdn1.epicgames.com": ({ url }) => (url.pathname.endsWith("/never.png") ? new Promise(() => {}) : image),
         "www.epicgames.com": ({ url, body }) => {
             if (url.pathname === "/id/login") return { html: signInPage(store) };
-            if (url.pathname === "/id/api/login") return signIn(store, "epic", body);
+            if (url.pathname === "/id/api/login") return signInWithPassword(store, body);
+            if (url.pathname === CODE_PATH) return { html: codePage };
+            if (url.pathname === "/id/api/code") {
+                if (body) store.signedIn.add("epic");
+                return { json: { isRight: Boolean(body) } };
+            }
             if (url.pathname === "/id/api/google") return wait(store.googleAsksMs, { json: {} });
             if (url.pathname === "/id/login/google/forward") return { status: 302, headers: { Location: "https://accounts.google.com/" }, html: "" };
             if (url.pathname === "/id/login/google/callback") {
                 if (store.isGoogleStranger) return { html: googleCallback("unknown") };
+                if (store.wantsCode) {
+                    sendCode(store);
+                    return { html: googleCallback("code") };
+                }
                 store.signedIn.add("epic");
                 store.isSessionOld = false;
                 return { html: googleCallback("signed-in") };

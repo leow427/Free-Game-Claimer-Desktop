@@ -22,7 +22,7 @@ use tauri::{AppHandle, RunEvent};
 use crate::attempts::{Event, Log, now_ms};
 use crate::claim::codes::Redeemable;
 use crate::claim::recheck::{self, Asking, Visits};
-use crate::claim::{course, link, sign_ins};
+use crate::claim::{course, link, renewal, sign_ins};
 use crate::flow::{self, Pending, Told};
 use crate::notify::{GIFT_BOX, Notice, in_menu};
 use crate::old_name;
@@ -515,7 +515,7 @@ impl Tray {
             let needs_link = link::page(&storage).is_some();
             self.tell(|told| flow::is_link_notice_due(needs_link, told, is_user_present).then(link_notice));
             let signed_out = menu::signed_out(&storage);
-            self.tell(|told| flow::signed_out_notice(&signed_out, told, is_user_present));
+            self.tell(|told| flow::signed_out_notice(&signed_out, renewal::wants_code(&storage), told, is_user_present));
             let codes = menu::games_with_codes(&storage);
             self.tell(|told| flow::code_notice(&codes, told, is_user_present));
         }

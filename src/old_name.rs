@@ -276,8 +276,13 @@ mod tests {
 
     /// Once it is free. A program that another test starts at this moment has a copy of every open file until it runs, and so the lock as well.
     fn locked(data: &Path, name: &str) -> fs::File {
-        crate::wait_for_lock(data, name);
-        crate::try_lock(data, name).unwrap()
+        for _ in 0..100 {
+            if let Some(lock) = crate::try_lock(data, name) {
+                return lock;
+            }
+            std::thread::sleep(crate::LOCK_TICK);
+        }
+        panic!("{name} never came free")
     }
 
     #[test]

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::attempts::EPIC;
 use crate::notify::{Notice, in_menu};
 use crate::storage::write_private;
 
@@ -251,8 +252,9 @@ pub fn is_link_notice_due(needed: bool, told: &mut Told, is_user_present: bool) 
     is_due
 }
 
-/// Tells the user that nothing is claimed at the stores in `signed_out`, which are switched on.
-pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: bool) -> Option<Notice> {
+/// Tells the user that nothing is claimed at the stores in `signed_out`, which are switched on. `wants_code`: Epic does of whoever comes with
+/// Google (`renewal::wants_code`).
+pub fn signed_out_notice(signed_out: &[&str], wants_code: bool, told: &mut Told, is_user_present: bool) -> Option<Notice> {
     // Signed in again or switched off: the next time is news.
     told.signed_out.retain(|store| signed_out.contains(&store.as_str()));
     if !is_user_present {
@@ -260,7 +262,10 @@ pub fn signed_out_notice(signed_out: &[&str], told: &mut Told, is_user_present: 
     }
     let due: Vec<&str> = signed_out.iter().copied().filter(|store| told.signed_out.insert(store.to_string())).collect();
     (!due.is_empty()).then(|| {
-        let body = format!("{} Lootnap can't claim there until you do.", in_menu("Choose \"Sign in\""));
+        let mut body = format!("{} Lootnap can't claim there until you do.", in_menu("Choose \"Sign in\""));
+        if wants_code && due.contains(&EPIC) {
+            body += " With Google, Epic may want a code each time. Use your email and password and tick \"Remember me\", and you stay signed in for longer.";
+        }
         Notice::new(format!("Sign in to {}", due.join(", ")), body)
     })
 }
@@ -321,7 +326,7 @@ mod tests {
     #[test]
     fn a_sign_out_is_told_once_until_the_store_is_signed_in_again() {
         let mut told = Told::default();
-        let mut notice = |stores: &[&str], is_user_present| signed_out_notice(stores, &mut told, is_user_present);
+        let mut notice = |stores: &[&str], is_user_present| signed_out_notice(stores, false, &mut told, is_user_present);
         assert_eq!(notice(&[], true), None);
         assert_eq!(notice(&["Epic Games"], false), None, "nobody there");
         let first = notice(&["Epic Games"], true).unwrap();
@@ -332,6 +337,22 @@ mod tests {
         assert!(news.contains("Steam") && !news.contains("Epic Games"), "{news}");
         assert_eq!(notice(&["Steam"], true), None, "signed in to Epic again");
         assert!(notice(&["Epic Games", "Steam"], true).unwrap().title.contains("Epic Games"), "signed out once more");
+    }
+
+    #[test]
+    fn a_sign_out_of_epic_says_what_to_do_about_a_code() {
+        let body = |stores: &[&str], wants_code: bool| signed_out_notice(stores, wants_code, &mut Told::default(), true).unwrap();
+        let advice = " With Google, Epic may want a code each time. Use your email and password and tick \"Remember me\", and you stay signed in for longer.";
+        let plain = body(&["Epic Games"], false);
+        assert!(!plain.body.contains("Google"), "{}", plain.body);
+        let advised = body(&["Epic Games"], true);
+        assert_eq!((&advised.title, advised.body), (&plain.title, format!("{}{advice}", plain.body)));
+        assert!(body(&["Steam", "Epic Games"], true).body.ends_with(advice));
+        assert!(!body(&["Steam"], true).body.contains("Google"), "it is not about Epic");
+        let mut told = Told::default();
+        signed_out_notice(&["Epic Games"], true, &mut told, true).unwrap();
+        let later = signed_out_notice(&["Epic Games", "Steam"], true, &mut told, true).unwrap();
+        assert!(!later.body.contains("Google"), "that was told before: {}", later.body);
     }
 
     #[test]

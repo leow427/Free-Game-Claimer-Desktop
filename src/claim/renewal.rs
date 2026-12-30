@@ -24,9 +24,11 @@ pub const EPIC_LOGIN_KEY: &str = "local:epicLoggedIn";
 pub const SIGN_IN_RECHECK_KEY: &str = "local:epicSignInRecheckAt";
 /// Whether a run ever started with Epic signed in. Before that a renewal would only keep a new user waiting for a minute.
 pub const WAS_SIGNED_IN_KEY: &str = "lootnap:epicWasSignedIn";
-/// Whether the user last signed in to Epic with Google. Epic ends such a sign-in after 8 hours and has no "Remember me" for it.
+/// Whether the user last signed in to Epic with Google. Epic ends such a sign-in after 8 hours and has no "Remember me" for it. `CODE`: they
+/// did, and Epic wants a code each time. Only `true` has the button pressed, since each press sends one.
 pub const WITH_GOOGLE_KEY: &str = "lootnap:epicSignedInWithGoogle";
-/// How many renewals were begun since Epic last knew the user, and did not bring that back (`tries_after`). No value: none.
+pub const CODE: &str = "code";
+/// How many renewals were begun since Epic last knew the user, and did not bring that back (`tries_kept`). No value: none.
 pub const FAILED_KEY: &str = "lootnap:epicRenewalsFailed";
 /// After a failure so many runs try again: the network may have been gone, or Google in trouble. Then only the user can help.
 const MAX_RETRIES: u64 = 3;
@@ -75,6 +77,8 @@ pub struct Renewal {
 pub enum End {
     Renewed,
     TimedOut,
+    /// Epic has sent the user a code and waits for it.
+    CodeWanted,
     /// Its window or its claim tab went away, or it did not open.
     WindowGone,
     /// The run ends, so nobody knows whether it would have worked.
@@ -166,7 +170,11 @@ impl Host {
         let reason = (!renewed).then(|| renewal.why_not(end));
         renewal.popups.rest().iter().for_each(|event| self.log.record(event));
         self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed, reason });
-        self.keep_tries(tries_after(renewal.tries_before, end, renewal.is_with_google));
+        // First, or a run that is killed in between would leave Google as the way in with no failure at all.
+        if is_code_news(renewal.is_with_google, reason) {
+            self.store(WITH_GOOGLE_KEY, json!(CODE));
+        }
+        self.keep_tries(tries_kept(renewal.tries_before, end, renewal.is_with_google, reason));
         let Renewal { window, kept, seen, .. } = renewal;
         if end == End::CutOff {
             // Epic stays recorded as it was, and the run closes the windows.
@@ -274,12 +282,16 @@ impl Host {
             return;
         };
         let has_signed_in = shows_signed_in(&probe.page);
+        let is_code_wanted = is_code_page(&probe.page);
         renewal.is_check_shown = probe.page.security_check || probe.page.captcha;
         let is_due = is_google_due(renewal.google_at, &probe.page, Instant::now());
         renewal.tracker.observe(probe.page, now_ms()).iter().for_each(|event| self.log.record(event));
         // Upstream's script there gives up after 5 s, and Epic's header may take longer.
         if has_signed_in {
             return self.note_renewed();
+        }
+        if is_code_wanted {
+            return self.end_renewal(End::CodeWanted);
         }
         if let Some(tab) = self.tabs.get(&renewal.window).filter(|_| is_due) {
             // Before the answer, so that the next look at the page does not press it again.
@@ -340,10 +352,27 @@ pub fn shows_signed_in(page: &PageState) -> bool {
     page.origin == EPIC_STORE && page.signed_in == Some(true)
 }
 
+/// Whether Epic asks for a code of its own there, by the path that probe.js gives the page.
+pub fn is_code_page(page: &PageState) -> bool {
+    page.origin == "https://www.epicgames.com" && page.path == "/id/login/mfa"
+}
+
+/// Whether a renewal has found out that Google is not enough: Epic asked for a code, or Google let the user in and Epic did not, which is most likely
+/// a page for the code that Lootnap does not know. Somebody who never used Google is left as they are.
+fn is_code_news(is_with_google: bool, reason: Option<&str>) -> bool {
+    is_with_google && matches!(reason, Some("code_wanted" | "popup_closed"))
+}
+
+/// Whether the way in through Google is known to need a code each time.
+pub fn wants_code(storage: &Storage) -> bool {
+    *storage.get(WITH_GOOGLE_KEY) == CODE
+}
+
 /// The log's word for why a renewal did not work. A check explains more than what was or was not pressed under it.
 fn why_not(end: End, is_check_shown: bool, is_with_google: bool, is_pressed: bool, popup: GooglePopup) -> &'static str {
     match (end, popup) {
         (End::CutOff, _) => "cut_off",
+        (End::CodeWanted, _) => "code_wanted",
         (End::WindowGone, _) => "window_gone",
         _ if is_check_shown => "check_shown",
         _ if !is_with_google => "not_with_google",
@@ -370,7 +399,14 @@ fn tries_after(before: u64, end: End, is_with_google: bool) -> u64 {
         End::CutOff => before.max(1),
         End::TimedOut | End::WindowGone if is_with_google => before + 1,
         End::TimedOut | End::WindowGone => 0,
+        // Another one may come with each look at Epic's page, so that is left alone until the user signs in.
+        End::CodeWanted => MAX_RETRIES + 1,
     }
+}
+
+/// The same, once it is known why it failed. Google let the user in and Epic did not: whatever it wants, another try would only ask for it once more.
+fn tries_kept(before: u64, end: End, is_with_google: bool, reason: Option<&str>) -> u64 {
+    if reason == Some("popup_closed") { MAX_RETRIES + 1 } else { tries_after(before, end, is_with_google) }
 }
 
 fn keep_tries(storage: &mut Storage, tries: u64) -> io::Result<()> {
@@ -423,7 +459,7 @@ pub fn was_signed_in(storage: &Storage) -> bool {
     // The tray no longer believes an old sign-in, but there was one.
     let was_seen = sign_ins::seen_at(storage, sign_ins::epic()).is_some();
     // The third may be from Fab's sign-in window, which leads through the same account.
-    has_claimed || was_seen || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY, WITH_GOOGLE_KEY].iter().any(|key| *storage.get(key) == true)
+    has_claimed || was_seen || wants_code(storage) || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY, WITH_GOOGLE_KEY].iter().any(|key| *storage.get(key) == true)
 }
 
 /// Whether Epic is to be recorded as signed out again after a run. Upstream forgets that right before it asks for the tab that
@@ -460,6 +496,8 @@ mod tests {
         storage.set(WAS_SIGNED_IN_KEY, Value::Null).unwrap();
         storage.set(WITH_GOOGLE_KEY, json!(true)).unwrap();
         assert!(was_signed_in(&storage), "in Fab's window");
+        storage.set(WITH_GOOGLE_KEY, json!(CODE)).unwrap();
+        assert!(was_signed_in(&storage), "in Fab's window, with a code");
         storage.set(WITH_GOOGLE_KEY, json!(false)).unwrap();
         storage.set("local:claimHistory", json!([{ "title": "A", "platform": "Steam" }])).unwrap();
         assert!(!was_signed_in(&storage));
@@ -502,6 +540,57 @@ mod tests {
         }
         forget_failures(&mut storage).unwrap();
         assert!(may_renew(&storage) && storage.get(FAILED_KEY).is_null());
+    }
+
+    #[test]
+    fn epic_never_sends_a_second_code_for_a_renewal() {
+        let mut storage = empty();
+        storage.set(WITH_GOOGLE_KEY, json!(true)).unwrap();
+        storage.set(EPIC_LOGIN_KEY, json!(false)).unwrap();
+        let mut end_with = |before: u64, end: End, popup: GooglePopup| {
+            let reason = why_not(end, false, true, true, popup);
+            keep_tries(&mut storage, tries_kept(before, end, true, Some(reason))).unwrap();
+            (is_tried_again(&storage, Trigger::Scheduled), may_renew(&storage))
+        };
+        for before in 0..=3 {
+            assert_eq!(end_with(before, End::TimedOut, GooglePopup::Closed), (false, false), "a page for the code that Lootnap does not know");
+            assert_eq!(end_with(before, End::CodeWanted, GooglePopup::Closed), (false, false));
+        }
+        for (end, popup) in [
+            (End::TimedOut, GooglePopup::Open),
+            (End::TimedOut, GooglePopup::None),
+            (End::WindowGone, GooglePopup::Closed),
+            (End::CutOff, GooglePopup::Closed),
+        ] {
+            assert_eq!(end_with(0, end, popup), (true, true), "{end:?} {popup:?}");
+        }
+        assert_eq!(tries_kept(2, End::TimedOut, true, Some("check_shown")), 3);
+        assert_eq!((tries_kept(2, End::Renewed, true, None), tries_kept(1, End::TimedOut, false, Some("not_with_google"))), (0, 0));
+    }
+
+    #[test]
+    fn a_code_is_remembered_of_google_only() {
+        assert!(is_code_news(true, Some("code_wanted")) && is_code_news(true, Some("popup_closed")));
+        assert!(!is_code_news(false, Some("code_wanted")), "a password is still the way in");
+        for reason in [None, Some("cut_off"), Some("window_gone"), Some("check_shown"), Some("popup_left_open"), Some("no_popup"), Some("no_button")] {
+            assert!(!is_code_news(true, reason), "{reason:?}");
+        }
+        let wants = |value: Value| {
+            let mut storage = empty();
+            storage.set(WITH_GOOGLE_KEY, value).unwrap();
+            wants_code(&storage)
+        };
+        assert!(wants(json!("code")) && !wants(json!(true)) && !wants(json!(false)) && !wants(Value::Null));
+    }
+
+    #[test]
+    fn epics_page_for_a_code_is_known_by_its_path() {
+        let is_code = |origin: &str, path: &str| {
+            let page = json!({ "origin": origin, "path": path, "signed_in": null, "security_check": false, "captcha": false, "owned": 0 });
+            is_code_page(&serde_json::from_value(page).unwrap())
+        };
+        assert!(is_code("https://www.epicgames.com", "/id/login/mfa"));
+        assert!(!is_code("https://www.epicgames.com", "/id/login") && !is_code("https://store.epicgames.com", "/id/login/mfa"));
     }
 
     #[test]
@@ -583,6 +672,9 @@ mod tests {
             (End::TimedOut, false, true, false, Open, "popup_left_open"),
             (End::TimedOut, false, true, true, Closed, "popup_closed"),
             (End::TimedOut, true, true, true, Closed, "check_shown"),
+            (End::CodeWanted, false, true, true, Closed, "code_wanted"),
+            (End::CodeWanted, true, true, true, Open, "code_wanted"),
+            (End::CodeWanted, false, false, false, None, "code_wanted"),
             (End::WindowGone, true, true, true, Open, "window_gone"),
             (End::WindowGone, false, false, false, None, "window_gone"),
             (End::CutOff, true, true, true, Open, "cut_off"),

@@ -110,11 +110,13 @@ don't want that, turn off Start at login in the window or in the gift box's menu
 
 Your computer has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
 
-**Sign in with your email and password,** at Steam with your account name. "Sign in with Google" opens as well; if it doesn't let you in, use your
-password. Epic forgets a sign-in with Google after 8 hours. Since 0.4.0 Lootnap then tries to sign in through Google again by itself, and tells you if it
-can't. So far that has only worked with a made-up store, not yet with the real Epic. Did you sign in before 0.4.0? Do it once more, so that it can try: click
-the gift box, then Sign in, then Epic Games. That works while it still says Signed in, too. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is
-a way to get one.
+**Sign in with your email and password,** at Steam with your account name. That lasts longest. "Sign in with Google" opens as well; if it doesn't let you in,
+use your password. No password yet? "Forgot password" on the store's page is a way to get one. Apple, Facebook, console accounts and passkeys are not tested.
+
+**Google at Epic doesn't last.** Epic forgets such a sign-in after 8 hours. Lootnap then tries to sign in through Google again by itself, and tells you if it
+can't. So far that has only worked with a made-up store, not yet with the real Epic. **Does Epic send you a code when you sign in?** Then use your email and
+password there, with "Remember me" ticked: with Google, Epic wants a new code each time, and only you can enter it. Since 0.4.3 Lootnap stops trying when it
+sees that, so you don't get one code after the other. Leave Epic's two-step sign-in on, though: Epic asks for it before it gives away some of its games.
 
 **If a store signs you out,** Lootnap notices. It asks every store you use whether you're still signed in when you open its window, and each time it claims by
 itself, which is every 6 hours unless you change that. Come back to a window you left open, and it asks each store again whose last answer is over an hour
