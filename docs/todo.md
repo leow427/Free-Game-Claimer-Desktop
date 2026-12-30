@@ -35,8 +35,8 @@ it only when a captcha or a store needs them; and when updates reach them. What 
 - [ ] **See a sign-in with Google renewed at the real Epic** ([what it does](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)). The owner signed
   in with Google on the server on Dec 30 2026 at 11:43 UTC, in a version that has it; the first run or look more than 8 hours later should log `google_pressed` and
   `renewal_ended` with `renewed: true`. [The try before that](plan.md#a-sign-in-with-google-ends-after-8-hours-dec-29-2026) could not work. Open is whether Epic's store shows its security check again, which a hidden window cannot pass.
-- [ ] **See a look find out at a real store that a sign-in has ended** ([signed-in.md](signed-in.md)). The log has `sign_in_checked` with `signed_in`: false, and the user
-  gets a notification. Open is also whether the front pages of Steam and GOG renew a sign-in by themselves.
+- [ ] **See whether the front pages of Steam and GOG renew a sign-in by themselves** ([signed-in.md](signed-in.md)). That a look finds an ended sign-in was seen at
+  the real Epic on Dec 30 2026 at 10:46 UTC, on the owner's server: `signed_in`: false after 8 s.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.
 - [ ] **See the pacing rules work live:** Epic checkouts 3 hours apart, a 24-hour giveaway tried again the same day, Epic's
   "Just a moment…" check waited out.
@@ -157,6 +157,12 @@ Answered:
 - ~~Is an Apple Developer account needed first?~~ A Developer ID certificate is already on the owner's Mac.
 
 ## Worth knowing
+
+- In the log, `attempt_ended` says `claimed` for a game the account had already, too. Whether it was new says the run's last line ("claimed: …" or "already owned: …"), and the
+  number of claimed games counts only new ones.
+- A case that waits for one of Lootnap's time limits needs about 10 s more than the limit. Lootnap's clock starts at its first look at the page, up to 2 s late, and a busy machine
+  is slower still: two cases with 0 and 2 s to spare failed now and then.
+- The extension asks a signed-out Epic by itself every 12 hours (`epicSignInRecheckAt`). A case about nobody trying again passes for that reason alone, unless it sets that time.
 
 Solved, but each cost time and could again.
 

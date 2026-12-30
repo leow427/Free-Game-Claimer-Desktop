@@ -462,6 +462,22 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 - **Two traps for tests of the sign-ins.** A test copy that starts with recorded sign-ins needs its own name in `lootnap:sessionsOf`, or the tray forgets them at its start and the
   test fails, or passes, for the wrong reason. The name ends in `.test` on Linux and Windows. And the container that plays the fake stores has no `tauri.conf.json`, so nothing may read it on import.
 
+## 0.4.2 is out (Dec 30 2026)
+
+- [The release](https://github.com/leow427/Lootnap/releases/tag/v0.4.2) is commit 0fe2098. With it, [every store is asked when the user opens Lootnap](signed-in.md).
+- **The bug was one 0.4.1 had left.** It corrected "Signed in" only at the next check, up to 6 hours later, or a day with a chosen hour. The owner opened the window of
+  their Mac and read "Signed in" at an Epic that had ended the sign-in. It had been written down as a limit, and it was the complaint itself.
+- **When stores are asked is the owner's decision:** at an opening each store with no answer in the last 2 minutes, at a return to an open window each with none in the last hour,
+  in each automatic run all of them, and no timer. It is the same code for the window, the container's page and a connected computer.
+- **What Lootnap says was gone through as well,** in the menu, the notifications, the page and the buttons ([state-machines.md](state-machines.md)).
+- **Tested** with the fake stores: 335 cases on macOS, Windows and Linux, 106 in the container on both processors. The cases for the bugs failed on the code before.
+- **Checked before:** the same as for 0.4.0. **After:** the public files have the same checksums. The owner's server updated itself within 3 s of its start and kept
+  its sign-ins, its daily look brought forward by hand as before. The owner's Mac has the app from the public .dmg.
+- **Seen in the real app:** at 15:37 UTC the owner's Mac, connected to that server, opened Lootnap. The server asked Epic, Steam, GOG, IndieGala and Prime Gaming at once and had all
+  five answers 16 s later, each "signed in", and the window said so. A real store that had ended a sign-in was not among them.
+- **Not tried:** [a renewal through Google at the real Epic](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026), Fab with a real account, and the installers for Windows and
+  Ubuntu opened by hand.
+
 ## The website (Dec 24 2026, new design Dec 27 2026)
 
 `site/` is for people who only want to install Lootnap: one page, and a second one for Docker. Plain HTML, CSS and a small script for each, with no build step. Any
@@ -753,7 +769,7 @@ The owner made an account under a different email address, with IndieGala's Goog
 
 - **Google's button did not sign in to Lootnap's window that evening:** it led back to the home page, signed out, twice (20:30). Chrome did
   the same with the old account. **It works since:** the owner signed in with it, and says so on Dec 30. The server's log has one sign-in
-  window of IndieGala, on Dec 29 at 21:13 UTC, and the next scheduled run claimed 8 freebies there from 22:13 on. Why it failed on Dec 26 is
+  window of IndieGala, on Dec 29 at 21:13 UTC, and the next scheduled run found all 8 freebies there in the account already, from 22:13 on. Why it failed on Dec 26 is
   not known. So the window and the README name Google first, and the password for when it leads back signed out.
 - **An account made with Google has no password, and IndieGala's settings page cannot give it one.** It answers "Error [e510] - Current
   password is wrong" and has no field for a current password. Others with a Google account
