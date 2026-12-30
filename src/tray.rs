@@ -737,7 +737,7 @@ impl Tray {
                 return;
             }
             "open" | menu::REPORT => self.open_window(word_for(id)),
-            // The main window's answer to `Word::Show` and `Word::Report`.
+            // The main window's answer to `Word::Show`, `Word::Report` and `Word::Store`.
             "shown" => {
                 if let Some(window) = &mut self.window {
                     window.wanted = None;
@@ -941,7 +941,7 @@ impl Tray {
                 });
                 let mut window = Window { process, told: None, wanted: None };
                 // It shows itself once it can.
-                if word != Word::Show {
+                if word != Word::Show && word != Word::Store {
                     window.tell(&word);
                 }
                 self.window = Some(window);

@@ -88,6 +88,11 @@ fn in_turn<T>(is_over: &Mutex<bool>, show: impl FnOnce() -> T) -> Option<T> {
     (!*is_over).then(show)
 }
 
+/// In front of this computer's other windows, if it is there already.
+pub fn bring_store(app: &AppHandle) {
+    app.get_webview_window(STORE).iter().for_each(store_window::show);
+}
+
 /// Whether that is a page of the tunnel at `port`.
 pub fn is_from(url: &Url, port: u16) -> bool {
     url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port() == Some(port)
@@ -127,9 +132,8 @@ impl ServerPage {
                     "disconnect" => tell_tray("disconnect"),
                     // The tray then has this window show the other page (`run`).
                     "wideLayout" => super::set_wide(call["on"] == true, &data_dir).and_then(|()| tell_tray("connected")),
-                    // It is behind this window, if it is there already.
                     "showStore" => {
-                        app.get_webview_window(STORE).iter().for_each(store_window::show);
+                        bring_store(&app);
                         Ok(Value::Null)
                     }
                     "desktop" => {

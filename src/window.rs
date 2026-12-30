@@ -47,6 +47,8 @@ pub enum Word {
     Show,
     /// The same, with the form for a bug report open.
     Report,
+    /// The same, for a click that opens a store's window of the server's. It may be there already, behind another.
+    Store,
     State(State),
     /// What the gift box's menu shows. Only for the container's page, where there is no gift box.
     Menu(View),
@@ -376,7 +378,7 @@ pub fn serve(storage: Storage, log_path: PathBuf) -> ! {
     std::thread::spawn(move || {
         read_words(|word| {
             let _ = words.send(match word {
-                Word::Show => return drop(tell_tray("shown")),
+                Word::Show | Word::Store => return drop(tell_tray("shown")),
                 Word::Report => WindowEvent::Report,
                 Word::State(state) => WindowEvent::Tray(state),
                 Word::Menu(menu) => WindowEvent::Menu(menu),
@@ -404,13 +406,16 @@ fn listen_to_tray(window: WebviewWindow, events: Sender<WindowEvent>) {
     std::thread::spawn(move || {
         read_words(|word| {
             let event = match word {
-                Word::Show | Word::Report => {
+                Word::Show | Word::Report | Word::Store => {
                     store_window::show(&window);
+                    if word == Word::Store {
+                        server::window::bring_store(window.app_handle());
+                    }
                     // Nothing answers for a window that was just closed. Whether it is visible does not matter.
                     if window.is_visible().is_ok() {
                         let _ = tell_tray("shown");
                     }
-                    if word == Word::Show { WindowEvent::CameBack } else { WindowEvent::Report }
+                    if word == Word::Report { WindowEvent::Report } else { WindowEvent::CameBack }
                 }
                 Word::Finished => {
                     if !window.is_focused().unwrap_or(false) {
@@ -962,7 +967,7 @@ impl MainWindow {
             }
             "hasPermission" => Ok(json!(is_permitted(call, uses_indiegala(&self.storage), || !notify::is_denied()))),
             "claim" => self.ask_tray("claim"),
-            "retryEpicClaim" => self.retry_epic(),
+            "retryEpicClaim" => self.retry(text("platform")? == FAB),
             "claimListedGame" => {
                 let (platform, link) = (text("platform")?, text("link")?);
                 if !UPSTREAM.stores.iter().any(|store| store.platform == platform) || !is_one_word(link) || store_host(link).is_none() {
@@ -1028,15 +1033,16 @@ impl MainWindow {
         self.storage.update(key, change).map(|_| Value::Null).map_err(|error| error.to_string())
     }
 
-    /// "Try again" in Epic's warning, which may be there because of the very run that is going on (scripts/bundle.mjs, `retryAnytime`). Gives true
-    /// if a page that waits comes to the front: the user may have put its window away (`showStore` in page/web.ts and page/computer.ts).
-    fn retry_epic(&mut self) -> Result<Value, String> {
+    /// "Try again" in Epic's or Fab's warning, which may be there because of the very run that is going on (scripts/bundle.mjs, `retryAnytime`).
+    /// Gives true if a page that waits comes to the front: the user may have put its window away (`showStore` in page/web.ts and
+    /// page/computer.ts).
+    fn retry(&mut self, is_fabs: bool) -> Result<Value, String> {
         // Not by storage alone, where a run that was killed may have left it.
-        if self.state.is_claiming && course::ask_to_show(&mut self.storage, |game| game != FAB).map_err(|error| error.to_string())? {
+        if self.state.is_claiming && course::ask_to_show(&mut self.storage, |game| (game == FAB) == is_fabs).map_err(|error| error.to_string())? {
             return Ok(json!(true));
         }
         // It starts one, or says what that has to wait for.
-        tell_tray("retry-epic")
+        tell_tray(if is_fabs { "claim" } else { "retry-epic" })
     }
 
     fn ask_tray(&mut self, click: &str) -> Result<Value, String> {
@@ -1403,7 +1409,7 @@ mod tests {
 
     #[test]
     fn the_trays_words_arrive_as_one_line_each() {
-        for word in [Word::Show, Word::Report, Word::Connection, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: Some(true), asking: Asking { running: vec!["epic".into()], tried: [("epic".to_string(), 5)].into(), may_start: true } }), Word::Say("a\nb".into()), Word::Finished] {
+        for word in [Word::Show, Word::Report, Word::Store, Word::Connection, Word::State(State { is_busy: true, is_claiming: false, signing_in: Some("gog".into()), starts_at_login: Some(true), asking: Asking { running: vec!["epic".into()], tried: [("epic".to_string(), 5)].into(), may_start: true } }), Word::Say("a\nb".into()), Word::Finished] {
             let line = serde_json::to_string(&word).unwrap();
             assert!(!line.contains('\n'));
             assert_eq!(serde_json::from_str::<Word>(&line).unwrap(), word);
@@ -1555,7 +1561,7 @@ mod tests {
         let (directory, window, mut run) = window_and_run("try-again");
         run.set(RUN_KEY, json!({ "startedAt": 1, "waits": "p/a" })).unwrap();
         let events = served(window);
-        let try_again = json!({ "op": "retryEpicClaim" });
+        let try_again = json!({ "op": "retryEpicClaim", "platform": UPSTREAM.stores[0].platform });
         let mut is_asked = || {
             run.refresh().unwrap();
             course::is_show_asked(&run)
@@ -1568,7 +1574,11 @@ mod tests {
         let mut fabs = Storage::open(directory.join("storage.json")).unwrap();
         fabs.set(RUN_KEY, json!({ "startedAt": 1, "waits": FAB })).unwrap();
         assert_eq!(asked(&events, try_again), Ok(Value::Null), "Epic's is another");
-        assert!(!course::is_show_asked(&Storage::open(directory.join("storage.json")).unwrap()));
+        fabs.refresh().unwrap();
+        assert!(!course::is_show_asked(&fabs));
+        assert_eq!(asked(&events, json!({ "op": "retryEpicClaim", "platform": FAB })), Ok(json!(true)));
+        fabs.refresh().unwrap();
+        assert!(course::is_show_asked(&fabs));
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

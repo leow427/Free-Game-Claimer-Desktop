@@ -258,7 +258,7 @@ impl Tray {
                 });
                 if opens_a_store(id) {
                     // The store's window comes up beside it.
-                    self.open_window(Word::Show);
+                    self.open_window(Word::Store);
                 }
             }
             ("disconnect", connection) => match server::disconnect(connection, &self.data_dir) {

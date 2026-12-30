@@ -22,7 +22,8 @@ const onPage = (name, kind, play) => ({
     isElsewhere: !process.env.LOOTNAP_CONTAINER,
     isAlone: true,
     async play({ store, app }) {
-        const { storage, ...visitorKind } = kind;
+        const { storage, pending, ...visitorKind } = kind;
+        if (pending) writeFileSync(join(app.dir, "pending.json"), JSON.stringify({ games: pending, missed: {} }));
         app.start([], storage ?? rested());
         const visitor = await Visitor.arrive(app, visitorKind);
         try {
@@ -123,7 +124,11 @@ export const cases = [
         await visitor.panel(false);
         deepEqual(store.orders, ["winter-signal"]);
     }),
-    onPage("a captcha that a scheduled run met, on a computer that is connected", { storage: due() }, async ({ store, app, visitor }) => {
+    // It waits from an earlier run, long enough ago for one more quiet try.
+    onPage("a captcha that a scheduled run met, on a computer that is connected", {
+        storage: due(),
+        pending: { "p/winter-signal": { title: "Winter Signal", quiet_attempts: 1, last_attempt_at: Date.now() - 25 * HOUR, ends_at: Date.now() + 5 * 24 * HOUR } },
+    }, async ({ store, app, visitor }) => {
         store.games = [epicGame("Winter Signal", { captchaMs: 24 * HOUR })];
         await visitor.signIn();
         await visitor.button("Add a computer").click();
@@ -145,10 +150,16 @@ export const cases = [
             // The button is grey until the server's picture is there.
             await user.click(shop, "Paste", 60_000);
             await computer.show("the captcha's window on a connected computer");
+            // Away, and asked for again: in the same place, and in the menu.
             await user.leave(shop);
             await user.gone("Winter Signal");
             await user.click(window, "Needs captcha");
             await user.click(window, "Try again");
+            await user.window("Winter Signal");
+            await user.leave(shop);
+            await user.gone("Winter Signal");
+            await until("the item to choose", async () => (await user.menu()).some(({ label, isEnabled }) => label === "Claim Winter Signal" && isEnabled), 60_000, 1000);
+            await user.choose("Claim Winter Signal");
             await user.window("Winter Signal");
             await app.user.click(await app.user.window("Winter Signal"), "I am human");
             await user.reads(window, "Check finished: claimed: Winter Signal.", RUN_MS);

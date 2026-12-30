@@ -103,11 +103,17 @@ const problemReport = {
 };
 
 // "Try again" in a warning is never grey. In the extension the tab with the captcha is there to go on in while a run goes on. In Lootnap it may
-// be hidden, and this button is what shows it (`retry_epic` in src/window.rs).
+// be hidden, and this button is what shows it (`retry` in src/window.rs). So Fab's captcha gets one as well: upstream's text for it names the
+// button, but only Epic has it there.
 const retryAnytime = {
     name: "lootnap-retry-anytime",
     setup(build) {
-        change(build, "HealthStatus.tsx", (text, file) => replaceOnce(text, " onClick={retry} disabled={isClaiming}>", " onClick={retry}>", file));
+        change(build, "HealthStatus.tsx", (text, file) => {
+            const anytime = replaceOnce(text, " onClick={retry} disabled={isClaiming}>", " onClick={retry}>", file);
+            const named = replaceOnce(anytime, 'action: "retryEpicClaim" }', 'action: "retryEpicClaim", data: { platform } }', file);
+            const isFabs = '!listOnly && platform === Platforms.Fab && problem.problem === "captcha"';
+            return replaceOnce(named, "canRetryClaim(platform, problem.problem, listOnly);", `canRetryClaim(platform, problem.problem, listOnly) || ${isFabs};`, file);
+        });
     },
 };
 

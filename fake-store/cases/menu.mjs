@@ -3,7 +3,7 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HOUR, due, epicGame, rested } from "../made-up.mjs";
+import { HOUR, due, epicGame, fabAsset, rested } from "../made-up.mjs";
 import { ACCOUNT } from "../sign-in.mjs";
 import { until } from "../user.mjs";
 
@@ -136,6 +136,24 @@ export const cases = [
             await user.click(window, "I am human");
             await user.reads(main, "Check finished: claimed: Winter Signal.", RUN_MS);
             deepEqual(store.orders, ["winter-signal"]);
+            equal(run.events().filter(({ event }) => event === "checkout_started").length, 1, "it is the page that waited, not another try");
+        },
+    },
+    {
+        name: "a captcha in Fab's checkout in a scheduled run, solved from the window",
+        isElsewhere,
+        async play({ store, app }) {
+            store.fabAssets = [fabAsset("Old Bridge", { captchaMs: 24 * HOUR })];
+            const { user } = app;
+            const { run, main } = await open(app, { ...due(), "local:fabCheck": true });
+            await user.click(main, "Needs captcha", RUN_MS);
+            ok(!(await user.windows()).some(({ isOnTop }) => isOnTop), "the store's window came up by itself");
+            await app.show("a captcha of Fab's that a scheduled run met");
+            await user.click(main, "Try again");
+            const window = await until("the captcha's window in front", async () => (await user.windows()).find(({ isOnTop }) => isOnTop));
+            await user.click(window, "I am human");
+            await user.reads(main, "Check finished: claimed: Old Bridge.", RUN_MS);
+            deepEqual(store.orders, ["old-bridge"]);
             equal(run.events().filter(({ event }) => event === "checkout_started").length, 1, "it is the page that waited, not another try");
         },
     },

@@ -78,7 +78,7 @@ async function sendMessage({ action, data }: Message): Promise<unknown> {
             return call(action);
         case "retryEpicClaim":
             // The page that waits is up on the server's desktop, and maybe put away here.
-            if (await call(action)) (globalThis as any).__lootnap.showStore?.();
+            if (await call(action, { platform: data.platform })) (globalThis as any).__lootnap.showStore?.();
             return undefined;
         case "claimListedGame":
             return Promise.all([
