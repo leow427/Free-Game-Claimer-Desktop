@@ -273,4 +273,6 @@ Solved, but each cost time and could again.
   a trial on Dec 30 2026, and once the captcha's window on a connected computer. Of 480 made hidden and then shown none was missing. So a new
   window is made with `visible(false)`, and `show` in `src/store_window.rs` brings it up. The fake store's test user asks the display, not GTK.
 - Windows ignores made-up keys and mouse moves, without an error, while a window with more rights is in front. The test user then did not count as
-  somebody at the computer, and "Lootnap keeps running" was missing in some runs on GitHub: their Windows Terminal has an administrator's rights.
+  somebody at the computer, and "Lootnap keeps running" was missing in some runs on GitHub: their Windows Terminal has an administrator's rights. The older
+  console alone did not help, since the system's `cmd` in it has them too: `fake-store/as-user.ps1` therefore runs a copy without them. With both
+  every move counted in a trial (all three parts, Dec 30 2026), with only one of them none did while that window was in front.
