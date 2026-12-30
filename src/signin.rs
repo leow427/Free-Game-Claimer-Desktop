@@ -180,7 +180,7 @@ pub fn run(context: tauri::Context, store: &'static Store, purpose: Purpose, dat
         // Not before: macOS ignores it while the app still launches.
         RunEvent::Ready => {
             if let Some(window) = app.get_webview_window(WINDOW) {
-                store_window::show(&window);
+                std::thread::spawn(move || store_window::show(&window));
             }
         }
         RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { api, .. }, .. } if label == WINDOW => {

@@ -3,7 +3,7 @@
 //   its first line            { process: "claim", pid }        the command it was started with, or "tray"
 //   a notification            { notice: { title, body } }      instead of showing it, so a test leaves none behind
 //   a page for the browser    { opened: "https://..." }        instead of opening it
-//   a question of this end    { id, do: "windows" }            -> [{ id, title, isVisible, isFocused, isOnTop }]
+//   a question of this end    { id, do: "windows" }            -> [{ id, title, isVisible, isFocused, isOnTop }], on Linux with isInFront
 //                             { id, do: "script", window, script }  -> what the page's script gives, or null before there is a page
 //                             { id, do: "close", window }      as a click on its close button
 //                             { id, do: "menu" }               -> [{ label, isEnabled, isChecked, items }]
@@ -80,6 +80,12 @@ class User {
         return until(`a window titled "${part}"`, async () => (await this.windows()).find(({ title }) => title.includes(part)), ms);
     }
 
+    /** The same once it is in front of every other. On Linux one that is in use may still be behind another. */
+    front(part, ms) {
+        const is = ({ title, isFocused, isInFront = isFocused }) => title.includes(part) && isInFront;
+        return until(`the window titled "${part}" in front`, async () => (await this.windows()).find(is), ms);
+    }
+
     /** Once no window has `part` in its title any more. */
     gone(part, ms) {
         return until(`no window titled "${part}"`, async () => !(await this.windows()).some(({ title }) => title.includes(part)), ms);
@@ -123,7 +129,7 @@ class User {
     async describe() {
         const windows = await Promise.all((await this.windows()).map(async (window) => {
             const text = await this.read(window).catch(({ message }) => message);
-            const marks = [window.isOnTop && "on top", window.isFocused && "in use"].filter(Boolean).join(", ");
+            const marks = [window.isOnTop && "on top", window.isFocused && "in use", window.isInFront && "in front"].filter(Boolean).join(", ");
             return `[${window.title}] ${marks}\n    ${text.slice(0, 600)}`;
         }));
         const notices = this.notices.map(({ title, body }) => `${title}: ${body}`);

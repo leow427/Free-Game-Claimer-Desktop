@@ -106,6 +106,8 @@ static gboolean is_on_screen(GdkWindow *window) {
 static JSCValue *windows(void) {
     GPtrArray *all = g_ptr_array_new_with_free_func(g_object_unref);
     GList *open = gtk_window_list_toplevels();
+    GList *stack = gdk_screen_get_window_stack(gdk_screen_get_default());
+    GList *front = g_list_last(stack);
     for (GList *next = open; next; next = next->next) {
         GtkWidget *window = next->data;
         if (!find_in(window, WEBKIT_TYPE_WEB_VIEW)) continue;
@@ -116,8 +118,10 @@ static JSCValue *windows(void) {
         set_flag(one, "isVisible", shown && is_on_screen(shown));
         set_flag(one, "isFocused", gtk_window_is_active(GTK_WINDOW(window)));
         set_flag(one, "isOnTop", shown && is_on_top(shown));
+        set_flag(one, "isInFront", shown && front && front->data == shown);
         g_ptr_array_add(all, one);
     }
+    g_list_free_full(stack, g_object_unref);
     g_list_free(open);
     JSCValue *list = new_list(all);
     g_ptr_array_unref(all);

@@ -2,6 +2,7 @@
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
+use std::sync::Mutex;
 
 use serde_json::{Value, json};
 use tauri::utils::config::BackgroundThrottlingPolicy;
@@ -250,18 +251,37 @@ pub fn raise(window: &WebviewWindow) {
     }
     let _ = window.unminimize();
     let _ = window.show();
+    // Before that `set_focus` does nothing.
+    #[cfg(target_os = "linux")]
+    wait_until(|| window.is_visible());
     let _ = window.set_visible_on_all_workspaces(true);
     let _ = window.set_always_on_top(true);
     let _ = window.set_focus();
 }
 
-/// The same, but only to get there: the user may cover it, and a sign-in's popup has to come over it.
+/// The same, but only to get there: the user may cover it, and a sign-in's popup has to come over it. Not for the main thread, which has to
+/// bring the window up meanwhile.
 ///
 /// A new window is made hidden for this. On Linux one that is visible at once, and that `raise` then hides and shows again while the desktop
 /// still takes it in, now and then never appears.
 pub fn show(window: &WebviewWindow) {
+    // One at a time: the next then finds the window in use, and does not hide it again.
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock();
     raise(window);
+    // Openbox puts a window that is no longer above the others behind the one in use.
+    #[cfg(target_os = "linux")]
+    wait_until(|| window.is_focused());
     lower(window);
+}
+
+/// For what the desktop does in its own time, and may refuse: GNOME does not give every window the focus.
+#[cfg(target_os = "linux")]
+fn wait_until(is_so: impl Fn() -> tauri::Result<bool>) {
+    let start = std::time::Instant::now();
+    while !is_so().unwrap_or(true) && start.elapsed() < std::time::Duration::from_millis(500) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 /// A raised window no longer needs to be over the others.

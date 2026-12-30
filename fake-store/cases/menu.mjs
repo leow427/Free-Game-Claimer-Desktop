@@ -91,7 +91,7 @@ export const cases = [
                 await user.leave(main);
                 await user.gone(MAIN);
                 await user.choose("Open Lootnap");
-                await user.window(MAIN);
+                await user.front(MAIN);
             }
             await user.click(main, "Claim now");
             await user.reads(main, "Check finished: claimed: Lantern Keeper.", RUN_MS);
@@ -108,7 +108,8 @@ export const cases = [
             await app.user.reads(main, "Epic Games: you're not signed in, so Lootnap can't claim its free games.");
             await menuSays(app.user, "Signed out, choose Sign in: Epic Games");
             await app.user.choose("Sign in", "Epic Games (signed out)");
-            const window = await app.user.window("Sign in to Epic Games");
+            // The main window is still open.
+            const window = await app.user.front("Sign in to Epic Games");
             await app.user.reads(window, "Password");
             await app.show("a sign-in");
             await app.user.type(window, "Email Address", ACCOUNT.email);

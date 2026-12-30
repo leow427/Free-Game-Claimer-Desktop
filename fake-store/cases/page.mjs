@@ -146,7 +146,8 @@ export const cases = [
             equal((await user.windows()).length, 1, "the store's window came up by itself");
             await computer.show("a captcha on a connected computer");
             await user.click(window, "Try again");
-            const shop = await user.window("Winter Signal", 60_000);
+            // Not only there: behind the main window nobody would find it.
+            const shop = await user.front("Winter Signal", 60_000);
             // The button is grey until the server's picture is there.
             await user.click(shop, "Paste", 60_000);
             await computer.show("the captcha's window on a connected computer");
@@ -157,12 +158,12 @@ export const cases = [
                 await user.gone("Winter Signal");
                 await user.click(window, "Needs captcha");
                 await user.click(window, "Try again");
-                await user.window("Winter Signal");
+                await user.front("Winter Signal");
                 await user.leave(shop);
                 await user.gone("Winter Signal");
                 await until("the item to choose", async () => (await user.menu()).some(({ label, isEnabled }) => label === "Claim Winter Signal" && isEnabled), 60_000, 1000);
                 await user.choose("Claim Winter Signal");
-                await user.window("Winter Signal");
+                await user.front("Winter Signal");
             }
             await app.user.click(await app.user.window("Winter Signal"), "I am human");
             await user.reads(window, "Check finished: claimed: Winter Signal.", RUN_MS);
