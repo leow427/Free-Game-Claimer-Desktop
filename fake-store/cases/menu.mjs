@@ -80,6 +80,21 @@ export const cases = [
         },
     },
     {
+        name: "the main window, put away, comes back from the menu",
+        isElsewhere,
+        async play({ app }) {
+            const { user } = app;
+            const { main } = await open(app);
+            // More than once: on Linux it was a matter of milliseconds whether it came back (`raise` in src/store_window.rs).
+            for (let times = 0; times < 5; times++) {
+                await user.leave(main);
+                await user.gone(MAIN);
+                await user.choose("Open Lootnap");
+                await user.window(MAIN);
+            }
+        },
+    },
+    {
         name: "sign in from the menu, then claim",
         isElsewhere,
         async play({ store, app }) {

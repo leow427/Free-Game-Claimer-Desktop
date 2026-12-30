@@ -151,16 +151,19 @@ export const cases = [
             await user.click(shop, "Paste", 60_000);
             await computer.show("the captcha's window on a connected computer");
             // Away, and asked for again: in the same place, and in the menu.
-            await user.leave(shop);
-            await user.gone("Winter Signal");
-            await user.click(window, "Needs captcha");
-            await user.click(window, "Try again");
-            await user.window("Winter Signal");
-            await user.leave(shop);
-            await user.gone("Winter Signal");
-            await until("the item to choose", async () => (await user.menu()).some(({ label, isEnabled }) => label === "Claim Winter Signal" && isEnabled), 60_000, 1000);
-            await user.choose("Claim Winter Signal");
-            await user.window("Winter Signal");
+            // More than once: on Linux it was a matter of milliseconds whether it came back (`raise` in src/store_window.rs).
+            for (let times = 0; times < 3; times++) {
+                await user.leave(shop);
+                await user.gone("Winter Signal");
+                await user.click(window, "Needs captcha");
+                await user.click(window, "Try again");
+                await user.window("Winter Signal");
+                await user.leave(shop);
+                await user.gone("Winter Signal");
+                await until("the item to choose", async () => (await user.menu()).some(({ label, isEnabled }) => label === "Claim Winter Signal" && isEnabled), 60_000, 1000);
+                await user.choose("Claim Winter Signal");
+                await user.window("Winter Signal");
+            }
             await app.user.click(await app.user.window("Winter Signal"), "I am human");
             await user.reads(window, "Check finished: claimed: Winter Signal.", RUN_MS);
             await user.gone("Winter Signal");
