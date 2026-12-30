@@ -974,6 +974,12 @@ The owner kept being signed out of Epic, on the server and before that on the Ma
 **Decided by the owner:** Google stays a way to sign in, and it has to last. So the renewal now presses Epic's Google button for a user
 who signed in with it ([renew-epic-sign-in.md](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)). It is tried against the fake store only so far.
 
+**The first real try could not work (Dec 30 2026, 10:46 UTC, the owner's server).** The run opened Epic's sign-in page, pressed nothing and gave up after 60 s. Lootnap
+did not know that this user signs in with Google: that sign-in was made at 18:31 the evening before, with a build from before the note on it existed, and the
+newer one was installed at 21:20. Two separate looks gave the same answer, from the log (no `google_pressed`, an end after 60.2 s, while a press
+starts the 60 s anew) and from copies of the settings, which had no note until the owner signed in with Google again at 11:43. **Not known:** whether the press
+would have led back in, and what Epic's page showed, since the log said only `(other)`. No renewal through Google has been seen at the real Epic yet.
+
 **A sign-in window could also make Lootnap forget a sign-in that was fine.** Opening one clears "signed in", and Epic's page stays on its
 form for some who are signed in, so closing it left "not known". For Epic it is now put back.
 

@@ -111,9 +111,9 @@ don't want that, turn off Start at login in the window or in the gift box's menu
 Your computer has to be awake and you have to be logged in to it. A check missed while it sleeps runs soon after it wakes.
 
 **Sign in with your email and password,** at Steam with your account name. "Sign in with Google" opens as well; if it doesn't let you in, use your
-password. Epic forgets a sign-in with Google after 8 hours. Since 0.4.0 Lootnap then signs in through Google again by itself, and tells you if Epic or
-Google asks for more. Did you sign in before 0.4.0? Do it once more, so that it can: click the gift box, then Sign in, then Epic Games. That works while
-it still says Signed in, too. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is
+password. Epic forgets a sign-in with Google after 8 hours. Since 0.4.0 Lootnap then tries to sign in through Google again by itself, and tells you if it
+can't. So far that has only worked with a made-up store, not yet with the real Epic. Did you sign in before 0.4.0? Do it once more, so that it can try: click
+the gift box, then Sign in, then Epic Games. That works while it still says Signed in, too. Apple, Facebook, console accounts and passkeys are not tested. No password yet? "Forgot password" on the store's page is
 a way to get one.
 
 **If a store signs you out,** Lootnap notices. It asks every store you use whether you're still signed in when you open its window, and each time it claims by
