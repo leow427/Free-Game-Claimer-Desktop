@@ -9,7 +9,7 @@ use super::game::Claim;
 use super::page::Page;
 use super::store_pages::PageMessage;
 use super::tabs::{Reload, Tab};
-use super::{CALL_TIMEOUT, Host, HostEvent};
+use super::{CALL_TIMEOUT, Host, HostEvent, sign_ins};
 use crate::attempts::{self, Event, PageState, Tracker, now_ms};
 use crate::pages::{self, Entry};
 use crate::signin;
@@ -47,25 +47,25 @@ pub struct Renewal {
     google_at: Option<Instant>,
     /// Logs what the page shows, the only sign of why a renewal failed.
     tracker: Tracker,
-    /// The claim tab's "signed out", kept back until this has failed.
-    pub kept: PageMessage,
+    /// The claim tab's "signed out", kept back until this has failed. None: a look at the sign-in found it out.
+    pub kept: Option<PageMessage>,
 }
 
 impl Host {
-    pub fn start_renewal(&mut self, kept: PageMessage) {
+    pub fn start_renewal(&mut self, kept: Option<PageMessage>) {
         self.is_renewal_tried = true;
         self.log.record(&Event::RenewalStarted { store: attempts::EPIC.into() });
         let store = UPSTREAM.stores.iter().find(|store| store.platform == attempts::EPIC).expect("Epic is a store");
         let url = signin::sign_in_url(store, &self.storage);
-        let scripts: Vec<Value> =
-            UPSTREAM.scripts.iter().filter(|script| script.platform == store.platform).map(|script| script.registration()).collect();
         let is_with_google = *self.storage.get(WITH_GOOGLE_KEY) == true;
-        match self.open_window(url.as_str(), "Lootnap", false, &scripts, None, is_with_google) {
+        match self.open_window(url.as_str(), "Lootnap", false, &store.registrations(), None, is_with_google) {
             Ok(window) => {
                 self.tabs.get_mut(&window).expect("the tab is open").is_renewal = true;
                 // The page only waits for its answer, and Epic's two pages at once are the most memory Lootnap ever takes. Not
                 // sent to an empty page instead: WebKit may keep the one before it.
-                if let Some(tab) = self.tabs.get_mut(&kept.tab) {
+                if let Some(kept) = &kept
+                    && let Some(tab) = self.tabs.get_mut(&kept.tab)
+                {
                     let (_, page, id) = &kept.answer_to;
                     tab.page.leave((page.clone(), *id));
                     tab.mailbox.leave_page();
@@ -77,7 +77,7 @@ impl Host {
             }
             Err(_) => {
                 self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed: false });
-                self.pass_on(kept);
+                self.note_not_signed_in(kept);
             }
         }
     }
@@ -90,10 +90,17 @@ impl Host {
         self.log.record(&Event::RenewalEnded { store: attempts::EPIC.into(), renewed });
         store_window::close_popups(&self.app);
         self.close_tab(window);
-        if renewed {
-            self.reload_claim(kept.tab);
-        } else {
-            self.pass_on(kept);
+        match kept {
+            _ if !renewed => self.note_not_signed_in(kept),
+            Some(kept) => self.reload_claim(kept.tab),
+            None => {}
+        }
+    }
+
+    fn note_not_signed_in(&mut self, kept: Option<PageMessage>) {
+        match kept {
+            Some(kept) => self.pass_on(kept),
+            None => self.note_not_renewed(),
         }
     }
 
@@ -137,16 +144,27 @@ impl Host {
             return;
         };
         renewal.probed_at = Some(Instant::now());
-        if let Some(tab) = self.tabs.get(&renewal.window) {
+        let window = renewal.window;
+        self.probe(window);
+    }
+
+    pub fn probe(&self, id: u64) {
+        if let Some(tab) = self.tabs.get(&id) {
             let events = self.events.clone();
             let _ = tab.window.eval_with_callback(attempts::PROBE, move |raw| {
-                let _ = events.send(HostEvent::Probed(raw));
+                let _ = events.send(HostEvent::Probed(id, raw));
             });
         }
     }
 
-    pub fn follow_renewal_page(&mut self, raw: &str) {
-        let (Some(renewal), Some(probe)) = (&mut self.renewal, attempts::parse_probe(raw)) else {
+    pub fn note_probe(&mut self, id: u64, raw: &str) {
+        let Some(probe) = attempts::parse_probe(raw) else {
+            return;
+        };
+        let is_usable = self.tabs.get(&id).is_some_and(|tab| tab.page.is_usable_after(sign_ins::FAB_LOADS));
+        self.sign_ins.note_page(id, &probe.page, is_usable);
+        // A look's page may answer only once it is closed, and the renewal it led to is open.
+        let Some(renewal) = self.renewal.as_mut().filter(|renewal| renewal.window == id) else {
             return;
         };
         let is_due = is_google_due(renewal.google_at, &probe.page, Instant::now());
@@ -198,7 +216,9 @@ pub fn was_signed_in(storage: &Storage) -> bool {
     // For a sign-in from before Lootnap kept the second key.
     let claims = storage.get("local:claimHistory").as_array();
     let has_claimed = claims.is_some_and(|claims| claims.iter().any(|claim| claim["platform"] == attempts::EPIC));
-    has_claimed || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY].iter().any(|key| *storage.get(key) == true)
+    // The tray no longer believes an old sign-in, but there was one.
+    let was_seen = UPSTREAM.stores.iter().any(|store| store.platform == attempts::EPIC && sign_ins::seen_at(storage, store).is_some());
+    has_claimed || was_seen || [EPIC_LOGIN_KEY, WAS_SIGNED_IN_KEY].iter().any(|key| *storage.get(key) == true)
 }
 
 /// Whether Epic is to be recorded as signed out again after a run. Upstream forgets that right before it asks for the tab that
@@ -216,6 +236,7 @@ pub fn reported_sign_in(host: &str, entry: &Entry) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::claim::sign_ins::SEEN_KEY;
     use serde_json::json;
 
     #[test]
@@ -235,6 +256,16 @@ mod tests {
         assert!(!was_signed_in(&storage));
         storage.set("local:claimHistory", json!([{ "title": "A", "platform": "Epic Games" }])).unwrap();
         assert!(was_signed_in(&storage), "signed out before Lootnap kept that key");
+    }
+
+    #[test]
+    fn a_sign_in_nobody_knows_any_more_is_renewed() {
+        for (seen, is_known) in [(json!({ "epic": 0 }), true), (json!({ "epic": 5 }), true), (json!({ "gog": 5 }), false)] {
+            let mut storage = Storage::open("/nonexistent/lootnap/storage.json".into()).unwrap();
+            storage.keep_nothing();
+            storage.set(SEEN_KEY, seen.clone()).unwrap();
+            assert_eq!(was_signed_in(&storage), is_known, "{seen}");
+        }
     }
 
     #[test]

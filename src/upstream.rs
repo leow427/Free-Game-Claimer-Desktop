@@ -54,6 +54,11 @@ pub static UPSTREAM: LazyLock<Upstream> = LazyLock::new(|| {
 });
 
 impl Store {
+    /// All its scripts, as page/handle.ts takes them.
+    pub fn registrations(&self) -> Vec<Value> {
+        UPSTREAM.scripts.iter().filter(|script| script.platform == self.platform).map(Script::registration).collect()
+    }
+
     /// utils/platformToggles.ts, resolvePlatformToggles: unset, Epic and Steam are on and the others off.
     pub fn is_switched_on(&self, storage: &Storage) -> bool {
         let toggle = storage.get(&format!("local:{}", self.toggles[0]));

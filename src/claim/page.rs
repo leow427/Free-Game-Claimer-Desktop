@@ -73,6 +73,11 @@ impl Page {
         is_complete(self.is_loaded, self.is_listening, self.loading_since.elapsed())
     }
 
+    /// It has loaded, or it has been there for `time` without finishing.
+    pub fn is_usable_after(&self, time: Duration) -> bool {
+        self.is_here() && (self.is_loaded || self.is_loading_for(time))
+    }
+
     pub fn is_loading_for(&self, time: Duration) -> bool {
         !self.is_loaded && self.loading_since.elapsed() >= time
     }
@@ -98,6 +103,19 @@ mod tests {
         page.finish(url("landed"));
         assert!(page.is_here() && page.is_complete());
         assert_eq!(page.url, url("landed"));
+    }
+
+    #[test]
+    fn a_page_that_never_finishes_is_usable_after_a_while() {
+        let mut page = Page::awaited(url("a"));
+        assert!(!page.is_usable_after(Duration::ZERO), "nothing has come");
+        page.start(url("a"));
+        assert!(page.is_usable_after(Duration::ZERO), "a video keeps it from finishing");
+        assert!(!page.is_usable_after(LOAD_TIMEOUT));
+        page.finish(url("a"));
+        assert!(page.is_usable_after(LOAD_TIMEOUT), "a page that finishes does not wait");
+        page.leave(("a".into(), 1));
+        assert!(!page.is_usable_after(Duration::ZERO));
     }
 
     #[test]

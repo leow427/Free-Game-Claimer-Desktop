@@ -59,7 +59,14 @@ function tabRemoved(tabId: number): void {
     void browser.tabs.onRemoved.emit(tabId);
 }
 
-Object.assign(globalThis, { __lootnap: { receive, storageChanged, tabRemoved } });
+// Called by Rust, which sees Fab's answer. Not as `recheckLogins`, which leaves out a store that is recorded as signed in and
+// asks others too.
+function askFab(): void {
+    noteReceived();
+    background.recheckFabSignIn(null).catch((error: unknown) => console.error("[lootnap] Fab did not say whether the user is signed in:", error));
+}
+
+Object.assign(globalThis, { __lootnap: { receive, storageChanged, tabRemoved, askFab } });
 
 function reportWhenIdle(): void {
     // A short call may begin and end between two looks. Upstream makes one every few seconds while a game picked on its card

@@ -8,7 +8,7 @@ use tauri::Url;
 
 use super::codes::{self, CODES_KEY};
 use super::game::{Claim, NOT_REACHED, Next, OTHER_ATTEMPTS_KEYS, Report};
-use super::{link, listed};
+use super::{link, listed, sign_ins};
 use super::options::Trigger;
 use super::renewal::{EPIC_LOGIN_KEY, reported_sign_in};
 use super::tabs::{EPIC_ATTEMPTS_KEY, LAST_EPIC_CHECKOUT_KEY, Reload};
@@ -197,6 +197,12 @@ impl Host {
                 None => self.refuse(id, &entry, "entry from the sign-in page that is not its sign-in state"),
             };
         }
+        if let Some(store) = self.sign_ins.store_in(id) {
+            return match sign_ins::reported_sign_in(store, &host, &entry) {
+                Some(is_signed_in) => self.sign_ins.answer(is_signed_in),
+                None => self.refuse(id, &entry, "entry from a look's page that is not its sign-in state"),
+            };
+        }
         match entry.kind.as_str() {
             "message" => match pages::check_message(&host, &entry.message) {
                 Ok(message) => {
@@ -229,7 +235,7 @@ impl Host {
     fn pass_on_or_renew(&mut self, message: PageMessage) {
         let is_claims = self.tabs.get(&message.tab).is_some_and(|tab| tab.claim.is_some());
         if message.message["action"] == "epicClaimSignedOut" && is_claims && !self.is_renewal_tried {
-            self.start_renewal(message);
+            self.start_renewal(Some(message));
         } else {
             self.pass_on(message);
         }

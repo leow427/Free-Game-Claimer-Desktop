@@ -20,7 +20,7 @@ use tauri::{Manager, RunEvent, Url, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, Outcome, Tracker, now_ms};
 use crate::claim::renewal::{WITH_GOOGLE_KEY, is_google_sign_in};
-use crate::claim::{LAST_EPIC_CHECKOUT_KEY, link};
+use crate::claim::{LAST_EPIC_CHECKOUT_KEY, link, sign_ins};
 use crate::flow::Pending;
 use crate::pages;
 use crate::storage::{BADGE_KEY, Storage};
@@ -514,6 +514,11 @@ impl Signin {
             }
             if entry.key.strip_prefix("local:") == Some(&self.store.login_key) {
                 self.note_sign_in(&entry.value);
+                if let Some(is_signed_in) = entry.value.as_bool()
+                    && let Err(error) = sign_ins::note(&mut self.storage, self.store, is_signed_in, now_ms())
+                {
+                    eprintln!("lootnap: could not save {}: {error}", sign_ins::SEEN_KEY);
+                }
             }
         }
         json!({ "kind": "answer", "answer": { "page": entry.page, "id": entry.id, "value": value } })

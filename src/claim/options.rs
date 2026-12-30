@@ -50,6 +50,13 @@ pub struct ClaimOptions {
     pub message: Option<Value>,
 }
 
+impl ClaimOptions {
+    /// Not a check of the stores.
+    pub fn is_for_one_game(&self) -> bool {
+        self.product.is_some() || self.message.as_ref().is_some_and(|message| message["action"] == "claimListedGame")
+    }
+}
+
 pub fn parse_args(args: &[String]) -> Result<ClaimOptions, String> {
     let mut options = ClaimOptions { trigger: Trigger::ClaimNow, product: None, message: None };
     match args {
@@ -110,6 +117,17 @@ mod tests {
             &["https://store.epicgames.com/p/a", "https://store.epicgames.com/p/b"],
         ] {
             assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_run_for_one_game_is_told_from_a_check() {
+        let is_for_one = |args: &[&str]| parse(args).unwrap().is_for_one_game();
+        let page = "https://store.epicgames.com/en-US/p/some-game";
+        assert!(is_for_one(&[page]) && is_for_one(&["--dry-run", page]));
+        assert!(is_for_one(&["--listed", "Steam", "https://store.steampowered.com/app/1/A/"]));
+        for args in [&[][..], &["--scheduled"], &["--dry-run"], &["--epic"]] {
+            assert!(!is_for_one(args), "{args:?}");
         }
     }
 

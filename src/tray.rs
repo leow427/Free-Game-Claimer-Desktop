@@ -19,7 +19,7 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, RunEvent};
 
 use crate::attempts::{Event, Log, now_ms};
-use crate::claim::link;
+use crate::claim::{link, sign_ins};
 use crate::flow::{self, Pending, Told};
 use crate::notify::{GIFT_BOX, Notice, in_menu};
 use crate::old_name;
@@ -403,7 +403,7 @@ impl Tray {
         self.start_next();
         self.update_window();
         // The file is read again at the next tick, since it may only be being replaced; no claim run is started without it.
-        let storage = match Storage::open(self.data_dir.join("storage.json")) {
+        let mut storage = match Storage::open(self.data_dir.join("storage.json")) {
             Ok(storage) => storage,
             Err(error) => {
                 eprintln!("lootnap: cannot read storage.json: {error}");
@@ -428,6 +428,10 @@ impl Tray {
         let is_active = *storage.get(ACTIVE_KEY) != false;
         let is_first = schedule::is_first_due(&storage, self.is_start_checked);
         let is_due = schedule::is_run_due(&alarms, is_first, self.last_scheduled, now);
+        let is_proof_coming = sign_ins::is_proof_coming(self.running().is_some(), is_active, is_due);
+        if let Err(error) = sign_ins::forget_outdated(&mut storage, is_proof_coming, now) {
+            eprintln!("lootnap: could not forget an old sign-in: {error}");
+        }
         let may_run = is_active && self.running().is_none();
         let is_online = schedule::is_online();
         self.offline_since = schedule::offline_since(may_run && is_due, is_online, self.offline_since);

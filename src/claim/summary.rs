@@ -51,6 +51,8 @@ pub struct Stores {
     pub unreached: Vec<&'static str>,
     /// Switched on, but nobody is signed in.
     pub signed_out: Vec<&'static str>,
+    /// Those of them that a look of this run found signed out.
+    pub found_signed_out: Vec<&'static str>,
 }
 
 pub fn summary(results: &[GameResult], failure: Option<&str>, stores: &Stores) -> String {
@@ -59,8 +61,10 @@ pub fn summary(results: &[GameResult], failure: Option<&str>, stores: &Stores) -
     let is_blind = results.is_empty() && stores.unclaimed.is_empty() && unreached.is_some();
     let done = (!is_blind).then(|| summarize(results, stores.unclaimed.len()));
     // GOG's and Prime Gaming's games are not even tried then, so there is no result that says it.
-    let signed_out: Vec<_> = stores.signed_out.iter().copied().filter(|store| stores.unclaimed.contains(store)).collect();
-    let sign_in = (results.is_empty() && !signed_out.is_empty()).then(|| format!("sign in to {}", signed_out.join(", ")));
+    let is_missed = |store: &&str| results.is_empty() && stores.unclaimed.contains(store);
+    let signed_out: Vec<_> =
+        stores.signed_out.iter().copied().filter(|store| is_missed(store) || stores.found_signed_out.contains(store)).collect();
+    let sign_in = (!signed_out.is_empty()).then(|| format!("sign in to {}", signed_out.join(", ")));
     done.into_iter().chain(sign_in).chain(unreached).chain(failure.map(String::from)).collect::<Vec<_>>().join("; ")
 }
 
@@ -141,6 +145,18 @@ mod tests {
         assert_eq!(summary(&[], None, &signed_out(&[], &["GOG"])), "nothing to claim", "the menu asks for the sign-in");
         let results = [("B".into(), SIGNED_OUT)];
         assert_eq!(summary(&results, None, &signed_out(&["Epic Games"], &["Epic Games"])), "not signed in, so not claimed: B", "said once");
+    }
+
+    #[test]
+    fn a_sign_out_this_run_found_is_said_though_nothing_is_free() {
+        let stores = |signed_out: &[&'static str], found: &[&'static str]| Stores {
+            signed_out: signed_out.to_vec(),
+            found_signed_out: found.to_vec(),
+            ..Stores::default()
+        };
+        assert_eq!(summary(&[], None, &stores(&["Epic Games", "GOG"], &["Epic Games"])), "nothing to claim; sign in to Epic Games");
+        assert_eq!(summary(&[("A".into(), CLAIMED)], None, &stores(&["GOG"], &["GOG"])), "claimed: A; sign in to GOG");
+        assert_eq!(summary(&[], None, &stores(&[], &["GOG"])), "nothing to claim", "games are only listed, so no store needs it");
     }
 
     #[test]

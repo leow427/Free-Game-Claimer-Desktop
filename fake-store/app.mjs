@@ -102,6 +102,13 @@ export class App {
         writeFileSync(this.#file(), JSON.stringify({ ...this.stored(), ...values }));
     }
 
+    /** Whose sign-ins it records. At its start the app with its icon forgets those of another (src/sessions.rs). */
+    get sessionsOf() {
+        if (process.platform === "darwin") return this.name;
+        // Read only here: the container for these tests does not have the file. The ending is that of a test copy (src/main.rs).
+        return `${JSON.parse(readFileSync(join(import.meta.dirname, "..", "tauri.conf.json"), "utf8")).identifier}.test`;
+    }
+
     environment() {
         const ways = wayIn.environment({ work: this.work, dir: this.dir, name: this.name, port: this.server.port, userPort: this.user.port });
         const { LOOTNAP_CONTAINER, ...elsewhere } = process.env;
