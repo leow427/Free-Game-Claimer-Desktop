@@ -62,7 +62,7 @@ LABEL org.opencontainers.image.title="Lootnap" \
 
 # The fake store (docs/claiming.md) in the finished image, on its desktop: container/play.sh
 FROM lootnap AS play
-RUN add-pkg gcc libc6-dev pkg-config libwebkit2gtk-4.1-dev dbus-daemon imagemagick iproute2 xvfb
+RUN add-pkg gcc libc6-dev pkg-config libwebkit2gtk-4.1-dev dbus-daemon imagemagick iproute2 xvfb openbox
 COPY --from=pages /usr/local/bin/node /usr/local/bin/node
 # The browser of whoever looks at Lootnap's page.
 COPY --from=pages /lootnap/node_modules/playwright-core /lootnap/node_modules/playwright-core
