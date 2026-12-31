@@ -81,6 +81,8 @@ export const cases = [
     },
     {
         name: "the main window, put away, comes back from the menu",
+        // Another copy's window would be in front of its own on the same screen.
+        isAlone: true,
         isElsewhere,
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];
@@ -100,6 +102,8 @@ export const cases = [
     },
     {
         name: "sign in from the menu, then claim",
+        // Another copy's window would be in front of its own on the same screen.
+        isAlone: true,
         isElsewhere,
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];

@@ -277,6 +277,8 @@ Solved, but each cost time and could again.
   for the first time. Openbox then puts it behind the one in use as soon as it is no longer kept above, so a store's window and a sign-in opened behind
   the main one up to 0.4.2. `raise` in `src/store_window.rs` asks until the window has the focus: the sign-in's was in front in 12 of 12 tries, asked for
   once in 6 of 12 (Dec 30 2026). KDE and Xfce were not tried. The main thread has to draw the window, so it must not be the one that waits.
+- The fake store plays up to 8 copies at once on GitHub, on one screen. A case that waits for a window *in front* of every other has to be `isAlone`: another copy's main window
+  came over the sign-in in 10 tries of a trial and in one check (Dec 31 2026). In the log of such a failure no window has "in front" beside it.
 - Windows ignores made-up keys and mouse moves, without an error, while a window with more rights is in front. The test user then did not count as
   somebody at the computer, and "Lootnap keeps running" was missing in some runs on GitHub: their Windows Terminal has an administrator's rights. The older
   console alone did not help, since the system's `cmd` in it has them too: `fake-store/as-user.ps1` therefore runs a copy without them. With both
