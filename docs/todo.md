@@ -152,7 +152,8 @@ Answered:
   window in plan.md is not needed.
 - ~~Does the way Lootnap ends lose cookies?~~ No, in 712 measured runs.
 - ~~Does Steam's sign-in hold from one Lootnap process to the next?~~ Yes, minutes later. For a day see question 3.
-- ~~Does Epic's sign-in page have a "Remember me" box?~~ Yes. It is easy to miss.
+- ~~Does Epic's sign-in page have a "Remember me" box?~~ In Europe only, unticked at first. Elsewhere there is none, and Epic remembers the user without it
+  ([plan.md](plan.md#who-sees-epics-remember-me-dec-31-2026)).
 - ~~Is an Apple Developer account needed first?~~ A Developer ID certificate is already on the owner's Mac.
 
 ## Worth knowing

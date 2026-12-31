@@ -65,7 +65,7 @@ the page and choose Try again: the store's window slides in.
 - Use Lootnap in one place only. If it also runs on your computer, [connect it to the server](#see-your-server-from-your-computer), or turn off
   the same stores there.
 - Leave the claiming to Lootnap. It keeps Epic's claims hours apart; Claim now takes all games at once, and Epic then asks for captchas.
-- Set your own time zone, and tick "Remember me" when you sign in.
+- Set your own time zone, and tick "Remember me" when you sign in, if you see it.
 
 **Keep the page inside your home network.** Whoever gets in is signed in to your stores. The same goes for the folder `data`, so
 leave it out of backups that others can read.
@@ -97,8 +97,8 @@ or sold? Choose Remove next to it on the server's page. **This is new** and has 
    the menu bar, or beside the clock. Click it for the menu. On Windows it may be behind the ^ arrow: a click opens the window
    and a right click the menu.
 2. **Pick your stores.** Epic and Steam are already on. Tick the box of any other store you use.
-3. **Sign in to each store once.** Choose Sign in next to the store and use the window that opens. Tick "Remember me"
-   ("Keep me signed in" at Amazon), or the store may forget you within hours. The window closes by itself once you are signed in.
+3. **Sign in to each store once.** Choose Sign in next to the store and use the window that opens. If you see "Remember me"
+   ("Keep me signed in" at Amazon), tick it, or the store may forget you within hours. The window closes by itself once you are signed in.
 4. **Allow notifications.** Only macOS asks for this, after your first sign-in or claim. Choose Allow, or Lootnap can't tell you when a game
    needs you. Its menu says so if they are off.
 
@@ -113,9 +113,10 @@ Your computer has to be awake and you have to be logged in to it. A check missed
 **Sign in with your email and password,** at Steam with your account name. That lasts longest. "Sign in with Google" opens as well; if it doesn't let you in,
 use your password. No password yet? "Forgot password" on the store's page is a way to get one. Apple, Facebook, console accounts and passkeys are not tested.
 
-**At Epic, don't use Google.** Your email and password with "Remember me" ticked are the way we recommend, on every computer and on a server: such a sign-in lasted
-six days and more, while Epic forgets one with Google after 8 hours. If you do use Google, Lootnap then tries to sign in through it again by itself, and tells you
-if it can't. So far that has only worked with a made-up store. It can't work if Epic sends you a code when you sign in, because only you can enter that. Since
+**At Epic, don't use Google.** Your email and password are the way we recommend, on every computer and on a server: such a sign-in lasted six days and more, while
+Epic forgets one with Google after 8 hours. In Europe, also tick "Remember me" below the password. Elsewhere Epic has no such box and remembers you without it.
+
+If you do use Google, Lootnap tries to sign in through it again by itself when Epic has ended the sign-in, and tells you if it can't. So far that has only worked with a made-up store. It can't work if Epic sends you a code when you sign in, because only you can enter that. Since
 0.4.3 Lootnap stops trying when it sees that, so you don't get one code after the other. Leave Epic's two-step sign-in on, though: Epic asks for it before it gives away some of its games.
 
 **If a store signs you out,** Lootnap notices. It asks every store you use whether you're still signed in when you open its window, and each time it claims by

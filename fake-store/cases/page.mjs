@@ -54,7 +54,7 @@ export const cases = [
 
         await visitor.page.locator("li", { hasText: "Epic Games" }).getByRole("button", { name: "Sign in" }).click();
         await visitor.panel();
-        await visitor.reads('Sign in to Epic Games with your email and password, and tick "Remember me": with Google, Epic signs you out after 8 hours');
+        await visitor.reads('Sign in to Epic Games with your email and password, and tick "Remember me" if you see it: with Google, Epic signs you out after 8 hours');
         await visitor.reads("www.epicgames.com");
         const window = await user.window("Sign in to Epic Games");
         await user.reads(window, "Password");

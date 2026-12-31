@@ -1008,6 +1008,13 @@ window themself, with the same cookies: it stayed on the form as well. So Epic h
 **Known limits:** upstream's script reads the sign-in state for at most 5 s per page, so a store page that shows it later counts
 as not renewed, and the user is asked.
 
+### Who sees Epic's "Remember me" (Dec 31 2026)
+
+The owner signed in on the server with email and password and saw no such box. Epic's sign-in page draws it only when the connection is in the EU, Iceland, Liechtenstein,
+Norway, Switzerland or the United Kingdom (`eeaAndAssociatedCountriesCodes` in its script), and there it starts unticked. For everybody else there is no box, and the page sends
+`rememberMe: true` by itself. Epic counts the owner's server as outside that list and their Mac as inside it, which is why the box was seen on the Mac only. So Lootnap says "if you
+see it". This was read in the page's code. That a sign-in made without the box outlasts 8 hours is not seen yet.
+
 ### A sign-in with Google ends after 8 hours (Dec 29 2026)
 
 The owner kept being signed out of Epic, on the server and before that on the Mac. **Each time it was a sign-in with Google.**
@@ -1016,7 +1023,7 @@ The owner kept being signed out of Epic, on the server and before that on the Ma
   comes with them. Opening Epic's sign-in page while signed in, and a dry run, moved none of these ends.
 - **With a password and "Remember me"** the one of Dec 23 2026 on the Mac still claimed a game on Dec 29, six days later. That it was a
   password follows from the log, which has no popup for it.
-- **Epic's sign-in page** sends `rememberMe` with a password only. In the EU the box starts unticked.
+- **Epic's sign-in page** sends `rememberMe` with a password only. Who sees the box: [above](#who-sees-epics-remember-me-dec-31-2026).
 - **Google's own sign-in** in the same data store ends in two years. So the popup of the third sign-in opened and closed within 1.6 s,
   with nothing asked. Epic's store then showed a security check, which went away.
 

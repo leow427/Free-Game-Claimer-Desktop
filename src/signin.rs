@@ -215,17 +215,17 @@ pub fn run(context: tauri::Context, store: &'static Store, purpose: Purpose, dat
 fn title(store: &Store, showing: Showing, site: Option<&str>) -> String {
     let name = &store.platform;
     let what = match showing {
-        // Without the tick some stores forget the user within a day. GOG and IndieGala have none.
+        // Without the tick some stores forget the user within a day. GOG and IndieGala have none, and Epic shows it in Europe only (docs/plan.md).
         Showing::SignIn => match store.id.as_str() {
             "steam" => "Sign in to Steam with your account name and password, and tick \"Remember me\"".into(),
             "gog" => "Choose Sign in on GOG's page, then use your email and password".into(),
             "indiegala" => "Sign in to IndieGala with Google, or with your email and password".into(),
             "prime" => "Choose Sign in on Amazon's page, use your email and password, and tick \"Keep me signed in\"".into(),
-            "fab" => "Sign in to Fab with your Epic Games email and password, and tick \"Remember me\"".into(),
-            _ => format!("Sign in to {name} with your email and password, and tick \"Remember me\": with Google, Epic signs you out after 8 hours"),
+            "fab" => "Sign in to Fab with your Epic Games email and password, and tick \"Remember me\" if you see it".into(),
+            _ => format!("Sign in to {name} with your email and password, and tick \"Remember me\" if you see it: with Google, Epic signs you out after 8 hours"),
         },
         Showing::SignInWithoutGoogle => {
-            format!("Sign in to {name} with your email and password, and tick \"Remember me\": with Google, Epic may want a code each time")
+            format!("Sign in to {name} with your email and password, and tick \"Remember me\" if you see it: with Google, Epic may want a code each time")
         }
         Showing::SignedIn => return format!("Signed in to {name}. This window closes by itself."),
         Showing::Store => format!("{name} (Lootnap)"),
@@ -890,8 +890,8 @@ mod tests {
     fn a_title_says_what_to_do_in_the_window() {
         let of = |id: &str, showing| title(store(id), showing, None);
         let sign_in = |id: &str| of(id, Showing::SignIn);
-        assert_eq!(sign_in("epic"), "Sign in to Epic Games with your email and password, and tick \"Remember me\": with Google, Epic signs you out after 8 hours");
-        assert_eq!(sign_in("fab"), "Sign in to Fab with your Epic Games email and password, and tick \"Remember me\"");
+        assert_eq!(sign_in("epic"), "Sign in to Epic Games with your email and password, and tick \"Remember me\" if you see it: with Google, Epic signs you out after 8 hours");
+        assert_eq!(sign_in("fab"), "Sign in to Fab with your Epic Games email and password, and tick \"Remember me\" if you see it");
         assert_eq!(sign_in("steam"), "Sign in to Steam with your account name and password, and tick \"Remember me\"");
         assert_eq!(sign_in("gog"), "Choose Sign in on GOG's page, then use your email and password");
         assert_eq!(sign_in("indiegala"), "Sign in to IndieGala with Google, or with your email and password");
@@ -910,7 +910,7 @@ mod tests {
             storage.set(WITH_GOOGLE_KEY, known).unwrap();
             title(store(id), sign_in_to(store(id), &storage), None)
         };
-        let without = "Sign in to Epic Games with your email and password, and tick \"Remember me\": with Google, Epic may want a code each time";
+        let without = "Sign in to Epic Games with your email and password, and tick \"Remember me\" if you see it: with Google, Epic may want a code each time";
         assert_eq!(titled("epic", json!("code")), without);
         for known in [json!(true), json!(false), Value::Null] {
             assert_eq!(titled("epic", known.clone()), title(store("epic"), Showing::SignIn, None), "{known}");
