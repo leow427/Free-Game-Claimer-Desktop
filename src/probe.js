@@ -75,10 +75,14 @@
         ? null
         : document.querySelector("egs-navigation")?.getAttribute("isloggedin");
 
+    // Epic's sign-in page goes by its name alone, and so does its page that asks for a code, known by its path or its field: nobody has seen it here yet.
+    const isSignIn = location.origin === "https://www.epicgames.com" && /^\/id\/login(\/|$)/.test(location.pathname);
+    const isCodeWanted = isSignIn && (/^\/id\/login\/mfa(\/|$)/.test(location.pathname) || document.querySelector('input[name="code-input-0"]') !== null);
+
     return JSON.stringify({
         origin: location.origin,
-        // Only pages that name no account: a profile's path holds its id. Epic's sign-in page goes by its name alone.
-        path: location.origin === "https://www.epicgames.com" && /^\/id\/login(\/|$)/.test(location.pathname) ? "/id/login" : /^(\/[a-z]{2}(-[A-Z]{2})?)?\/(p|purchase|free-games)(\/|$)/.test(location.pathname) ? location.pathname : '(other)',
+        // Only pages that name no account: a profile's path holds its id.
+        path: isCodeWanted ? "/id/login/mfa" : isSignIn ? "/id/login" : /^(\/[a-z]{2}(-[A-Z]{2})?)?\/(p|purchase|free-games)(\/|$)/.test(location.pathname) ? location.pathname : '(other)',
         signed_in: loginAttribute == null ? null : loginAttribute === "true",
         security_check: SECURITY_CHECK_TITLE.test(document.title.trim()) || document.querySelector(SECURITY_CHECK) !== null,
         captcha: roots.some(isCaptchaShown),

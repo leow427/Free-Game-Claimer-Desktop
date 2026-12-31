@@ -85,8 +85,6 @@ const texts = (giftBox: string | null, startsAtLogin: boolean | null, hasServer:
     // window.css keeps the line breaks. Short, so that both stores' Sign in show under it without scrolling.
     welcomeText: welcome(giftBox, startsAtLogin, hasServer).join("\n"),
     welcomeTitle: "First, sign in to your stores",
-    // Upstream's has the extension's version, which is not Lootnap's.
-    whatsNewTitle: "What's new",
 });
 
 export function withWindowTexts(

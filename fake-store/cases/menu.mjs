@@ -81,6 +81,8 @@ export const cases = [
     },
     {
         name: "the main window, put away, comes back from the menu",
+        // Another copy's window would be in front of its own on the same screen.
+        isAlone: true,
         isElsewhere,
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];
@@ -99,7 +101,24 @@ export const cases = [
         },
     },
     {
+        name: "press Alt in the main window, then go on",
+        isElsewhere: isElsewhere || process.platform !== "win32",
+        // The key goes to the window in use.
+        isAlone: true,
+        async play({ store, app }) {
+            store.games = [epicGame("Lantern Keeper")];
+            const { user } = app;
+            const { main } = await open(app);
+            await user.front(MAIN);
+            await user.tapAlt(main);
+            await user.click(main, "Claim now");
+            await user.reads(main, "Check finished: claimed: Lantern Keeper.", RUN_MS);
+        },
+    },
+    {
         name: "sign in from the menu, then claim",
+        // Another copy's window would be in front of its own on the same screen.
+        isAlone: true,
         isElsewhere,
         async play({ store, app }) {
             store.games = [epicGame("Lantern Keeper")];

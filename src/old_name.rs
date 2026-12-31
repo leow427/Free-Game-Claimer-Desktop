@@ -274,16 +274,27 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
+    /// Once it is free. A program that another test starts at this moment has a copy of every open file until it runs, and so the lock as well.
+    fn locked(data: &Path, name: &str) -> fs::File {
+        for _ in 0..100 {
+            if let Some(lock) = crate::try_lock(data, name) {
+                return lock;
+            }
+            std::thread::sleep(crate::LOCK_TICK);
+        }
+        panic!("{name} never came free")
+    }
+
     #[test]
     fn nothing_moves_while_fgcd_runs() {
         let (folder, places) = scratch("runs");
         for lock in ["tray.lock", "webview.lock"] {
-            let running = crate::try_lock(&places.data[0], lock).unwrap();
+            let running = locked(&places.data[0], lock);
             assert!(!places.move_within(Duration::ZERO), "{lock}");
             assert!(places.is_left() && places.sessions[0][0].exists() && !places.data[1].exists(), "{lock}");
             drop(running);
         }
-        let running = crate::try_lock(&places.data[0], "tray.lock").unwrap();
+        let running = locked(&places.data[0], "tray.lock");
         let ending = std::thread::spawn(move || {
             std::thread::sleep(crate::LOCK_TICK * 3);
             drop(running);

@@ -644,6 +644,10 @@ The owner asked for a window that looks like the extension, as light and fast as
 - **"paused" and the welcome card's "Claim now"** are shown since 0.4.2. In a narrow window "paused" stands under the switch's name. That
   "Claim now" comes once the user is signed in to a store that is on, since before that it finds nothing and closes the card for good.
 - **Settings that cannot be read any more while the window is open** are said in it, as when it opens (0.4.2).
+- **"What's new" tells of Lootnap's own changes** (0.4.3, the owner's wish of Dec 30 2026: users should see in the app what got better). The extension's card came up only for its own
+  news, so 0.4.0 to 0.4.2 were never in it. `page/whats-new.ts` stands in for upstream's `utils/whatsNew.ts`, in the window and in the background: a few lines on this version, once for
+  everyone who updates and never for a new user. The extension's lines follow for who has not read them, and "Read more" opens the release's page. Each release writes its own
+  ([releasing.md](releasing.md#making-a-release)).
 - **A store's warning goes when it is dismissed or its switch goes off** (4.4.0). Upstream's background does that, and none runs beside the
   window, so `page/window-storage.ts` and `page/window-browser.ts` do it with upstream's rule.
 - **While games are only listed, being signed out is no problem** (4.4.0, upstream's `isSignOutShown`), except for a day after a claim
@@ -1012,6 +1016,17 @@ did not know that this user signs in with Google: that sign-in was made at 18:31
 newer one was installed at 21:20. Two separate looks gave the same answer, from the log (no `google_pressed`, an end after 60.2 s, while a press
 starts the 60 s anew) and from copies of the settings, which had no note until the owner signed in with Google again at 11:43. **Not known:** whether the press
 would have led back in, and what Epic's page showed, since the log said only `(other)`. No renewal through Google has been seen at the real Epic yet.
+
+**The first real press led to a code (Dec 30 2026, 22:13 UTC, the owner's server, 0.4.2).** Epic had ended the sign-in. Lootnap pressed the button after 10 s, Google's popup
+closed itself 1.4 s later at `www.epicgames.com`, and in the 60 s after that Epic did not sign the user in: `popup_closed`. In that minute the owner got a text
+with a code, and confirmed that it was Epic's and comes each time they sign in there with Google. So the press works, and with two-factor sign-in it can only
+end at that code, which is the user's to enter. Three more tries would have sent three more. Since 0.4.3 Lootnap stops at the first and advises the password
+([renew-epic-sign-in.md](renew-epic-sign-in.md#epic-wants-a-code-dec-30-2026)). Advising to turn two-factor sign-in off is no way out: Epic's help says that it is needed for some
+of its free games.
+
+**Email and password are the recommended way for Epic, on every system (the owner, Dec 31 2026).** The owner asked whether the Mac had the problem too. It had: its log says "signed
+out" of Epic on Dec 22 and again on Dec 23, and since the sign-in without Google on the evening of the 23rd it held until Epic was turned off there on the 29th. So the title of
+Epic's and Fab's sign-in window, the README, the website and the "What's new" card name email and password. Google stays possible, and is renewed as before.
 
 **A sign-in window could also make Lootnap forget a sign-in that was fine.** Opening one clears "signed in", and Epic's page stays on its
 form for some who are signed in, so closing it left "not known". For Epic it is now put back.

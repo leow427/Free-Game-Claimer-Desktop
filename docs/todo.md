@@ -32,9 +32,10 @@ it only when a captcha or a store needs them; and when updates reach them. What 
   ([design](renew-epic-sign-in.md)). The log now has `page` lines between `renewal_started` and `renewal_ended` that say what
   Epic's page showed. Read them the next time Epic says "signed out". It comes closest to the owner's goal of signing in only
   once. Questions 1 and 2 below are what is not known yet.
-- [ ] **See a sign-in with Google renewed at the real Epic** ([what it does](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)). The owner signed
-  in with Google on the server on Dec 30 2026 at 11:43 UTC, in a version that has it; the first run or look more than 8 hours later should log `google_pressed` and
-  `renewal_ended` with `renewed: true`. [The try before that](plan.md#a-sign-in-with-google-ends-after-8-hours-dec-29-2026) could not work. Open is whether Epic's store shows its security check again, which a hidden window cannot pass.
+- [ ] **See a sign-in with Google renewed at the real Epic** ([what it does](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)). It needs an account of
+  which Epic wants no code. The owner's gets one by text each time, so [the try of Dec 30 2026](plan.md#a-sign-in-with-google-ends-after-8-hours-dec-29-2026) failed.
+- [ ] **See Epic's page for a code in the log** ([why](renew-epic-sign-in.md#epic-wants-a-code-dec-30-2026)). Its path was in the log of the owner's
+  Mac on Dec 20 2026, after a password. Whether it is the same after Google is open: the next such sign-in should leave a `page` line with `/id/login/mfa`.
 - [ ] **See whether the front pages of Steam and GOG renew a sign-in by themselves** ([signed-in.md](signed-in.md)). That a look finds an ended sign-in was seen at
   the real Epic on Dec 30 2026 at 10:46 UTC, on the owner's server: `signed_in`: false after 8 s.
 - [ ] **A claim with the display locked or asleep.** The unattended one had the display on.
@@ -253,6 +254,8 @@ Solved, but each cost time and could again.
 - Lootnap in a container can be newer than its image. What it needs of the image's own files has a number, in `src/container.rs` and in the
   `Dockerfile`: whoever changes such a file so that Lootnap depends on it raises both, or running containers break at their next update.
   For a thing Lootnap can do without, only that thing asks for the newer image: a higher number keeps every older container from all further updates.
+- noVNC compares the exact size of its place with the desktop's, but asks for whole pixels. With a part of a pixel left over, as in the page's panel up to 0.4.2 (658.72 px on
+  a phone), the two never match, and it asks again after every answer. `page/web.css` rounds the place down. The case "sign in to a store on a phone" counts the requests.
 - noVNC's folder `core` loads files from `vendor` beside it. Without them the whole library fails to load, and the page tries again every second without a word.
 - The web server's `auth_request` looks at a web socket only as it opens. What is open stays open, whatever is taken away from the user meanwhile.
 - The page shows every window on the container's desktop whose title does not start with "Lootnap: ". So whatever else a test opens needs a display of its own.
@@ -274,6 +277,13 @@ Solved, but each cost time and could again.
   for the first time. Openbox then puts it behind the one in use as soon as it is no longer kept above, so a store's window and a sign-in opened behind
   the main one up to 0.4.2. `raise` in `src/store_window.rs` asks until the window has the focus: the sign-in's was in front in 12 of 12 tries, asked for
   once in 6 of 12 (Dec 30 2026). KDE and Xfce were not tried. The main thread has to draw the window, so it must not be the one that waits.
+- The fake store plays up to 8 copies at once on GitHub, on one screen. A case that waits for a window *in front* of every other has to be `isAlone`: another copy's main window
+  came over the sign-in in 10 tries of a trial and in one check (Dec 31 2026). In the log of such a failure no window has "in front" beside it.
+- On Windows, Alt alone puts a window into menu mode, also one that has no menu. Its thread then waits for the next key, and WebView2's browser process, which passed the
+  key on, waits for that thread: the page stands still, and one that is still loading stays white. tao makes up such an Alt in `set_focus` whenever Windows refuses
+  the front, and it hits whatever window is in use. Of 1280 tries with four copies started at once 31 stayed white, with 0.4.2 1 of 640 (Dec 31 2026). In all 32
+  `GetGUIThreadInfo` said menu mode, and `WM_CANCELMODE` brought the page. A focus asked for on the main thread, or only once the page had begun, did not help. Since
+  `src/alt_key.rs` takes that one message away, none of 2400 did. The stacks alone look like two programs that wait for each other.
 - Windows ignores made-up keys and mouse moves, without an error, while a window with more rights is in front. The test user then did not count as
   somebody at the computer, and "Lootnap keeps running" was missing in some runs on GitHub: their Windows Terminal has an administrator's rights. The older
   console alone did not help, since the system's `cmd` in it has them too: `fake-store/as-user.ps1` therefore runs a copy without them. With both

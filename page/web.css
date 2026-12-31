@@ -616,6 +616,12 @@ html:has(.web-panel.is-open) {
   background: var(--field);
 }
 
+/* noVNC asks the desktop for whole pixels, and with a part of one left over it asks again and again. Its own size is in its style. */
+.web-screen > div {
+  width: round(down, 100%, 1px) !important;
+  height: round(down, 100%, 1px) !important;
+}
+
 /* Until the store's window is there. */
 .web-screen > div {
   opacity: 0;

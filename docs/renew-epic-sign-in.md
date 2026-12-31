@@ -33,7 +33,8 @@ sign-in started it (6).
 6. Since Dec 30 2026 it also starts without a claim: when a run that had nothing to claim at Epic looks whether the user is still signed
    in, and is not ([signed-in.md](signed-in.md)). There is no claim tab and no kept message then. Renewed, Epic stays recorded as signed
    in. Not renewed, it is recorded as signed out.
-7. Once per run. A second `epicClaimSignedOut`, also after a renewal that seemed to work, is passed on at once.
+7. If Epic asks for a code, it ends at once, as in 4 ([below](#epic-wants-a-code-dec-30-2026)).
+8. Once per run. A second `epicClaimSignedOut`, also after a renewal that seemed to work, is passed on at once.
 
 **One failure is not the end** (Dec 30 2026). The network may have been gone in that minute. `lootnap:epicRenewalsFailed` counts the renewals
 through Google that did not bring Epic back. While it is 1 to 3, each run that claims tries again, although Epic is recorded as signed out. If a game
@@ -46,8 +47,11 @@ Upstream forgets "signed out" right before it opens that page. If the page says 
 
 The count goes up as a renewal starts, and back when it works. So a process that is killed in it leaves its try counted, and the next run that claims
 tries again; one that crashes Lootnap each time ends after four. A renewal that the host itself ends, after a click of the user's or as the run fails, uses no
-try up, but leaves the count at 1 at least, or Epic would stay "signed out" with nobody trying. That goes for other ways in than Google too: they
+try up unless Google's button was pressed by then, since Epic may have sent a code. It leaves the count at 1 at least, or Epic would stay "signed out" with nobody trying. That goes for other ways in than Google too: they
 get that one try, and a real failure sets their count to 0.
+
+Two failures leave no other try, since Epic may have sent the user a code and would send the next: `code_wanted` and `popup_closed` set the count to 4,
+so Epic is left alone until the user signs in.
 
 Without Google as the way in nothing is tried again: scheduled runs open no Epic page while the store is recorded as signed out, but for upstream's
 own check with a claim tab, every 12 hours at most.
@@ -66,7 +70,7 @@ own check with a claim tab, every 12 hours at most.
   is "!", which upstream sets when a claim tells a problem. Before that the run may be about to renew the sign-in.
 - **The log** gets `renewal_started` and `renewal_ended` with whether it worked, and between them a `page` line each time the
   window's page changes (since Dec 23 2026): its site, whether it shows a security check or a captcha and whether Epic says
-  signed in. No address: a sign-in address carries tokens. Epic's sign-in page has the path `/id/login`, whatever comes after that, and any
+  signed in. No address: a sign-in address carries tokens. Epic's sign-in page has the path `/id/login`, whatever comes after that, its page for a code `/id/login/mfa`, and any
   other page that is no game's is `(other)`.
   They answer question 1 in todo.md over time.
 - **Why it failed** is in `renewal_ended` as `reason`, since Dec 30 2026. The first that fits, from the top:
@@ -74,15 +78,20 @@ own check with a claim tab, every 12 hours at most.
   | `reason` | |
   |---|---|
   | `cut_off` | The run ended or was stopped |
+  | `code_wanted` | Epic asked for a code |
   | `window_gone` | The window or its claim tab went away, or it did not open |
   | `check_shown` | The page last showed a security check or a captcha |
-  | `not_with_google` | Google is not the known way in, so nothing was pressed |
+  | `not_with_google` | Google is not the known way in, or Epic wants a code with it, so nothing was pressed |
   | `popup_left_open` | Google's popup was still open: Google or Epic asked for something |
-  | `popup_closed` | It closed, and Epic still did not sign the user in |
+  | `popup_closed` | It closed, and Epic kept the user at its sign-in page. No other try follows |
+  | `store_silent` | It closed and Epic led on to its store, which did not say in time who is there |
   | `no_popup` | The button was pressed, and no popup came |
   | `no_button` | The page never had the button |
 
 ## Signed in with Google (Dec 29 2026)
+
+**Lootnap recommends email and password with "Remember me" for Epic** (the owner, Dec 31 2026), in the title of its window, the README and on the website. Google stays
+a way in, and what follows is for whoever takes it.
 
 Epic ends such a sign-in after 8 hours, and its page has no "Remember me" for it, so nothing above can renew it. Google's own
 sign-in in the same webview lasts for years, though, and the Google button then leads through without a question.
@@ -100,14 +109,40 @@ sign-in in the same webview lasts for years, though, and the Google button then 
   while the page shows neither a security check nor a captcha.
 - **How:** `PRESS_GOOGLE` clicks `#login-with-google`, on `https://www.epicgames.com/id/login` only. The popup it opens is the one a
   renewal's page may open, `/id/login/google/…`, and stays hidden. From the click on Google has 60 s. All that is left closes with the renewal.
-- **If Google or Epic asks for anything,** it is not renewed, and the user is asked to sign in as before.
+- **If Google or Epic asks for anything,** it is not renewed, and the user is asked to sign in as before. If it is a code of Epic's, the button is
+  not pressed again ([below](#epic-wants-a-code-dec-30-2026)).
 - **The log** says in `renewal_started` whether Google is the known way in (`with_google`). Then come `google_pressed` and the popup's
   `popup_closed`: the site it was on last and who closed it, "window" if it was still open at the end.
+
+The note has two more values. `"code"`: Google is the way in, but Epic then asked for a code. `"stuck"`: Epic kept the user at its sign-in page after
+Google, most likely for a code too, but at a page that Lootnap does not know. Only `true` has the button pressed.
 
 A sign-in from before this has no note, so its user signs in with Google once more.
 
 **Fab's sign-in window counts too** (Dec 30 2026), under the same conditions: Fab leads to Epic's own sign-in page, with the same button and
 the same account. If Epic is not recorded as signed in by then, it is asked at once.
+
+## Epic wants a code (Dec 30 2026)
+
+With two-factor sign-in turned on, Epic sends a code after Google too, by text or mail. So the button had one sent to the owner, the
+three tries after it would have sent more, and all of that again 8 hours after the next sign-in. What Lootnap does about it:
+
+- **How it is known:** the page is at `/id/login/mfa` on `https://www.epicgames.com`, or is under `/id/login` and has the field
+  `input[name="code-input-0"]`. `src/probe.js` gives both the path `/id/login/mfa`. Three other public projects use these two for it. **The path is the real
+  one:** the log of the owner's Mac has it from the first sign-in there, on Dec 20 2026 at 17:36 UTC, after a new password was set. **Not confirmed:** that Epic asks at
+  the same page after Google. The log's `page` lines will tell.
+- **In a renewal** it ends the renewal at once, and the note becomes `"code"`. Somebody who signs in another way keeps their note. No other try
+  follows until the user signs in. If they do so with Google and a code, a later renewal only opens Epic's page, which may still know them, and presses nothing.
+- **If the page is another one,** Google's popup closes and Epic keeps the user at its sign-in page: `popup_closed`. The note becomes `"stuck"`, which
+  counts as a code too. If the user then takes Google again, only the time can tell whether Epic wanted a code: at over 10 s between Google's popup and the
+  store the note stays `"stuck"`, and at less it becomes `true` again. So such a page costs the user one code that they did not ask for, not one after each sign-in.
+- **In a sign-in window** a code after Google's popup makes the note `"code"`, Google without one `true`, and a code without Google's popup `false`. So
+  once the user has turned the codes off and signed in with Google, the renewal works again. The time at the page for the code does not count as time at the sign-in page.
+- **What the user is told,** while the note is `"code"` or `"stuck"`: the notification that asks to sign in to Epic and the title of its window say to use email and
+  password with "Remember me" instead of Google. Whoever was told of the sign-out before is told once more when the code is new.
+- **Not told apart:** a sign-in page that was too slow to lead on within 60 s. So the texts say that Epic "may" want a code. Once Epic has led on to its
+  store, it wants none, and the next runs try again as before: `store_silent`.
+- **The code itself** is the user's. Lootnap does not read, type or send it.
 
 ## Left out
 

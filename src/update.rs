@@ -184,6 +184,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_window_tells_what_is_new_in_this_version() {
+        let release = format!("const RELEASE = \"{}\";", env!("CARGO_PKG_VERSION"));
+        assert!(include_str!("../page/whats-new.ts").contains(&release), "page/whats-new.ts still has another version's news (docs/releasing.md)");
+    }
+
+    #[test]
     fn looking_and_downloading_end_at_their_limit() {
         assert_eq!(within(Duration::from_secs(60), async { Ok(1) }).unwrap(), 1);
         let endless = within(Duration::from_millis(20), std::future::pending::<Result<(), Error>>());

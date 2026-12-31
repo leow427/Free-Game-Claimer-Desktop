@@ -380,8 +380,13 @@ mod tests {
 
     /// What the probe says of a page's path, in a made-up page without anything in it.
     fn probed_path(address: &str) -> String {
+        probed_path_with(address, "")
+    }
+
+    /// The same with one thing in the page, which answers to `selector`.
+    fn probed_path_with(address: &str, selector: &str) -> String {
         let page = format!(
-            "globalThis.location = new URL({address:?}); globalThis.document = {{ title: '', querySelector: () => null, querySelectorAll: () => [] }};"
+            "globalThis.location = new URL({address:?}); globalThis.document = {{ title: '', querySelector: (asked) => asked === {selector:?} ? {{}} : null, querySelectorAll: () => [] }};"
         );
         let script = format!("{page}\nconst read = (\n{}\n);\nprocess.stdout.write(JSON.stringify(read));", super::super::PROBE);
         let node = std::process::Command::new("node").args(["-e", &script]).output().expect("the bundle needs Node too");
@@ -399,6 +404,21 @@ mod tests {
         }
         assert_eq!(probed_path("https://store.epicgames.com/en-US/p/some-game"), "/en-US/p/some-game");
         assert_eq!(crate::upstream::epic_product_key("https://www.epicgames.com/id/login"), None, "no game's page");
+    }
+
+    #[test]
+    fn epics_page_for_a_code_is_told_apart_by_its_path_or_its_field() {
+        const FIELD: &str = "input[name=\"code-input-0\"]";
+        for address in ["/id/login/mfa", "/id/login/mfa/", "/id/login/mfa?redirectUrl=x", "/id/login/mfa/some-name"] {
+            assert_eq!(probed_path(&format!("https://www.epicgames.com{address}")), "/id/login/mfa", "{address}");
+        }
+        for address in ["/id/login", "/id/login/some-name?state=x"] {
+            assert_eq!(probed_path_with(&format!("https://www.epicgames.com{address}"), FIELD), "/id/login/mfa", "{address}");
+        }
+        assert_eq!(probed_path("https://www.epicgames.com/id/login/mfax"), "/id/login");
+        for other in ["https://www.epicgames.com/id/register", "https://store.epicgames.com/id/login/mfa"] {
+            assert_eq!(probed_path_with(other, FIELD), "(other)", "{other}");
+        }
     }
 
     #[test]

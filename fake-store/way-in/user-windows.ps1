@@ -73,6 +73,7 @@ public static class Hands {
     [DllImport("user32")] static extern IntPtr GetSubMenu(IntPtr menu, int item);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr menu, uint item, StringBuilder text, int size, uint flags);
 
+    [DllImport("user32")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32")] static extern void mouse_event(uint flags, uint right, uint down, uint data, UIntPtr extra);
 
     const uint BY_POSITION = 0x400, GREYED = 0x1 | 0x2, CHECKED = 0x8, SEPARATOR = 0x800;
@@ -229,6 +230,14 @@ public static class Hands {
         return SetForegroundWindow(window);
     }
 
+    static object Alt() {
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);
+        // Until the window in use has it.
+        Thread.Sleep(1000);
+        return true;
+    }
+
     static object Do(Dictionary<string, object> question) {
         int pid = question.ContainsKey("pid") ? Convert.ToInt32(question["pid"]) : 0;
         switch ((string)question["do"]) {
@@ -237,6 +246,7 @@ public static class Hands {
             case "close": return PostMessage((IntPtr)Convert.ToInt64(question["window"]), WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             case "leave": return ShowWindowAsync((IntPtr)Convert.ToInt64(question["window"]), SW_MINIMIZE);
             case "back": return Back((IntPtr)Convert.ToInt64(question["window"]));
+            case "alt": return Alt();
             case "menu": return Menu(pid, IconOf(pid));
             case "choose": return Choose(pid, ((System.Collections.IEnumerable)question["path"]).Cast<object>());
             default: throw new Exception("unknown: " + question["do"]);
