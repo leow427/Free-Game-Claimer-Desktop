@@ -254,6 +254,8 @@ Solved, but each cost time and could again.
 - Lootnap in a container can be newer than its image. What it needs of the image's own files has a number, in `src/container.rs` and in the
   `Dockerfile`: whoever changes such a file so that Lootnap depends on it raises both, or running containers break at their next update.
   For a thing Lootnap can do without, only that thing asks for the newer image: a higher number keeps every older container from all further updates.
+- noVNC compares the exact size of its place with the desktop's, but asks for whole pixels. With a part of a pixel left over, as in the page's panel up to 0.4.2 (658.72 px on
+  a phone), the two never match, and it asks again after every answer. `page/web.css` rounds the place down. The case "sign in to a store on a phone" counts the requests.
 - noVNC's folder `core` loads files from `vendor` beside it. Without them the whole library fails to load, and the page tries again every second without a word.
 - The web server's `auth_request` looks at a web socket only as it opens. What is open stays open, whatever is taken away from the user meanwhile.
 - The page shows every window on the container's desktop whose title does not start with "Lootnap: ". So whatever else a test opens needs a display of its own.

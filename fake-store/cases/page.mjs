@@ -11,6 +11,8 @@ import { ACCOUNT } from "../sign-in.mjs";
 import { until } from "../user.mjs";
 
 const RUN_MS = 3 * 60_000;
+/** The first byte of that message in VNC's protocol. */
+const SET_DESKTOP_SIZE = 251;
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 
 /** As a run leaves it in storage. */
@@ -230,11 +232,19 @@ export const cases = [
     }),
     onPage("sign in to a store on a phone", { ...PHONE, storage: { ...rested(), "local:epicLoggedIn": false } }, async ({ store, app, user, visitor }) => {
         store.signedIn.delete("epic");
+        let sizes = 0;
+        visitor.page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => payload[0] === SET_DESKTOP_SIZE && sizes++));
         await visitor.signIn();
         await visitor.page.locator("li", { hasText: "Epic Games" }).getByRole("button", { name: "Sign in" }).tap();
         await visitor.panel();
         const window = await user.window("Sign in to Epic Games");
         await user.reads(window, "Password");
+        // A part of a pixel left over made noVNC ask for a new size for as long as the window was open.
+        await visitor.page.waitForTimeout(3000);
+        const asked = sizes;
+        ok(asked > 0, "the desktop was never asked for the panel's size");
+        await visitor.page.waitForTimeout(2000);
+        equal(sizes, asked, "the desktop is asked for a new size again and again");
         for (const [field, text] of [["Email Address", ACCOUNT.email], ["Password", ACCOUNT.password]]) {
             await visitor.clickOn(user, window, field);
             await user.holds(window, field, "");
