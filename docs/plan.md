@@ -463,6 +463,18 @@ GitHub, of a notarized app, came with [0.1.1](#011-is-out-dec-26-2026).
 - **Two traps for tests of the sign-ins.** A test copy that starts with recorded sign-ins needs its own name in `lootnap:sessionsOf`, or the tray forgets them at its start and the
   test fails, or passes, for the wrong reason. The name ends in `.test` on Linux and Windows. And the container that plays the fake stores has no `tauri.conf.json`, so nothing may read it on import.
 
+## 0.4.3 is out (Dec 31 2026)
+
+- [The release](https://github.com/leow427/Lootnap/releases/tag/v0.4.3) is commit f9ba823, with pull requests 52, 53, 54 and 55.
+- **[A captcha during an automatic check](claiming.md) can be got at,** Epic sends no more one code after the other
+  ([renew-epic-sign-in.md](renew-epic-sign-in.md)), and email and password are the recommended way in there.
+- **It was held back for a white window on Windows.** One case of the fake store failed now and then with a page that never came, and it had looked like bad luck. Four copies
+  started at once made it 31 of 1280. Two readings of it were wrong before the right one: Windows' menu mode, opened by an Alt that tao makes up ([todo.md](todo.md), "Worth
+  knowing"). 0.4.2 has it too, and there and in 0.4.3 before the fix one tap of Alt froze a window in 20 of 20 tries. With the fix: none in 10, and none of 2400 started at once.
+- **Checked before:** the same as for 0.4.0. **After:** the public files have the same checksums. The owner's server updated itself within 3 s of its start and kept the four sign-ins it
+  had, its daily look brought forward by hand as before. Epic had signed it out the evening before.
+- **Not tried:** "Try again" at a real captcha, Epic's page for the code after a real Google sign-in, Fab with a real account, and the installers for Windows and Ubuntu opened by hand.
+
 ## 0.4.2 is out (Dec 30 2026)
 
 - [The release](https://github.com/leow427/Lootnap/releases/tag/v0.4.2) is commit 0fe2098. With it, [every store is asked when the user opens Lootnap](signed-in.md).
