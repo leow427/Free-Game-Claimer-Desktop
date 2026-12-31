@@ -57,6 +57,22 @@ export const cases = [
         },
     },
     {
+        name: "press Alt, then sign in",
+        isElsewhere: process.platform !== "win32",
+        // The key goes to the window in use.
+        isAlone: true,
+        async play({ store, app }) {
+            store.signedIn.clear();
+            const run = app.start(["signin", "epic"]);
+            const window = await app.user.front("Sign in to Epic Games", 60_000);
+            await app.user.reads(window, "Continue");
+            await app.user.tapAlt(window);
+            await signIn(app.user, window, { name: "Email Address", button: "Continue" });
+            equal(await run.ended, 0);
+            equal(app.stored()["local:epicLoggedIn"], true);
+        },
+    },
+    {
         name: "sign in with a captcha",
         async play({ store, app }) {
             store.signedIn.clear();

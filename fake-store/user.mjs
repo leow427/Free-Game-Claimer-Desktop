@@ -154,6 +154,9 @@ class User {
     leave = ({ process, id }) => process.ask({ do: "leave", window: id });
     comeBack = ({ process, id }) => process.ask({ do: "back", window: id });
 
+    /** Presses and releases Alt, in whatever window is in use. Only Windows has a meaning for that. */
+    tapAlt = ({ process }) => process.ask({ do: "alt" });
+
     #tray = () => until("the app's icon", () => [...this.processes].find(({ name }) => name === "tray"));
 
     menu = async () => (await this.#tray()).ask({ do: "menu" });

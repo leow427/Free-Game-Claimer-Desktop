@@ -121,6 +121,8 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
     // Not raised over the app the user is in.
     #[cfg(target_os = "macos")]
     let builder = crate::app_menu::with_menu(builder.activate_ignoring_other_apps(false));
+    #[cfg(target_os = "windows")]
+    let builder = crate::alt_key::ignored_by(builder);
     if options.trigger == Trigger::SignIns {
         stop_with_the_tray(events.clone());
     }

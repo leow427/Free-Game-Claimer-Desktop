@@ -138,7 +138,7 @@ are shown until Lootnap is switched on in System Settings, Notifications, and th
 
 ## Runs against a fake store
 
-GitHub runs it on macOS, Windows and Linux for every pull request, and every night with the extension's newest version and the two long
+GitHub runs it on macOS, Windows and Linux for every pull request, and every night with the extension's newest version and the long
 cases (`.github/workflows/fake-store.yml`). A branch named `ci/…` starts it without a pull request.
 
 ```bash

@@ -279,6 +279,11 @@ Solved, but each cost time and could again.
   once in 6 of 12 (Dec 30 2026). KDE and Xfce were not tried. The main thread has to draw the window, so it must not be the one that waits.
 - The fake store plays up to 8 copies at once on GitHub, on one screen. A case that waits for a window *in front* of every other has to be `isAlone`: another copy's main window
   came over the sign-in in 10 tries of a trial and in one check (Dec 31 2026). In the log of such a failure no window has "in front" beside it.
+- On Windows, Alt alone puts a window into menu mode, also one that has no menu. Its thread then waits for the next key, and WebView2's browser process, which passed the
+  key on, waits for that thread: the page stands still, and one that is still loading stays white. tao makes up such an Alt in `set_focus` whenever Windows refuses
+  the front, and it hits whatever window is in use. Of 1280 tries with four copies started at once 31 stayed white, with 0.4.2 1 of 640 (Dec 31 2026). In all 32
+  `GetGUIThreadInfo` said menu mode, and `WM_CANCELMODE` brought the page. A focus asked for on the main thread, or only once the page had begun, did not help. Since
+  `src/alt_key.rs` takes that one message away, none of 2400 did. The stacks alone look like two programs that wait for each other.
 - Windows ignores made-up keys and mouse moves, without an error, while a window with more rights is in front. The test user then did not count as
   somebody at the computer, and "Lootnap keeps running" was missing in some runs on GitHub: their Windows Terminal has an administrator's rights. The older
   console alone did not help, since the system's `cmd` in it has them too: `fake-store/as-user.ps1` therefore runs a copy without them. With both

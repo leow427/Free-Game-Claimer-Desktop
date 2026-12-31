@@ -109,6 +109,8 @@ pub fn run(context: tauri::Context, store: &'static Store, purpose: Purpose, dat
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = crate::app_menu::with_menu(builder);
+    #[cfg(target_os = "windows")]
+    let builder = crate::alt_key::ignored_by(builder);
     let app = builder
         .setup(move |app| {
             // The Dock icon is the way back to a window that got covered or minimized.

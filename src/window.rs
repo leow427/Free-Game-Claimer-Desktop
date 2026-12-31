@@ -275,6 +275,8 @@ pub fn run(context: tauri::Context, open_storage: impl Fn() -> Storage + Send + 
     // Tauri would load the page again, without a word to `MainWindow`.
     #[cfg(target_os = "macos")]
     let builder = builder.on_web_content_process_terminate(|webview| webview.app_handle().exit(1));
+    #[cfg(target_os = "windows")]
+    let builder = crate::alt_key::ignored_by(builder);
     let app = builder
         .setup(move |app| {
             // It has a Dock icon and a menu while it is open; the bundle says it has none.

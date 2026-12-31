@@ -12,6 +12,7 @@ const NEWS = [
     'At Epic, use your email and password, and tick "Remember me". A sign-in with Google ends after 8 hours.',
     "Epic no longer sends you one code after the other when you sign in with Google.",
     "On Linux, Lootnap's windows come up in front of the others, also after you minimized them.",
+    "On Windows, a Lootnap window no longer freezes or stays white when Alt is pressed.",
 ];
 
 // The page's first values, from Rust.

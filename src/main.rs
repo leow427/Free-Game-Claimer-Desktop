@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(target_os = "windows")]
+mod alt_key;
 #[cfg(target_os = "macos")]
 mod app_menu;
 mod attempts;
