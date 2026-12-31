@@ -274,7 +274,7 @@ pub fn signed_out_notice(signed_out: &[&str], wants_code: bool, told: &mut Told,
     (!due.is_empty()).then(|| {
         let mut body = format!("{} Lootnap can't claim there until you do.", in_menu("Choose \"Sign in\""));
         if wants_code && due.contains(&EPIC) {
-            body += " With Google, Epic may want a code each time. Use your email and password and tick \"Remember me\", and you stay signed in for longer.";
+            body += " With Google, Epic may want a code each time. Use your email and password, tick \"Remember me\" if you see it, and you stay signed in for longer.";
         }
         Notice::new(format!("Sign in to {}", due.join(", ")), body)
     })
@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn a_sign_out_of_epic_says_what_to_do_about_a_code() {
         let body = |stores: &[&str], wants_code: bool| signed_out_notice(stores, wants_code, &mut Told::default(), true).unwrap();
-        let advice = " With Google, Epic may want a code each time. Use your email and password and tick \"Remember me\", and you stay signed in for longer.";
+        let advice = " With Google, Epic may want a code each time. Use your email and password, tick \"Remember me\" if you see it, and you stay signed in for longer.";
         let plain = body(&["Epic Games"], false);
         assert!(!plain.body.contains("Google"), "{}", plain.body);
         let advised = body(&["Epic Games"], true);

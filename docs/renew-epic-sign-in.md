@@ -90,8 +90,8 @@ own check with a claim tab, every 12 hours at most.
 
 ## Signed in with Google (Dec 29 2026)
 
-**Lootnap recommends email and password with "Remember me" for Epic** (the owner, Dec 31 2026), in the title of its window, the README and on the website. Google stays
-a way in, and what follows is for whoever takes it.
+**Lootnap recommends email and password for Epic** (the owner, Dec 31 2026), with "Remember me" ticked [where Epic shows
+it](plan.md#who-sees-epics-remember-me-dec-31-2026), in the title of its window, the README and on the website. Google stays a way in, and what follows is for whoever takes it.
 
 Epic ends such a sign-in after 8 hours, and its page has no "Remember me" for it, so nothing above can renew it. Google's own
 sign-in in the same webview lasts for years, though, and the Google button then leads through without a question.

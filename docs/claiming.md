@@ -27,7 +27,7 @@ cargo build
 
 Sign in once to each store you want, from the tray (Sign in → store) or `lootnap signin <store>`
 (`epic`, `fab`, `steam`, `gog`, `indiegala`, `prime`). Opening a store's sign-in turns that store on in
-upstream's settings. Tick "Remember me", since a store may otherwise forget you within hours. Once the store shows your
+upstream's settings. Tick "Remember me" if you see it, since a store may otherwise forget you within hours. Once the store shows your
 account, wait a few seconds and close the window; the claim runs use the same session. "Sign in with Google"
 works as well: Epic forgets it after 8 hours, and the claim run then signs in through Google again
 ([renew-epic-sign-in.md](renew-epic-sign-in.md#signed-in-with-google-dec-29-2026)).

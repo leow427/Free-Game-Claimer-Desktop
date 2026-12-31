@@ -12,7 +12,7 @@ const isElsewhere = Boolean(process.env.LOOTNAP_CONTAINER);
 
 // In words, since its digits could be in a time or an id.
 const CODE = "made-up-code";
-const WITHOUT_GOOGLE = 'Sign in to Epic Games with your email and password, and tick "Remember me": with Google, Epic may want a code each time';
+const WITHOUT_GOOGLE = 'Sign in to Epic Games with your email and password, and tick "Remember me" if you see it: with Google, Epic may want a code each time';
 const known = (app) => app.stored()["lootnap:epicSignedInWithGoogle"];
 const pressed = (events) => events.filter(({ event }) => event === "google_pressed").length;
 /** How each renewal ended: whether it worked, and why not. */
@@ -58,7 +58,7 @@ export const cases = [
             app.start([], rested());
             const { title, body } = await app.user.notice("Sign in to Epic Games", RUN_MS);
             equal(title, "Sign in to Epic Games");
-            ok(body.endsWith(' With Google, Epic may want a code each time. Use your email and password and tick "Remember me", and you stay signed in for longer.'), body);
+            ok(body.endsWith(' With Google, Epic may want a code each time. Use your email and password, tick "Remember me" if you see it, and you stay signed in for longer.'), body);
             equal(store.codesSent, 1);
         },
     },
