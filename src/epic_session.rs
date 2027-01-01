@@ -1,0 +1,85 @@
+//! Epic's sign-in outlasts its first 8 hours only with cookies that have no end date, and a browser drops those as it closes. Each of Lootnap's
+//! processes is a browser of its own, so it gives them an end date before it goes (docs/renew-epic-sign-in.md, "What a browser drops as it closes").
+//! They stay in the browser engine's own store. Nothing here logs them or puts them anywhere else.
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use tauri::webview::Cookie;
+use tauri::webview::cookie::time::{Duration as Days, OffsetDateTime};
+use tauri::{Manager, WebviewWindow};
+
+/// Epic's account session, and the "Remember me" beside it, which has no end date for some.
+const NAMES: [&str; 2] = ["EPIC_SESSION_AP", "EPIC_SSO_RM"];
+/// For Epic's subdomains too, which takes a leading dot. `Cookie::domain`, which the webview reads it with, leaves one out.
+const DOMAIN: &str = "..epicgames.com";
+/// Counted anew by each process that Epic sent them to, and it sends them with every answer of its account pages.
+const KEPT_FOR: Days = Days::days(30);
+const LIMIT: Duration = Duration::from_secs(5);
+
+/// Ends the app with `code` once they are kept. `window` may be any that is still there, since all share one store.
+// shortcut: a process that is killed after Epic's page sent them anew loses them, keep them after each of its pages if that ever signs somebody out.
+pub fn keep_and_exit(window: WebviewWindow, code: i32) {
+    let app = window.app_handle().clone();
+    let (done, is_done) = mpsc::channel();
+    std::thread::spawn(move || {
+        // Anything else of the stores' is dropped unread.
+        let cookies = window.cookies().unwrap_or_default();
+        for cookie in cookies.into_iter().filter_map(|cookie| lasting(cookie, OffsetDateTime::now_utc())) {
+            let _ = window.set_cookie(cookie);
+        }
+        let _ = done.send(());
+    });
+    // An engine that hangs would hold up this process for hours, and the tray with it.
+    if is_done.recv_timeout(LIMIT).is_err() {
+        std::process::exit(code);
+    }
+    app.exit(code);
+}
+
+/// The cookie with an end date, if it is one of Epic's two and has none.
+fn lasting(mut cookie: Cookie<'static>, now: OffsetDateTime) -> Option<Cookie<'static>> {
+    let is_epics = cookie.domain() == Some("epicgames.com") && NAMES.contains(&cookie.name());
+    if !is_epics || cookie.expires_datetime().is_some() || cookie.max_age().is_some() {
+        return None;
+    }
+    cookie.set_domain(DOMAIN);
+    cookie.set_expires(now + KEPT_FOR);
+    Some(cookie)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::webview::cookie::SameSite;
+
+    const SESSION: &str = "EPIC_SESSION_AP=made-up; Domain=.epicgames.com; Path=/id; HttpOnly; Secure; SameSite=None";
+
+    fn kept(cookie: &str) -> Option<Cookie<'static>> {
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
+        lasting(Cookie::parse(cookie.to_string()).unwrap(), now)
+    }
+
+    #[test]
+    fn epics_session_gets_an_end_date_and_stays_as_it_is_otherwise() {
+        let session = kept(SESSION).unwrap();
+        assert_eq!(session.expires_datetime().unwrap().unix_timestamp(), 1_800_000_000 + 30 * 24 * 60 * 60);
+        assert_eq!(session.domain(), Some(".epicgames.com"), "without the dot it would be for no other host");
+        let rest = (session.name_value(), session.path(), session.http_only(), session.secure(), session.same_site());
+        assert_eq!(rest, (("EPIC_SESSION_AP", "made-up"), Some("/id"), Some(true), Some(true), Some(SameSite::None)));
+        assert!(kept("EPIC_SSO_RM=made-up; Domain=.epicgames.com; Path=/").is_some());
+    }
+
+    #[test]
+    fn what_has_an_end_date_or_is_not_epics_session_is_left_alone() {
+        for other in [
+            "EPIC_SESSION_AP=made-up; Domain=.epicgames.com; Path=/id; Expires=Sun, 14 Feb 2027 08:00:00 GMT",
+            "EPIC_SSO_RM=made-up; Domain=.epicgames.com; Path=/; Max-Age=60",
+            "XSRF-TOKEN=made-up; Domain=www.epicgames.com; Path=/id",
+            "EPIC_SESSION_AP=made-up; Domain=.example.com; Path=/id",
+            "EPIC_SESSION_AP=made-up; Path=/id",
+        ] {
+            assert_eq!(kept(other), None, "{other}");
+        }
+    }
+}

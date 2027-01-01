@@ -26,6 +26,7 @@ use crate::attempts::{self, Event, Log, Outcome, PageState, Tracker, now_ms};
 use crate::claim::renewal::{self, WITH_GOOGLE_KEY};
 use crate::claim::codes::{self, CODES_KEY, REDEEMED_KEY, Redeemable};
 use crate::claim::{LAST_EPIC_CHECKOUT_KEY, fab, link, recheck, sign_ins};
+use crate::epic_session;
 use crate::flow::Pending;
 use crate::pages;
 use crate::storage::{BADGE_KEY, Storage};
@@ -164,11 +165,11 @@ pub fn run(context: tauri::Context, store: &'static Store, purpose: Purpose, dat
                 let _ = pages.send(SigninEvent::Page { event, is_after_close: false });
             };
             let window = store_window::open(app.handle(), options, on_popup, on_event)?;
-            let app = app.handle().clone();
+            let last = window.clone();
             std::thread::spawn(move || {
                 let mut signin = Signin { store, is_sign_in, was_signed_in, was_signed_out, way_in: WayIn::default(), closed: None, showing, site, link_page, code, is_signed_out_here: false, data_dir, log, storage, window, handle, events, tracker: Tracker::default(), user_agent: None, signed_in_since: None, redeemed_since: None, confirmed: None, popups: Popups::default() };
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signin.run(&received)));
-                app.exit(i32::from(done.is_err()));
+                epic_session::keep_and_exit(last, i32::from(done.is_err()));
             });
             // The limit above needs the app to answer, which it does not while a page's file dialog is open.
             std::thread::spawn(|| {

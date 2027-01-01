@@ -184,24 +184,23 @@ const codePage = (field) => `<!DOCTYPE html><html lang="en-US"><head><meta chars
 
 /**
  * With `store.sessionMs` the cookies alone say who is signed in, as at the real Epic (docs/plan.md, "Who sees Epic's "Remember me""): EPIC_SSO for that
- * long, there 8 hours, and EPIC_SESSION_AP, from which the sign-in page brings the other back. That one has no end date.
+ * long, there 8 hours, and two from which the sign-in page brings that one back: EPIC_SESSION_AP and EPIC_SSO_RM. They have no end date.
  */
 function sessionCookies(store) {
     if (!store.sessionMs) return {};
     const short = `Max-Age=${store.sessionMs / 1000}; Expires=${new Date(Date.now() + store.sessionMs).toUTCString()}; `;
-    return { "Set-Cookie": [`EPIC_SSO=${madeUp()}; ${short}Path=/; ${EPICS_COOKIE}`, accountCookie()] };
+    return { "Set-Cookie": [`EPIC_SSO=${madeUp()}; ${short}Path=/; ${EPICS_COOKIE}`, `EPIC_SSO_RM=${madeUp()}; Path=/; ${EPICS_COOKIE}`, `EPIC_SESSION_AP=${madeUp()}; Path=/id; ${EPICS_COOKIE}`] };
 }
 
 const EPICS_COOKIE = "Domain=.epicgames.com; HttpOnly; Secure; SameSite=None";
 const madeUp = () => randomBytes(600).toString("hex");
-const accountCookie = () => `EPIC_SESSION_AP=${madeUp()}; Path=/id; ${EPICS_COOKIE}`;
 const hasCookie = (headers, name) => (headers.cookie ?? "").split("; ").some((cookie) => cookie.startsWith(`${name}=`));
 
 /** Before each answer of Epic's, for a store with `sessionMs`. */
 function recognize(store, headers) {
     if (!store.sessionMs) return;
     store.signedIn[hasCookie(headers, "EPIC_SSO") ? "add" : "delete"]("epic");
-    store.isRenewable = hasCookie(headers, "EPIC_SESSION_AP");
+    store.isRenewable = hasCookie(headers, "EPIC_SESSION_AP") && hasCookie(headers, "EPIC_SSO_RM");
 }
 
 function sendCode(store) {
