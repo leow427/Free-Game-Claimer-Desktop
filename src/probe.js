@@ -79,10 +79,13 @@
     const isSignIn = location.origin === "https://www.epicgames.com" && /^\/id\/login(\/|$)/.test(location.pathname);
     const isCodeWanted = isSignIn && (/^\/id\/login\/mfa(\/|$)/.test(location.pathname) || document.querySelector('input[name="code-input-0"]') !== null);
 
+    // Where Epic asks a user it remembers which account to go on with, and waits for a click. By its path in the page's script, not seen here yet.
+    const isAccountAsked = isSignIn && /^\/id\/login\/switch-account(\/|$)/.test(location.pathname);
+
     return JSON.stringify({
         origin: location.origin,
         // Only pages that name no account: a profile's path holds its id.
-        path: isCodeWanted ? "/id/login/mfa" : isSignIn ? "/id/login" : /^(\/[a-z]{2}(-[A-Z]{2})?)?\/(p|purchase|free-games)(\/|$)/.test(location.pathname) ? location.pathname : '(other)',
+        path: isCodeWanted ? "/id/login/mfa" : isAccountAsked ? "/id/login/switch-account" : isSignIn ? "/id/login" : /^(\/[a-z]{2}(-[A-Z]{2})?)?\/(p|purchase|free-games)(\/|$)/.test(location.pathname) ? location.pathname : '(other)',
         signed_in: loginAttribute == null ? null : loginAttribute === "true",
         security_check: SECURITY_CHECK_TITLE.test(document.title.trim()) || document.querySelector(SECURITY_CHECK) !== null,
         captcha: roots.some(isCaptchaShown),

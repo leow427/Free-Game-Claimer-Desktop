@@ -2,7 +2,7 @@
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
-import { epicGame, freebie } from "../made-up.mjs";
+import { due, epicGame, freebie, HOUR } from "../made-up.mjs";
 import { ACCOUNT } from "../sign-in.mjs";
 import { until } from "../user.mjs";
 
@@ -35,6 +35,45 @@ export const cases = [
             equal(app.stored()["local:epicLoggedIn"], true);
             equal(app.stored()["lootnap:epicSignedInWithGoogle"], false);
             equal((await app.run()).summary, "claimed: Lantern Keeper");
+        },
+    },
+    {
+        // A browser that stays open keeps Epic's cookie without an end date. Each run of Lootnap's is a browser of its own.
+        name: "sign in to Epic with a code, and be known after its session has ended",
+        isSlow: true,
+        async play({ store, app, server }) {
+            const SESSION_MS = 45_000;
+            Object.assign(store, { games: [], wantsCode: true, sessionMs: SESSION_MS });
+            const signing = app.start(["signin", "epic"]);
+            const window = await app.user.window("Sign in to Epic Games");
+            await signIn(app.user, window, { name: "Email Address", button: "Continue" });
+            await app.user.reads(window, "Enter the code we sent you");
+            await app.user.type(window, "Security code", "made-up-code");
+            await app.user.click(window, "Continue");
+            equal(await signing.ended, 0);
+            const runLater = async (title, more) => {
+                await wait(SESSION_MS);
+                store.games = [epicGame(title)];
+                return app.run({ args: ["--scheduled"], storage: { ...due(), "lootnap:lastEpicCheckout": Date.now() - 7 * HOUR }, ...more });
+            };
+            const isRenewed = ({ events }) => events.some(({ event, renewed }) => event === "renewal_ended" && renewed);
+            for (const title of ["Lantern Keeper", "Copper Tides"]) {
+                const run = await runLater(title);
+                deepEqual([run.summary, isRenewed(run)], [`claimed: ${title}`, true]);
+            }
+            // Epic's page leads on to Fab's, and the container stops that window at once.
+            store.signedIn.delete("fab");
+            store.fabLateMs = 20_000;
+            const fab = app.start(["signin", "fab"]);
+            await until("Fab's page", () => server.requests.some(({ path }) => path === "/signed-in"));
+            await wait(5000);
+            app.kill();
+            await fab.ended;
+            await runLater("Paper Comet", { when: () => store.orders.length === 3, then: app.kill });
+            equal(store.orders.length, 3, "after the window that was killed at Fab's page");
+            const run = await runLater("Paper Comet");
+            deepEqual([run.summary, isRenewed(run)], ["already owned: Paper Comet", true], "the run before it was killed");
+            equal(store.codesSent, 1);
         },
     },
     {

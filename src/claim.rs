@@ -42,6 +42,7 @@ use tauri::http::{Request, Response, header};
 use tauri::{AppHandle, RunEvent, Url, UriSchemeResponder, WebviewUrl, WebviewWindow, WindowEvent};
 
 use crate::attempts::{self, Event, Log, now_ms};
+use crate::epic_session;
 use crate::flow::Pending;
 use crate::schedule::{self, ALARMS_KEY, Alarm};
 use crate::signin::{self, popups::Step};
@@ -153,11 +154,11 @@ pub fn run(context: tauri::Context, options: ClaimOptions, data_dir: &Path, log:
             let background = store_window::builder(app.handle(), BACKGROUND_WINDOW, WebviewUrl::CustomProtocol(address))
                 .visible(false)
                 .build()?;
+            let last = background.clone();
             let host = Host::new(app.handle().clone(), background, options, data_dir, log, storage, events);
-            let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| host.run(&received))).unwrap_or(EXIT_NO_RESULT);
-                handle.exit(code);
+                epic_session::keep_and_exit(last, code);
             });
             // The run's own limit needs its thread to be alive and the app to answer it.
             std::thread::spawn(|| {

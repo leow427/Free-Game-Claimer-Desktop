@@ -407,6 +407,15 @@ mod tests {
     }
 
     #[test]
+    fn the_page_where_epic_asks_which_account_to_go_on_with_is_told_apart() {
+        for address in ["/id/login/switch-account", "/id/login/switch-account/", "/id/login/switch-account?redirectUrl=x"] {
+            assert_eq!(probed_path(&format!("https://www.epicgames.com{address}")), "/id/login/switch-account", "{address}");
+        }
+        assert_eq!(probed_path("https://www.epicgames.com/id/login/switch-accounts"), "/id/login");
+        assert_eq!(probed_path("https://store.epicgames.com/id/login/switch-account"), "(other)");
+    }
+
+    #[test]
     fn epics_page_for_a_code_is_told_apart_by_its_path_or_its_field() {
         const FIELD: &str = "input[name=\"code-input-0\"]";
         for address in ["/id/login/mfa", "/id/login/mfa/", "/id/login/mfa?redirectUrl=x", "/id/login/mfa/some-name"] {

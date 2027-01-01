@@ -9,7 +9,7 @@ use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::{NewWindowFeatures, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
-use crate::container;
+use crate::{container, epic_session};
 
 const CONTENT_BUNDLE: &str = include_str!("../dist/content.js");
 /// Upstream's capture mode: walks Epic's checkout and stops before the order's click.
@@ -113,10 +113,13 @@ pub fn open(
         // Lootnap's own page is out of a store page's reach.
         .on_navigation(|url| !is_own_page(url))
         .on_new_window(on_popup)
-        .on_page_load(move |_, payload| {
+        .on_page_load(move |window, payload| {
             on_event(match payload.event() {
                 PageLoadEvent::Started => PageEvent::Started(payload.url().clone()),
-                PageLoadEvent::Finished => PageEvent::Loaded(payload.url().clone()),
+                PageLoadEvent::Finished => {
+                    epic_session::note_loaded(&window);
+                    PageEvent::Loaded(payload.url().clone())
+                }
             });
         })
         .build()
@@ -139,6 +142,7 @@ pub fn open_popup(
     // The webview loads the popup's address by itself once it has the window.
     let blank = WebviewUrl::External(Url::parse("about:blank").expect("a valid address"));
     let has_position = features.position().is_some();
+    let page_of = opener.to_owned();
     let builder = builder(app, label, blank)
         // "Sign in with Google" stays an empty page. A page that loads puts its own title here.
         .title("Stays empty? Close this and use your email and password")
@@ -146,7 +150,15 @@ pub fn open_popup(
         .focused(is_visible)
         .window_features(features)
         .on_navigation(|url| !is_own_page(url))
-        .on_page_load(move |_, payload| on_page(payload.url().clone()))
+        .on_page_load(move |popup, payload| {
+            // Not the popup itself: on Windows the app hangs for good if its page closes it before it has answered.
+            if payload.event() == PageLoadEvent::Finished
+                && let Some(opener) = popup.get_webview_window(&page_of)
+            {
+                epic_session::note_loaded(&opener);
+            }
+            on_page(payload.url().clone());
+        })
         .on_document_title_changed(|window, title| {
             // An empty page has none, and it is the one that needs the title above.
             if !title.is_empty() {

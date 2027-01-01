@@ -12,6 +12,7 @@ mod computers;
 mod container;
 #[cfg(unix)]
 mod desktop;
+mod epic_session;
 mod extension;
 mod flow;
 mod news;

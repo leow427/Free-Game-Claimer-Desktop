@@ -23,6 +23,7 @@ use crate::attempts::{Event, Log, now_ms};
 use crate::claim::codes::Redeemable;
 use crate::claim::recheck::{self, Asking, Visits};
 use crate::claim::{course, link, renewal, sign_ins};
+use crate::epic_session;
 use crate::flow::{self, Pending, Told};
 use crate::notify::{GIFT_BOX, Notice, in_menu};
 use crate::old_name;
@@ -54,8 +55,8 @@ const SIGN_INS: &str = "Checking the sign-ins";
 pub const OPENED: &str = "window-opened";
 /// The same once the user is back at one that was open.
 pub const CAME_BACK: &str = "looked-at";
-/// For it to end by itself, before it is stopped.
-const LOOK_ENDS_WITHIN: Duration = Duration::from_secs(2);
+/// For it to end by itself, before it is stopped: it may have Epic's sign-in to keep. As a rule it is gone at once.
+const LOOK_ENDS_WITHIN: Duration = Duration::from_secs(epic_session::LIMIT.as_secs() + 1);
 /// Of a Lootnap that was quit, which leaves it going, or started by hand.
 const ELSEWHERE: &str = "Still busy with something from before";
 const OFFLINE: &str = "This computer is offline. Try again when it has internet.";
