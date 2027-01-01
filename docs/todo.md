@@ -128,8 +128,8 @@ Claim now and scheduled runs include it from then on.
    window was not the reason. Whether a hidden one renews a sign-in that Epic does remember is still open.
 2. **How long does Epic's sign-in last with "Remember me" ticked?** At least 69 hours: the one from Dec 23 2026 at 22:06 still claimed on
    Dec 26 at 19:25, and on Dec 29 at 17:03. Without a password there is no box to tick: one with Google ends after 8 hours. The one before it was gone within a day: made on Dec 22 at 19:11, through another service's popup, so not with a password, signed out in the run of Dec 23 at 19:13. Other
-   projects report 30 days, and 8 hours without it. **Without the box, outside Europe, it was gone within 13 hours** (Dec 31 2026), and why is open: see
-   [plan.md](plan.md#who-sees-epics-remember-me-dec-31-2026), which also says how to find out.
+   projects report 30 days, and 8 hours without it. **Without the box, outside Europe, it was gone within 13 hours** (Dec 31 2026), most likely because Lootnap dropped a cookie of Epic's that
+   has no end date: see [plan.md](plan.md#who-sees-epics-remember-me-dec-31-2026). Not confirmed yet. If that is it, a sign-in with Google may last longer than 8 hours too.
 3. **Does Steam's sign-in outlast a day?** Part of it is said to expire after about one.
 4. ~~Does a captcha go away by itself in a hidden window?~~ Yes, the one time it was seen, after about two minutes as in visible ones
    ([plan.md](plan.md#a-captcha-in-a-hidden-window-dec-26-2026)).
@@ -191,7 +191,7 @@ Solved, but each cost time and could again.
   "Someone is trying to access your Indiegala Profile" can come from Lootnap's own run: compare its time with `attempts.jsonl`.
 - After a change of account at IndieGala, Lootnap skips every freebie the old account claimed: `local:indieGalaClaimed` in `storage.json`
   names no account. Quit Lootnap and remove that key before the new account's first claim.
-- A cookie without an expiry date is gone when Lootnap's process ends. That is what "Remember me" changes.
+- A cookie without an expiry date is gone when Lootnap's process ends, and on Linux the file `cookies` never had it. "Remember me" gives a cookie one at some stores. At Epic not for everybody.
 - WebKit writes a new cookie 1 to 5 s late. Give a sign-in a few seconds before closing its window.
 
 **Windows on macOS**

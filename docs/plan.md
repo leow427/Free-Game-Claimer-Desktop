@@ -968,7 +968,7 @@ It was one checkout, 18 hours after the last. To make the check due, `local:last
 
 ## Do sign-ins last? (measured Dec 22 2026)
 
-**Cookies survive the way Lootnap ends** (macOS 27, Tauri 2.13.1, unbundled, a local server). 712 runs ended as a claim run
+**Cookies with an expiry date survive the way Lootnap ends** (macOS 27, Tauri 2.13.1, unbundled, a local server). 712 runs ended as a claim run
 or a sign-in window does, by a direct exit or by SIGKILL, 0 to 10 s after a cookie was set. The next process, started at
 once, always had the newest persistent cookie, on a busy Mac and on a quiet one. WebKit writes cookies 1 to 5 s late, but
 its network helper saves them when the app goes away. So the end of a run stays as it is.
@@ -1020,19 +1020,33 @@ of 04:03 Epic had ended it, and its sign-in page did not sign the user in within
 page below it but the code's, also for the one where Epic asks which account to go on with. So it held for between 6 hours 48 minutes and 12 hours 50 minutes,
 which fits the 8 hours of a sign-in that is not remembered.
 
-**Why is not known.** It differs in two ways from the Mac's of Dec 23, which lasted six days: there was no box to tick, and there was a code (whether the Mac's had one is not in
-its log). The page sends `rememberMe` with the password, to `/login`. What it sends after a code, to `/login/mfa`, has only `code`, `method`, `rememberDevice: true` and a
-captcha. Whether Epic still knows by then what the password step asked for cannot be read in the page.
+**The likely reason (found on Jan 1 2027, not confirmed yet at the real Epic): Lootnap dropped Epic's account cookie.** Epic's tokens last 8 hours. What brings new ones is another
+cookie, `EPIC_SESSION_AP`, and some users get that one without an end date. A browser drops such a cookie as it closes, and each run of Lootnap's is a browser that closes at its end. So the
+cookie was gone as the sign-in window closed, the 8 hours ran on without it, and the first run after them found Epic signed out. In a browser that stays open, the same sign-in would have gone on.
 
-**What Epic left on the server (read on Jan 1 2027, names and end dates only):** of its own cookies `EPIC_DEVICE`, until Mar 26, and `EPIC_LOGIN_ID`, both from Dec 26. `EPIC_SSO_RM` is not there. Other
-projects found that this one is "Remember me": it lasts 30 days and more beside the 8 hours of `EPIC_SSO` and `EPIC_BEARER_TOKEN`
-([claabs](https://github.com/claabs/epicgames-freegames-node/blob/master/Notes.md)), and with it Epic's store signs the user in again by itself. That is what the Mac did from Dec 23 to 29:
-gaps of up to two days between claims, and no renewal in its log. So the server's sign-in was most likely never a remembered one. Not proven, because Epic also deletes that cookie at times when it is asked while
-signed out ([EnderMagician](https://github.com/EnderMagician/Epic-Games-Freebies-Claimer/blob/main/docs/epic-integration.md)). Neither Lootnap nor the extension calls the address that is said to do that.
+- **Measured (Jan 1 2027, from the owner's Mac, signed out, with no account):** Epic sends `EPIC_SESSION_AP` with every answer below `www.epicgames.com/id/`, and never with an end date. Its value
+  mostly stays the same.
+- **Measured on the server (names and end dates only):** after the sign-out, of Epic's own cookies only `EPIC_DEVICE` and `EPIC_LOGIN_ID` were left, both from Dec 26. `EPIC_SESSION_AP` is not in that file, though Epic's
+  page was opened there many times. The file only takes cookies with an end date (libsoup's `soup-cookie-jar-text.c`), so it says nothing about those without one.
+- **Measured by others:** without that cookie the store still showed the user as signed in, by its 8-hour tokens, but Epic's account service refused them, and no page brought it back
+  ([feldorn #163](https://github.com/feldorn/free-games-claimer/issues/163)). That fits the two runs here that still claimed within the 8 hours. After a sign-in with "Remember me" ticked, both it and `EPIC_SSO_RM`, the "Remember me" itself, had no end date. Epic was signed
+  out at each next start of that container's browser, until the browser was made to keep such cookies ([#183](https://github.com/feldorn/free-games-claimer/issues/183)).
+  The extension's author [writes the same](https://github.com/spin311/epic-free-games-claim/blob/a20f58e01d645cdda9babecbbba8e9b0a0c28664/CLAUDE.md): "some sign-ins get it as a session cookie, gone when the browser closes".
+- **Not known:** what Epic sent at the owner's own sign-in, and why some users get an end date and others none. The Mac's sign-in of Dec 23 lasted six days, with gaps of up to two days between claims and no renewal in
+  its log, so that one most likely had cookies with an end date. Its cookies were not read.
 
-**How to find out:** right after the next sign-in there, look whether `EPIC_SSO_RM` exists. If it does, Epic remembers the user and loses it later. If not, it never did. If Epic asks for no code that time, since
-it was told to remember the device, and the cookie is there, the code is the likely reason. Until then the app's own texts stay as they are
-(`src/signin.rs`, `src/flow.rs`: "you stay signed in for longer").
+**Ruled out, or unlikely:**
+
+- **The engine on Linux losing cookies.** One with an end date survives there from run to run, as on macOS and Windows: [a run of the fake store](https://github.com/leow427/Lootnap/actions/runs/53135603102) on each system shows it, with a "Remember me" that has one. The 712 runs [above](#do-sign-ins-last-measured-dec-22-2026) were on macOS only.
+- **The code.** The Mac's log has a sign-in with a password and a code on Dec 20 2026 at 17:36 UTC. On Dec 21 and twice on Dec 22 Epic's sign-in page then led on by itself within 7 to 10 s. So a code does not end it as such.
+- **The server's connection.** It is an ordinary home line, not a data centre's. Nothing found says that Epic treats it otherwise, and nothing proves that it does not.
+
+**What the next sign-in there can show.** A look at the cookies' file right after it tells `EPIC_SSO_RM` and `EPIC_SESSION_AP` with an end date. If one is missing, Epic either did not send it or sent it without an end
+date: the file cannot tell these apart. Only a sign-in that outlasts a run more than 8 hours later, with a Lootnap that keeps both, proves the reason. Until then the app's own texts stay as they are.
+
+**Epic may also have waited for a click.** For a user it remembers without a session, its page says "Welcome back" and waits until the account is clicked, without asking for a password
+(read in its script, and seen by the extension's author). The log could not tell that page from the sign-in form. Lootnap clicks nothing there, but the extension does since 4.4.2, with its
+new setting "Sign in automatically", off at first. It comes with that update.
 
 ### A sign-in with Google ends after 8 hours (Dec 29 2026)
 
