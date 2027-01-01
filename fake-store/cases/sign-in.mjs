@@ -41,7 +41,7 @@ export const cases = [
         // A browser that stays open keeps Epic's cookie without an end date. Each run of Lootnap's is a browser of its own.
         name: "sign in to Epic with a code, and be known after its session has ended",
         isSlow: true,
-        async play({ store, app }) {
+        async play({ store, app, server }) {
             const SESSION_MS = 45_000;
             Object.assign(store, { games: [], wantsCode: true, sessionMs: SESSION_MS });
             const signing = app.start(["signin", "epic"]);
@@ -61,7 +61,16 @@ export const cases = [
                 const run = await runLater(title);
                 deepEqual([run.summary, isRenewed(run)], [`claimed: ${title}`, true]);
             }
+            // Epic's page leads on to Fab's, and the container stops that window at once.
+            store.signedIn.delete("fab");
+            store.fabLateMs = 20_000;
+            const fab = app.start(["signin", "fab"]);
+            await until("Fab's page", () => server.requests.some(({ path }) => path === "/signed-in"));
+            await wait(5000);
+            app.kill();
+            await fab.ended;
             await runLater("Paper Comet", { when: () => store.orders.length === 3, then: app.kill });
+            equal(store.orders.length, 3, "after the window that was killed at Fab's page");
             const run = await runLater("Paper Comet");
             deepEqual([run.summary, isRenewed(run)], ["already owned: Paper Comet", true], "the run before it was killed");
             equal(store.codesSent, 1);
