@@ -2,6 +2,7 @@
 //! processes is a browser of its own, so it gives them one (docs/renew-epic-sign-in.md, "What a browser drops as it closes").
 //! They stay in the browser engine's own store. Nothing here logs them or puts them anywhere else.
 
+use std::io::Write;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -17,6 +18,8 @@ const DOMAIN: &str = "..epicgames.com";
 const KEPT_FOR: Days = Days::days(30);
 /// For the engine to answer as a process ends.
 pub const LIMIT: Duration = Duration::from_secs(5);
+/// By then the engine never answers, and the main thread, which waits for it, does nothing else.
+const HANGS_AFTER: Duration = Duration::from_secs(30);
 
 /// A page has loaded in `window` or in a popup of its. Epic's account pages send the cookies anew and may lead on to another site at once, and
 /// the process may be killed before it ends.
@@ -44,6 +47,14 @@ pub fn keep_and_exit(window: WebviewWindow, code: i32) {
 /// In one go on the main thread, so that hardly anything newer of Epic's comes between reading and writing them.
 fn keep(window: WebviewWindow, done: impl FnOnce() + Send + 'static) {
     let _ = window.clone().run_on_main_thread(move || {
+        let (waiting, is_over) = mpsc::channel();
+        // Not from the start of `keep`: its turn may come late, such as after a page's file dialog.
+        std::thread::spawn(move || {
+            if is_endless(&is_over, HANGS_AFTER) {
+                let _ = writeln!(std::io::stderr(), "lootnap: the browser engine did not answer about its cookies");
+                std::process::exit(1);
+            }
+        });
         // Anything else of the stores' is dropped unread.
         let cookies = window.cookies().unwrap_or_default();
         for cookie in cookies.into_iter().filter_map(|cookie| lasting(cookie, OffsetDateTime::now_utc())) {
@@ -51,8 +62,14 @@ fn keep(window: WebviewWindow, done: impl FnOnce() + Send + 'static) {
         }
         // On Windows setting one does not wait for the engine. This does, and comes after them.
         let _ = window.cookies();
+        drop(waiting);
         done();
     });
+}
+
+/// Whether `limit` goes by before the sender of `is_over` is dropped.
+fn is_endless(is_over: &mpsc::Receiver<()>, limit: Duration) -> bool {
+    is_over.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout)
 }
 
 /// The cookie with an end date, if it is one of Epic's two and has none.
@@ -99,5 +116,13 @@ mod tests {
         ] {
             assert_eq!(kept(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn a_wait_is_endless_only_while_nobody_ends_it() {
+        let (waiting, is_over) = mpsc::channel();
+        assert!(is_endless(&is_over, Duration::from_millis(1)));
+        drop(waiting);
+        assert!(!is_endless(&is_over, Duration::from_secs(60)));
     }
 }
