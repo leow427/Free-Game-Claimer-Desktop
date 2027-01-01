@@ -66,7 +66,7 @@ pub struct WayIn {
 impl WayIn {
     /// What the window shows, read each second. `may_sign_in`: the user came for that, or the store has said that they are signed out.
     pub fn note_page(&mut self, page: &PageState, may_sign_in: bool, now: Instant) {
-        let is_there = page.origin == "https://www.epicgames.com" && page.path == "/id/login" && !page.security_check && !page.captcha;
+        let is_there = page.origin == "https://www.epicgames.com" && ["/id/login", "/id/login/switch-account"].contains(&page.path.as_str()) && !page.security_check && !page.captcha;
         self.at_form.note(is_there && may_sign_in, now);
         self.on_the_way.note(![EPIC_STORE, "https://www.fab.com"].contains(&page.origin.as_str()), now);
         self.was_code_wanted |= renewal::is_code_page(page);
@@ -120,6 +120,8 @@ mod tests {
         assert_eq!(at_form(9).way(None, false), None, "Epic still knew the user, so the way in is the one from before");
         assert_eq!(after(false, &[(page(FORM, false, false), 60)]).way(None, false), None, "only looked around");
         assert_eq!(at_form(9).way(Some(false), false), Some(Way::Other), "another service let the user in");
+        let at_accounts = page(("https://www.epicgames.com", "/id/login/switch-account"), false, false);
+        assert_eq!(after(true, &[(at_accounts, 30)]).way(None, false), Some(Way::Other), "a remembered account was chosen there");
     }
 
     #[test]
