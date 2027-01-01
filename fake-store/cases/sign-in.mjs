@@ -2,7 +2,7 @@
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
-import { epicGame, freebie } from "../made-up.mjs";
+import { due, epicGame, freebie, HOUR } from "../made-up.mjs";
 import { ACCOUNT } from "../sign-in.mjs";
 import { until } from "../user.mjs";
 
@@ -35,6 +35,32 @@ export const cases = [
             equal(app.stored()["local:epicLoggedIn"], true);
             equal(app.stored()["lootnap:epicSignedInWithGoogle"], false);
             equal((await app.run()).summary, "claimed: Lantern Keeper");
+        },
+    },
+    {
+        // The browser engine has to keep Epic's cookies, from one process of Lootnap's to the next, or the user is asked again.
+        name: "sign in to Epic with a code, and be known after its session has ended",
+        isSlow: true,
+        async play({ store, app }) {
+            const games = ["Lantern Keeper", "Copper Tides", "Paper Comet"].map((title) => epicGame(title));
+            const SESSION_MS = 45_000;
+            Object.assign(store, { games: [], wantsCode: true, sessionMs: SESSION_MS });
+            const signing = app.start(["signin", "epic"]);
+            const window = await app.user.window("Sign in to Epic Games");
+            await signIn(app.user, window, { name: "Email Address", button: "Continue" });
+            await app.user.reads(window, "Enter the code we sent you");
+            await app.user.type(window, "Security code", "made-up-code");
+            await app.user.click(window, "Continue");
+            equal(await signing.ended, 0);
+            for (const game of games) {
+                await wait(SESSION_MS);
+                store.games = [game];
+                const later = { ...due(), "lootnap:lastEpicCheckout": Date.now() - 7 * HOUR };
+                const { summary, events } = await app.run({ args: ["--scheduled"], storage: later });
+                const renewed = events.filter(({ event }) => event === "renewal_ended").map(({ renewed }) => renewed);
+                deepEqual([summary, renewed], [`claimed: ${game.title}`, [true]]);
+            }
+            equal(store.codesSent, 1);
         },
     },
     {
