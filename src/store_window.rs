@@ -117,7 +117,7 @@ pub fn open(
             on_event(match payload.event() {
                 PageLoadEvent::Started => PageEvent::Started(payload.url().clone()),
                 PageLoadEvent::Finished => {
-                    epic_session::note_loaded(&window, payload.url());
+                    epic_session::note_loaded(&window);
                     PageEvent::Loaded(payload.url().clone())
                 }
             });
@@ -149,7 +149,12 @@ pub fn open_popup(
         .focused(is_visible)
         .window_features(features)
         .on_navigation(|url| !is_own_page(url))
-        .on_page_load(move |_, payload| on_page(payload.url().clone()))
+        .on_page_load(move |window, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                epic_session::note_loaded(&window);
+            }
+            on_page(payload.url().clone());
+        })
         .on_document_title_changed(|window, title| {
             // An empty page has none, and it is the one that needs the title above.
             if !title.is_empty() {

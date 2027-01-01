@@ -7,9 +7,7 @@ use std::time::Duration;
 
 use tauri::webview::Cookie;
 use tauri::webview::cookie::time::{Duration as Days, OffsetDateTime};
-use tauri::{Manager, Url, WebviewWindow};
-
-use crate::upstream::https_host;
+use tauri::{Manager, WebviewWindow};
 
 /// Epic's account session, and the "Remember me" beside it, which has no end date for some.
 const NAMES: [&str; 2] = ["EPIC_SESSION_AP", "EPIC_SSO_RM"];
@@ -20,21 +18,20 @@ const KEPT_FOR: Days = Days::days(30);
 /// For the engine to answer as a process ends.
 pub const LIMIT: Duration = Duration::from_secs(5);
 
-/// A page has loaded in `window`. Epic's account pages send the cookies anew, and the process may be killed before it ends.
-pub fn note_loaded(window: &WebviewWindow, page: &Url) {
-    if https_host(page).is_some_and(|host| host.ends_with(".epicgames.com")) {
-        let window = window.clone();
-        // Not here, on the thread that the engine answers on.
-        std::thread::spawn(move || keep(&window));
-    }
+/// A page has loaded in `window`, a popup or not. Epic's account pages send the cookies anew and may lead on to another site at once, and the
+/// process may be killed before it ends.
+// shortcut: lost if it is killed between Epic's answer and the next page, keep them as they change if that ever signs somebody out.
+pub fn note_loaded(window: &WebviewWindow) {
+    let window = window.clone();
+    // From another thread it waits its turn. Here the engine is still busy with the page.
+    std::thread::spawn(move || keep(window, || {}));
 }
 
 /// Ends the app with `code` once they are kept. `window` may be any that is still there, since all share one store.
 pub fn keep_and_exit(window: WebviewWindow, code: i32) {
     let app = window.app_handle().clone();
     let (done, is_done) = mpsc::channel();
-    std::thread::spawn(move || {
-        keep(&window);
+    keep(window, move || {
         let _ = done.send(());
     });
     // An engine that hangs would hold up this process for hours, and the tray with it.
@@ -44,14 +41,18 @@ pub fn keep_and_exit(window: WebviewWindow, code: i32) {
     app.exit(code);
 }
 
-fn keep(window: &WebviewWindow) {
-    // Anything else of the stores' is dropped unread.
-    let cookies = window.cookies().unwrap_or_default();
-    for cookie in cookies.into_iter().filter_map(|cookie| lasting(cookie, OffsetDateTime::now_utc())) {
-        let _ = window.set_cookie(cookie);
-    }
-    // Setting one does not wait for the engine. This does, and comes after them.
-    let _ = window.cookies();
+/// In one go on the main thread, so that hardly anything newer of Epic's comes between reading and writing them.
+fn keep(window: WebviewWindow, done: impl FnOnce() + Send + 'static) {
+    let _ = window.clone().run_on_main_thread(move || {
+        // Anything else of the stores' is dropped unread.
+        let cookies = window.cookies().unwrap_or_default();
+        for cookie in cookies.into_iter().filter_map(|cookie| lasting(cookie, OffsetDateTime::now_utc())) {
+            let _ = window.set_cookie(cookie);
+        }
+        // On Windows setting one does not wait for the engine. This does, and comes after them.
+        let _ = window.cookies();
+        done();
+    });
 }
 
 /// The cookie with an end date, if it is one of Epic's two and has none.
