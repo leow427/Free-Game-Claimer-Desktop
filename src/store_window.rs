@@ -9,7 +9,7 @@ use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::{NewWindowFeatures, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
-use crate::container;
+use crate::{container, epic_session};
 
 const CONTENT_BUNDLE: &str = include_str!("../dist/content.js");
 /// Upstream's capture mode: walks Epic's checkout and stops before the order's click.
@@ -113,10 +113,13 @@ pub fn open(
         // Lootnap's own page is out of a store page's reach.
         .on_navigation(|url| !is_own_page(url))
         .on_new_window(on_popup)
-        .on_page_load(move |_, payload| {
+        .on_page_load(move |window, payload| {
             on_event(match payload.event() {
                 PageLoadEvent::Started => PageEvent::Started(payload.url().clone()),
-                PageLoadEvent::Finished => PageEvent::Loaded(payload.url().clone()),
+                PageLoadEvent::Finished => {
+                    epic_session::note_loaded(&window, payload.url());
+                    PageEvent::Loaded(payload.url().clone())
+                }
             });
         })
         .build()

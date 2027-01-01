@@ -1,5 +1,5 @@
 //! Epic's sign-in outlasts its first 8 hours only with cookies that have no end date, and a browser drops those as it closes. Each of Lootnap's
-//! processes is a browser of its own, so it gives them an end date before it goes (docs/renew-epic-sign-in.md, "What a browser drops as it closes").
+//! processes is a browser of its own, so it gives them one (docs/renew-epic-sign-in.md, "What a browser drops as it closes").
 //! They stay in the browser engine's own store. Nothing here logs them or puts them anywhere else.
 
 use std::sync::mpsc;
@@ -7,27 +7,34 @@ use std::time::Duration;
 
 use tauri::webview::Cookie;
 use tauri::webview::cookie::time::{Duration as Days, OffsetDateTime};
-use tauri::{Manager, WebviewWindow};
+use tauri::{Manager, Url, WebviewWindow};
+
+use crate::upstream::https_host;
 
 /// Epic's account session, and the "Remember me" beside it, which has no end date for some.
 const NAMES: [&str; 2] = ["EPIC_SESSION_AP", "EPIC_SSO_RM"];
 /// For Epic's subdomains too, which takes a leading dot. `Cookie::domain`, which the webview reads it with, leaves one out.
 const DOMAIN: &str = "..epicgames.com";
-/// Counted anew by each process that Epic sent them to, and it sends them with every answer of its account pages.
+/// From the last time that Epic sent them, which it does with every answer of its account pages.
 const KEPT_FOR: Days = Days::days(30);
-const LIMIT: Duration = Duration::from_secs(5);
+/// For the engine to answer as a process ends.
+pub const LIMIT: Duration = Duration::from_secs(5);
+
+/// A page has loaded in `window`. Epic's account pages send the cookies anew, and the process may be killed before it ends.
+pub fn note_loaded(window: &WebviewWindow, page: &Url) {
+    if https_host(page).is_some_and(|host| host.ends_with(".epicgames.com")) {
+        let window = window.clone();
+        // Not here, on the thread that the engine answers on.
+        std::thread::spawn(move || keep(&window));
+    }
+}
 
 /// Ends the app with `code` once they are kept. `window` may be any that is still there, since all share one store.
-// shortcut: a process that is killed after Epic's page sent them anew loses them, keep them after each of its pages if that ever signs somebody out.
 pub fn keep_and_exit(window: WebviewWindow, code: i32) {
     let app = window.app_handle().clone();
     let (done, is_done) = mpsc::channel();
     std::thread::spawn(move || {
-        // Anything else of the stores' is dropped unread.
-        let cookies = window.cookies().unwrap_or_default();
-        for cookie in cookies.into_iter().filter_map(|cookie| lasting(cookie, OffsetDateTime::now_utc())) {
-            let _ = window.set_cookie(cookie);
-        }
+        keep(&window);
         let _ = done.send(());
     });
     // An engine that hangs would hold up this process for hours, and the tray with it.
@@ -35,6 +42,16 @@ pub fn keep_and_exit(window: WebviewWindow, code: i32) {
         std::process::exit(code);
     }
     app.exit(code);
+}
+
+fn keep(window: &WebviewWindow) {
+    // Anything else of the stores' is dropped unread.
+    let cookies = window.cookies().unwrap_or_default();
+    for cookie in cookies.into_iter().filter_map(|cookie| lasting(cookie, OffsetDateTime::now_utc())) {
+        let _ = window.set_cookie(cookie);
+    }
+    // Setting one does not wait for the engine. This does, and comes after them.
+    let _ = window.cookies();
 }
 
 /// The cookie with an end date, if it is one of Epic's two and has none.

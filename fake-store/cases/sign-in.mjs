@@ -42,7 +42,6 @@ export const cases = [
         name: "sign in to Epic with a code, and be known after its session has ended",
         isSlow: true,
         async play({ store, app }) {
-            const games = ["Lantern Keeper", "Copper Tides", "Paper Comet"].map((title) => epicGame(title));
             const SESSION_MS = 45_000;
             Object.assign(store, { games: [], wantsCode: true, sessionMs: SESSION_MS });
             const signing = app.start(["signin", "epic"]);
@@ -52,14 +51,19 @@ export const cases = [
             await app.user.type(window, "Security code", "made-up-code");
             await app.user.click(window, "Continue");
             equal(await signing.ended, 0);
-            for (const game of games) {
+            const runLater = async (title, more) => {
                 await wait(SESSION_MS);
-                store.games = [game];
-                const later = { ...due(), "lootnap:lastEpicCheckout": Date.now() - 7 * HOUR };
-                const { summary, events } = await app.run({ args: ["--scheduled"], storage: later });
-                const renewed = events.filter(({ event }) => event === "renewal_ended").map(({ renewed }) => renewed);
-                deepEqual([summary, renewed], [`claimed: ${game.title}`, [true]]);
+                store.games = [epicGame(title)];
+                return app.run({ args: ["--scheduled"], storage: { ...due(), "lootnap:lastEpicCheckout": Date.now() - 7 * HOUR }, ...more });
+            };
+            const isRenewed = ({ events }) => events.some(({ event, renewed }) => event === "renewal_ended" && renewed);
+            for (const title of ["Lantern Keeper", "Copper Tides"]) {
+                const run = await runLater(title);
+                deepEqual([run.summary, isRenewed(run)], [`claimed: ${title}`, true]);
             }
+            await runLater("Paper Comet", { when: () => store.orders.length === 3, then: app.kill });
+            const run = await runLater("Paper Comet");
+            deepEqual([run.summary, isRenewed(run)], ["already owned: Paper Comet", true], "the run before it was killed");
             equal(store.codesSent, 1);
         },
     },
