@@ -2,6 +2,7 @@
 // and the sign-in page as they were on Dec 24 2026, signed out. The checkout is the page upstream captured during a real
 // claim. What only a signed-in visitor sees (the "Loading" button, the dialogs) follows upstream's scripts and tests.
 
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { signIn, signInForm } from "./sign-in.mjs";
@@ -181,13 +182,36 @@ const codePage = (field) => `<!DOCTYPE html><html lang="en-US"><head><meta chars
     if ((await answer.json()).isRight) location.href = new URLSearchParams(location.search).get("redirectUrl");
 });</script></body></html>`;
 
+/**
+ * With `store.sessionMs` the cookies alone say who is signed in, as at the real Epic (docs/plan.md, "Who sees Epic's "Remember me""): EPIC_SSO for that
+ * long, there 8 hours, and EPIC_SESSION_AP, from which the sign-in page brings the other back. That one has no end date.
+ */
+function sessionCookies(store) {
+    if (!store.sessionMs) return {};
+    const short = `Max-Age=${store.sessionMs / 1000}; Expires=${new Date(Date.now() + store.sessionMs).toUTCString()}; `;
+    return { "Set-Cookie": [`EPIC_SSO=${madeUp()}; ${short}Path=/; ${EPICS_COOKIE}`, accountCookie()] };
+}
+
+const EPICS_COOKIE = "Domain=.epicgames.com; HttpOnly; Secure; SameSite=None";
+const madeUp = () => randomBytes(600).toString("hex");
+const accountCookie = () => `EPIC_SESSION_AP=${madeUp()}; Path=/id; ${EPICS_COOKIE}`;
+const hasCookie = (headers, name) => (headers.cookie ?? "").split("; ").some((cookie) => cookie.startsWith(`${name}=`));
+
+/** Before each answer of Epic's, for a store with `sessionMs`. */
+function recognize(store, headers) {
+    if (!store.sessionMs) return;
+    store.signedIn[hasCookie(headers, "EPIC_SSO") ? "add" : "delete"]("epic");
+    store.isRenewable = hasCookie(headers, "EPIC_SESSION_AP");
+}
+
 function sendCode(store) {
     store.codesSent = (store.codesSent ?? 0) + 1;
 }
 
 function signInWithPassword(store, body) {
     const answer = signIn(store, "epic", body);
-    if (!store.wantsCode || answer.json.problem) return answer;
+    if (answer.json.problem) return answer;
+    if (!store.wantsCode) return { ...answer, headers: sessionCookies(store) };
     store.signedIn.delete("epic");
     sendCode(store);
     return { json: { problem: null, leadsTo: codePath(store) } };
@@ -259,7 +283,7 @@ const list = (elements) => ({ json: { data: { Catalog: { searchStore: { elements
 /**
  * `store`: { games, signedIn: a Set of store ids, isRenewable, isKnownToGoogle (it asks
  * nothing), isGoogleStranger (Epic has no account for Google's), wantsCode (after the right password or Google, Epic sends a code, counted in
- * codesSent, and signs the user in only once one was typed on a page of its own), isCodePageUnknown (that page is one that Lootnap does not know), googleAsksMs (the button asks Epic for so long before it opens Google's popup), headerMs (after that the header says who is there), isSessionOld ("Get" leads to the sign-in page, though the header still
+ * codesSent, and signs the user in only once one was typed on a page of its own), isCodePageUnknown (that page is one that Lootnap does not know), sessionMs (see `sessionCookies`), googleAsksMs (the button asks Epic for so long before it opens Google's popup), headerMs (after that the header says who is there), isSessionOld ("Get" leads to the sign-in page, though the header still
  * shows an account), library: a Set of slugs, orders and clicks: what happened }. A game, apart from slug, title, id and namespace,
  * may have: price in cents, captchaMs (it goes away by itself then, or once solved), isWindowsOnly, saysThanks, hasNoMapping,
  * hasGate (only a person gets past it), isDead (its page never answers), startsInDays (announced, not free yet), endsInDays, hangingImage and slowness, how many times
@@ -271,14 +295,15 @@ export function epic(store) {
     return {
         "store-site-backend-static-ipv4.ak.epicgames.com": ({ url }) => (url.pathname === "/freeGamesPromotions" ? list(store.games.map(listed)) : null),
         "cdn1.epicgames.com": ({ url }) => (url.pathname.endsWith("/never.png") ? new Promise(() => {}) : image),
-        "www.epicgames.com": ({ url, body }) => {
+        "www.epicgames.com": ({ url, headers: asked, body }) => {
+            recognize(store, asked);
             if (url.pathname === "/id/login") return { html: signInPage(store) };
             if (url.pathname === "/id/api/login") return signInWithPassword(store, body);
             if (url.pathname === CODE_PATH) return { html: codePage("code-input-0") };
             if (url.pathname === OTHER_CODE_PATH) return { html: codePage("made-up") };
             if (url.pathname === "/id/api/code") {
                 if (body) store.signedIn.add("epic");
-                return { json: { isRight: Boolean(body) } };
+                return { headers: body ? sessionCookies(store) : {}, json: { isRight: Boolean(body) } };
             }
             if (url.pathname === "/id/api/google") return wait(store.googleAsksMs, { json: {} });
             if (url.pathname === "/id/login/google/forward") return { status: 302, headers: { Location: "https://accounts.google.com/" }, html: "" };
@@ -297,10 +322,11 @@ export function epic(store) {
                 store.signedIn.add("epic");
                 store.isSessionOld = false;
             }
-            return { json: { isRenewed: store.signedIn.has("epic") && !store.isSessionOld } };
+            return { headers: store.isRenewable ? sessionCookies(store) : {}, json: { isRenewed: store.signedIn.has("epic") && !store.isSessionOld } };
         },
         "accounts.google.com": () => (store.isKnownToGoogle ? { status: 302, headers: { Location: GOOGLE_CALLBACK }, html: "" } : { html: googlePage }),
-        async "store.epicgames.com"({ method, url, body }) {
+        async "store.epicgames.com"({ method, url, headers: asked, body }) {
+            recognize(store, asked);
             const path = url.pathname.replace(/^\/en-US(?=\/|$)/, "");
             if (method === "HEAD" || path === "" || path === "/") return { headers, html: page(store, "/", "Download and play PC games", "<main></main>") };
             if (path === "/login") {
