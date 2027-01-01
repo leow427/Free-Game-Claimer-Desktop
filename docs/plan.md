@@ -1016,15 +1016,22 @@ Norway, Switzerland or the United Kingdom (`eeaAndAssociatedCountriesCodes` in i
 see it". This was read in the page's code.
 
 **That sign-in did not last (Jan 1 2027).** It was made at 15:15 UTC with email, password and a code from Epic. Scheduled runs claimed with it at 16:01 and 22:03. In the run
-of 04:03 Epic had ended it, and its sign-in page stayed on the form for the 60 s that Lootnap waits there. So it held for between 6 hours 48 minutes and 12 hours 50 minutes,
+of 04:03 Epic had ended it, and its sign-in page did not sign the user in within the 60 s that Lootnap waits there. What it showed is not known: the log writes `/id/login` for every
+page below it but the code's, also for the one where Epic asks which account to go on with. So it held for between 6 hours 48 minutes and 12 hours 50 minutes,
 which fits the 8 hours of a sign-in that is not remembered.
 
 **Why is not known.** It differs in two ways from the Mac's of Dec 23, which lasted six days: there was no box to tick, and there was a code (whether the Mac's had one is not in
 its log). The page sends `rememberMe` with the password, to `/login`. What it sends after a code, to `/login/mfa`, has only `code`, `method`, `rememberDevice: true` and a
 captcha. Whether Epic still knows by then what the password step asked for cannot be read in the page.
 
-**How to find out:** after the next sign-in there, look at which of Epic's cookies exist and when they end, not at what is in them. One that lasts for weeks means remembered. If Epic asks for
-no code that time, since it was told to remember the device, and the sign-in then lasts, the code is the likely reason. Until then the app's own texts stay as they are
+**What Epic left on the server (read on Jan 1 2027, names and end dates only):** of its own cookies `EPIC_DEVICE`, until Mar 26, and `EPIC_LOGIN_ID`, both from Dec 26. `EPIC_SSO_RM` is not there. Other
+projects found that this one is "Remember me": it lasts 30 days and more beside the 8 hours of `EPIC_SSO` and `EPIC_BEARER_TOKEN`
+([claabs](https://github.com/claabs/epicgames-freegames-node/blob/master/Notes.md)), and with it Epic's store signs the user in again by itself. That is what the Mac did from Dec 23 to 29:
+gaps of up to two days between claims, and no renewal in its log. So the server's sign-in was most likely never a remembered one. Not proven, because Epic also deletes that cookie at times when it is asked while
+signed out ([EnderMagician](https://github.com/EnderMagician/Epic-Games-Freebies-Claimer/blob/main/docs/epic-integration.md)). Neither Lootnap nor the extension calls the address that is said to do that.
+
+**How to find out:** right after the next sign-in there, look whether `EPIC_SSO_RM` exists. If it does, Epic remembers the user and loses it later. If not, it never did. If Epic asks for no code that time, since
+it was told to remember the device, and the cookie is there, the code is the likely reason. Until then the app's own texts stay as they are
 (`src/signin.rs`, `src/flow.rs`: "you stay signed in for longer").
 
 ### A sign-in with Google ends after 8 hours (Dec 29 2026)
