@@ -191,6 +191,8 @@ Solved, but each cost time and could again.
   "Someone is trying to access your Indiegala Profile" can come from Lootnap's own run: compare its time with `attempts.jsonl`.
 - After a change of account at IndieGala, Lootnap skips every freebie the old account claimed: `local:indieGalaClaimed` in `storage.json`
   names no account. Quit Lootnap and remove that key before the new account's first claim.
+- Never ask a popup's webview for something that waits for its answer, such as its cookies. On Windows a page that closes its popup takes the webview along, the answer never comes and the whole app hangs (Jan 1 2027,
+  seen in every case of the fake store with Google's popup). Ask the window that opened it: all share one store.
 - A cookie without an expiry date is gone when Lootnap's process ends, and on Linux the file `cookies` never had it. "Remember me" gives a cookie one at some stores. At Epic not for everybody.
 - WebKit writes a new cookie 1 to 5 s late. Give a sign-in a few seconds before closing its window.
 

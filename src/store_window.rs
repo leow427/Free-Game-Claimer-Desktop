@@ -142,6 +142,7 @@ pub fn open_popup(
     // The webview loads the popup's address by itself once it has the window.
     let blank = WebviewUrl::External(Url::parse("about:blank").expect("a valid address"));
     let has_position = features.position().is_some();
+    let page_of = opener.to_owned();
     let builder = builder(app, label, blank)
         // "Sign in with Google" stays an empty page. A page that loads puts its own title here.
         .title("Stays empty? Close this and use your email and password")
@@ -149,9 +150,12 @@ pub fn open_popup(
         .focused(is_visible)
         .window_features(features)
         .on_navigation(|url| !is_own_page(url))
-        .on_page_load(move |window, payload| {
-            if payload.event() == PageLoadEvent::Finished {
-                epic_session::note_loaded(&window);
+        .on_page_load(move |popup, payload| {
+            // Not the popup itself: on Windows the app hangs for good if its page closes it before it has answered.
+            if payload.event() == PageLoadEvent::Finished
+                && let Some(opener) = popup.get_webview_window(&page_of)
+            {
+                epic_session::note_loaded(&opener);
             }
             on_page(payload.url().clone());
         })

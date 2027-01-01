@@ -18,8 +18,8 @@ const KEPT_FOR: Days = Days::days(30);
 /// For the engine to answer as a process ends.
 pub const LIMIT: Duration = Duration::from_secs(5);
 
-/// A page has loaded in `window`, a popup or not. Epic's account pages send the cookies anew and may lead on to another site at once, and the
-/// process may be killed before it ends.
+/// A page has loaded in `window` or in a popup of its. Epic's account pages send the cookies anew and may lead on to another site at once, and
+/// the process may be killed before it ends.
 // shortcut: lost if it is killed between Epic's answer and the next page, keep them as they change if that ever signs somebody out.
 pub fn note_loaded(window: &WebviewWindow) {
     let window = window.clone();
