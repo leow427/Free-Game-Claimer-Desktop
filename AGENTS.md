@@ -48,6 +48,8 @@ an implementation detail.
 - No work-around for a store's bot check: no user-agent change, no fingerprint patch, no captcha
   solving. If a store blocks the webview, that is a finding to report.
 - Never sign in to a store and never handle credentials. The owner signs in by hand.
+  One exception: Lootnap gives two of Epic's sign-in cookies an end date, in the browser engine's own store. It never logs, copies or sends them
+  ([renew-epic-sign-in.md](docs/renew-epic-sign-in.md#what-a-browser-drops-as-it-closes-jan-1-2027)).
 - Nothing that identifies an account goes into a log: no query strings, names or cookies.
 - Everything a store page sends to Rust is untrusted. Validate its shape and act only on a fixed
   list of actions.

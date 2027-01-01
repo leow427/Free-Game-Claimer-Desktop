@@ -70,8 +70,8 @@ own check with a claim tab, every 12 hours at most.
   is "!", which upstream sets when a claim tells a problem. Before that the run may be about to renew the sign-in.
 - **The log** gets `renewal_started` and `renewal_ended` with whether it worked, and between them a `page` line each time the
   window's page changes (since Dec 23 2026): its site, whether it shows a security check or a captcha and whether Epic says
-  signed in. No address: a sign-in address carries tokens. Epic's sign-in page has the path `/id/login`, whatever comes after that, its page for a code `/id/login/mfa`, and any
-  other page that is no game's is `(other)`.
+  signed in. No address: a sign-in address carries tokens. Epic's sign-in page has the path `/id/login`, whatever comes after that, its page for a code `/id/login/mfa`, the one where it
+  asks which account to go on with `/id/login/switch-account`, and any other page that is no game's is `(other)`.
   They answer question 1 in todo.md over time.
 - **Why it failed** is in `renewal_ended` as `reason`, since Dec 30 2026. The first that fits, from the top:
 
@@ -88,13 +88,27 @@ own check with a claim tab, every 12 hours at most.
   | `no_popup` | The button was pressed, and no popup came |
   | `no_button` | The page never had the button |
 
+## What a browser drops as it closes (Jan 1 2027)
+
+Epic's tokens last 8 hours, and new ones come only with its account cookie `EPIC_SESSION_AP`. Some users get that one, and the "Remember me" beside it (`EPIC_SSO_RM`), without an end date
+([plan.md](plan.md#who-sees-epics-remember-me-dec-31-2026)). A browser keeps such a cookie until it closes. Each run of Lootnap's is a browser of its own that closes at its end, so
+`src/epic_session.rs` gives these two an end date, 30 days later. To Epic, Lootnap is then a browser that stays open.
+
+- **Only these two,** only Epic's, and only without an end date. They stay in the browser engine's own store, beside the cookies it keeps anyway. No log has them, and nothing sends them anywhere.
+- **When:** after each page that has loaded, in a popup too, and as the process ends. Epic sends them anew with every answer of its account pages, again without an end date, so once after the sign-in would
+  not do. After any site's page, because Epic's may lead on to Fab's or Amazon's at once. What stays open: a power cut between Epic's answer and the next page.
+- **Whoever leaves "Remember me" unticked** stays signed in as well, as in a browser that is never closed. Signing out on Epic's page works as before.
+- **A sign-in from before this** is not helped: its cookie is gone. The user signs in once more.
+- **Not confirmed yet** at the real Epic. The fake store plays it on all three systems: without this the user is asked again once 8 hours are over, with it they are not.
+
 ## Signed in with Google (Dec 29 2026)
 
 **Lootnap recommends email and password for Epic** (the owner, Dec 31 2026), with "Remember me" ticked [where Epic shows
 it](plan.md#who-sees-epics-remember-me-dec-31-2026), in the title of its window, the README and on the website. It is not the whole answer: the first such sign-in
 on the owner's server was gone within 13 hours. Google stays a way in, and what follows is for whoever takes it.
 
-Epic ends such a sign-in after 8 hours, and its page has no "Remember me" for it, so nothing above can renew it. Google's own
+Epic ends such a sign-in after 8 hours, and its page has no "Remember me" for it, so nothing above can renew it. That was measured while Lootnap still dropped
+the cookies above, so it may have had the same reason. Not known yet. Google's own
 sign-in in the same webview lasts for years, though, and the Google button then leads through without a question.
 
 - **Who:** the sign-in window notes in `lootnap:epicSignedInWithGoogle` when Epic's popup to Google closed itself and the user was signed
