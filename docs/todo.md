@@ -127,8 +127,9 @@ Claim now and scheduled runs include it from then on.
    visible window with the same cookies stayed on the form too, for 75 s: Epic had really forgotten the owner, so the hidden
    window was not the reason. Whether a hidden one renews a sign-in that Epic does remember is still open.
 2. **How long does Epic's sign-in last with "Remember me" ticked?** At least 69 hours: the one from Dec 23 2026 at 22:06 still claimed on
-   Dec 26 at 19:25, and on Dec 29 at 17:03. Without a password there is no box to tick: one with Google ends after 8 hours. The one before it was gone within a day: ticked on Dec 22 at 19:11, signed out in the run of Dec 23 at 19:13. Other
-   projects report 30 days, and 8 hours without it.
+   Dec 26 at 19:25, and on Dec 29 at 17:03. Without a password there is no box to tick: one with Google ends after 8 hours. The one before it was gone within a day: made on Dec 22 at 19:11, through another service's popup, so not with a password, signed out in the run of Dec 23 at 19:13. Other
+   projects report 30 days, and 8 hours without it. **Without the box, outside Europe, it was gone within 13 hours** (Dec 31 2026), and why is open: see
+   [plan.md](plan.md#who-sees-epics-remember-me-dec-31-2026), which also says how to find out.
 3. **Does Steam's sign-in outlast a day?** Part of it is said to expire after about one.
 4. ~~Does a captcha go away by itself in a hidden window?~~ Yes, the one time it was seen, after about two minutes as in visible ones
    ([plan.md](plan.md#a-captcha-in-a-hidden-window-dec-26-2026)).
@@ -152,7 +153,7 @@ Answered:
   window in plan.md is not needed.
 - ~~Does the way Lootnap ends lose cookies?~~ No, in 712 measured runs.
 - ~~Does Steam's sign-in hold from one Lootnap process to the next?~~ Yes, minutes later. For a day see question 3.
-- ~~Does Epic's sign-in page have a "Remember me" box?~~ In Europe only, unticked at first. Elsewhere there is none, and Epic remembers the user without it
+- ~~Does Epic's sign-in page have a "Remember me" box?~~ In Europe only, unticked at first. Elsewhere there is none. Its page then asks to be remembered by itself, but the one such sign-in did not last
   ([plan.md](plan.md#who-sees-epics-remember-me-dec-31-2026)).
 - ~~Is an Apple Developer account needed first?~~ A Developer ID certificate is already on the owner's Mac.
 

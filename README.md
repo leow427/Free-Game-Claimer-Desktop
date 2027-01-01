@@ -113,8 +113,9 @@ Your computer has to be awake and you have to be logged in to it. A check missed
 **Sign in with your email and password,** at Steam with your account name. That lasts longest. "Sign in with Google" opens as well; if it doesn't let you in,
 use your password. No password yet? "Forgot password" on the store's page is a way to get one. Apple, Facebook, console accounts and passkeys are not tested.
 
-**At Epic, don't use Google.** Your email and password are the way we recommend, on every computer and on a server: such a sign-in lasted six days and more, while
-Epic forgets one with Google after 8 hours. In Europe, also tick "Remember me" below the password. Elsewhere Epic has no such box and remembers you without it.
+**At Epic, don't use Google.** Your email and password are the way we recommend, because Epic forgets a sign-in with Google after 8 hours. In Europe, also tick "Remember me"
+below the password: on a Mac there, such a sign-in lasted six days and more. Elsewhere Epic has no such box. The one sign-in we have seen without it, on a server, was gone
+within 13 hours, and we don't know why yet. Lootnap tells you when you have to sign in again.
 
 If you do use Google, Lootnap tries to sign in through it again by itself when Epic has ended the sign-in, and tells you if it can't. So far that has only worked with a made-up store. It can't work if Epic sends you a code when you sign in, because only you can enter that. Since
 0.4.3 Lootnap stops trying when it sees that, so you don't get one code after the other. Leave Epic's two-step sign-in on, though: Epic asks for it before it gives away some of its games.

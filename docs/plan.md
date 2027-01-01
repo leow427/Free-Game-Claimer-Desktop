@@ -1013,7 +1013,19 @@ as not renewed, and the user is asked.
 The owner signed in on the server with email and password and saw no such box. Epic's sign-in page draws it only when the connection is in the EU, Iceland, Liechtenstein,
 Norway, Switzerland or the United Kingdom (`eeaAndAssociatedCountriesCodes` in its script), and there it starts unticked. For everybody else there is no box, and the page sends
 `rememberMe: true` by itself. Epic counts the owner's server as outside that list and their Mac as inside it, which is why the box was seen on the Mac only. So Lootnap says "if you
-see it". This was read in the page's code. That a sign-in made without the box outlasts 8 hours is not seen yet.
+see it". This was read in the page's code.
+
+**That sign-in did not last (Jan 1 2027).** It was made at 15:15 UTC with email, password and a code from Epic. Scheduled runs claimed with it at 16:01 and 22:03. In the run
+of 04:03 Epic had ended it, and its sign-in page stayed on the form for the 60 s that Lootnap waits there. So it held for between 6 hours 48 minutes and 12 hours 50 minutes,
+which fits the 8 hours of a sign-in that is not remembered.
+
+**Why is not known.** It differs in two ways from the Mac's of Dec 23, which lasted six days: there was no box to tick, and there was a code (whether the Mac's had one is not in
+its log). The page sends `rememberMe` with the password, to `/login`. What it sends after a code, to `/login/mfa`, has only `code`, `method`, `rememberDevice: true` and a
+captcha. Whether Epic still knows by then what the password step asked for cannot be read in the page.
+
+**How to find out:** after the next sign-in there, look at which of Epic's cookies exist and when they end, not at what is in them. One that lasts for weeks means remembered. If Epic asks for
+no code that time, since it was told to remember the device, and the sign-in then lasts, the code is the likely reason. Until then the app's own texts stay as they are
+(`src/signin.rs`, `src/flow.rs`: "you stay signed in for longer").
 
 ### A sign-in with Google ends after 8 hours (Dec 29 2026)
 
